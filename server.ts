@@ -1496,7 +1496,7 @@ async function startServer() {
 
   app.post('/api/quiz-parse', async (req, res) => {
     try {
-      const rawText = String(req.body?.text || '').trim();
+      const rawText = String(req.body?.text ?? req.body?.rawText ?? '').trim();
       if (!rawText) {
         return res.status(400).json({
           ok: false,
