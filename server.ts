@@ -1481,17 +1481,70 @@ async function startServer() {
   // 3.6B. FREE & GEMINI REALISTIC QUIZ NARRATOR TTS + GEMINI SCRIPT PARSER
   // ============================================================================
 
-  const getServerGeminiClient = () => {
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) return null;
-    return new GoogleGenAI({
+  const getServerGeminiApiKey = (): string =>
+    (
+      process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_API_KEY ||
+      process.env.GOOGLE_GENAI_API_KEY ||
+      ''
+    ).trim();
+
+  const createServerGeminiClient = (apiKey: string, vertexai = false) =>
+    new GoogleGenAI({
       apiKey,
+      ...(vertexai ? { vertexai: true } : {}),
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
         },
       },
     });
+
+  const getServerGeminiClient = () => {
+    const apiKey = getServerGeminiApiKey();
+    if (!apiKey) return null;
+    return createServerGeminiClient(apiKey, false);
+  };
+
+  const generateContentWithKeyResilience = async <T>(
+    run: (client: GoogleGenAI, modelName: string) => Promise<T>,
+    primaryModel: string,
+    fallbackModel?: string
+  ): Promise<T> => {
+    const apiKey = getServerGeminiApiKey();
+    const isAqKey = apiKey.startsWith('AQ.');
+    const attempts: Array<{ vertexai: boolean; model: string }> = [
+      { vertexai: false, model: primaryModel },
+    ];
+    if (fallbackModel && fallbackModel !== primaryModel) {
+      attempts.push({ vertexai: false, model: fallbackModel });
+    }
+    if (isAqKey) {
+      attempts.push({ vertexai: true, model: primaryModel });
+      if (fallbackModel && fallbackModel !== primaryModel) {
+        attempts.push({ vertexai: true, model: fallbackModel });
+      }
+    }
+
+    let lastErr: any;
+    for (const attempt of attempts) {
+      try {
+        const client = createServerGeminiClient(apiKey, attempt.vertexai);
+        return await run(client, attempt.model);
+      } catch (err: any) {
+        lastErr = err;
+        const st = Number(err?.status || err?.code) || 0;
+        const msg = String(err?.message || '');
+        const retryable =
+          st === 400 ||
+          st === 401 ||
+          st === 403 ||
+          st === 404 ||
+          /API_KEY|PERMISSION_DENIED|UNAUTHENTICATED|NOT_FOUND|not found|unsupported/i.test(msg);
+        if (!retryable) throw err;
+      }
+    }
+    throw lastErr;
   };
 
   app.post('/api/quiz-parse', async (req, res) => {
@@ -1510,18 +1563,20 @@ async function startServer() {
         });
       }
 
-      const ai = getServerGeminiClient();
-      if (!ai) {
+      const apiKey = getServerGeminiApiKey();
+      if (!apiKey) {
         return res.status(503).json({
           ok: false,
           errorCode: 'GEMINI_KEY_MISSING',
           error:
-            'Aucune clé GEMINI_API_KEY détectée côté serveur. Ajoutez votre clé dans Settings > Secrets pour activer l’analyse Gemini IA (ou utilisez « Remplir tout (Local) » sans clé).',
+            'Aucune clé GEMINI_API_KEY détectée côté serveur. Ajoutez la variable GEMINI_API_KEY dans Settings > Secrets (ou Environment Variables sur Vercel) pour activer Gemini IA.',
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateContentWithKeyResilience(
+        (ai, modelName) =>
+          ai.models.generateContent({
+            model: modelName,
         contents: `Analyse ce script de quiz vidéo islamique en français et extrais sa structure exacte :\n\n${rawText}`,
         config: {
           systemInstruction:
@@ -1582,10 +1637,13 @@ async function startServer() {
                 },
               },
             },
-            required: ['questions'],
-          },
+          required: ['questions'],
         },
-      });
+      },
+    }),
+        'gemini-4-hydrogen',
+        'gemini-3.1-flash-lite'
+      );
 
       const rawJsonText = (response.text || '').trim();
       if (!rawJsonText) {
@@ -1610,12 +1668,17 @@ async function startServer() {
     } catch (err: any) {
       const status = Number(err?.status || err?.code) || 500;
       const msg = String(err?.message || 'Erreur lors de l’analyse Gemini IA.');
-      if (status === 403 || status === 400 || /API_KEY|PERMISSION_DENIED/i.test(msg)) {
-        return res.status(status === 403 ? 403 : 400).json({
+      if (
+        status === 401 ||
+        status === 403 ||
+        status === 400 ||
+        /API_KEY|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg)
+      ) {
+        return res.status(status === 403 || status === 401 ? status : 400).json({
           ok: false,
           errorCode: 'GEMINI_KEY_INVALID',
           error:
-            'Clé GEMINI_API_KEY invalide ou refusée. Vérifiez votre clé dans Settings > Secrets.',
+            'Clé GEMINI_API_KEY refusée ou invalide. Vérifiez GEMINI_API_KEY dans Settings > Secrets (ou Environment Variables sur Vercel).',
         });
       }
       if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
@@ -1771,40 +1834,44 @@ async function startServer() {
 
       const geminiSpec = GEMINI_VOICE_MAP[voiceId];
       if (geminiSpec) {
-        const ai = getServerGeminiClient();
-        if (!ai) {
+        const apiKey = getServerGeminiApiKey();
+        if (!apiKey) {
           return res.status(503).json({
             ok: false,
             errorCode: 'GEMINI_KEY_MISSING',
             error:
-              'Ajoutez votre clé GEMINI_API_KEY dans Settings > Secrets pour utiliser les voix Gemini IA (les 11 voix Gratuites fonctionnent sans clé).',
+              'Ajoutez votre clé GEMINI_API_KEY dans Settings > Secrets (ou Vercel Environment Variables) pour utiliser les voix Gemini IA.',
           });
         }
         try {
-          const response = await ai.models.generateContent({
-            model: 'gemini-3.8-flash-lite-tts',
-            contents: [
-              {
-                role: 'user',
-                parts: [
+          const response = await generateContentWithKeyResilience(
+            (ai, modelName) =>
+              ai.models.generateContent({
+                model: modelName,
+                contents: [
                   {
-                    text: cleanText,
-                    speechMetadata: {
-                      style: geminiSpec.style,
-                    },
+                    role: 'user',
+                    parts: [
+                      {
+                        text: cleanText,
+                        speechMetadata: {
+                          style: geminiSpec.style,
+                        },
+                      },
+                    ],
                   },
                 ],
-              },
-            ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: geminiSpec.voiceName },
+                config: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: geminiSpec.voiceName },
+                    },
+                  },
                 },
-              },
-            },
-          });
+              }),
+            'gemini-3.8-flash-lite-tts'
+          );
           const wavBase64 =
             response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
           if (!wavBase64) {

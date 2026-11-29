@@ -77,11 +77,15 @@
       "destination": "/api/admin?action=set-plan&targetEmail=:email"
     },
     {
+      "source": "/api/quiz-parse",
+      "destination": "/api/quiz-tts?action=parse"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!api/|images/|assets/|contact\\.html).*)",
+      "source": "/((?!api/|images/|assets/|audio/|livres/|galerie-fonds\\.html|contact\\.html).*)",
       "destination": "/index.html"
     }
   ]

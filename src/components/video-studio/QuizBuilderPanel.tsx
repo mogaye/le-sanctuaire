@@ -714,10 +714,37 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                 {aiParseError && (
                   <div
                     data-testid="studio-quiz-gemini-error"
-                    className="rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] px-3 py-2 text-[11px] font-semibold text-[#991B1B] flex items-start gap-2"
+                    className="rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] px-3 py-2 text-[11px] font-semibold text-[#991B1B] space-y-2"
                   >
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>{aiParseError}</span>
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{aiParseError}</span>
+                    </div>
+                    {localParsedResult.questions.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="studio-quiz-gemini-error-local-btn"
+                        onClick={() => {
+                          const { questionsCount, narrationCount } =
+                            applyParsedResultToQuiz(localParsedResult, 'replace');
+                          if (questionsCount > 0) {
+                            onJumpToQuestion?.(0);
+                            setAiParseError(null);
+                            setAutoFillNotice(
+                              narrationCount > 0
+                                ? `Mode Local : ${questionsCount} question${questionsCount > 1 ? 's' : ''} + ${narrationCount} narration${narrationCount > 1 ? 's' : ''} remplies sans clé !`
+                                : `Mode Local : ${questionsCount} question${questionsCount > 1 ? 's' : ''} remplie${questionsCount > 1 ? 's' : ''} sans clé !`
+                            );
+                          }
+                        }}
+                        className="h-7 px-2.5 rounded-full bg-white border border-[#FCA5A5] text-[10.5px] font-bold text-[#991B1B] hover:bg-[#FEE2E2] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <ClipboardPaste className="w-3 h-3 shrink-0" />
+                        <span>
+                          Remplir immédiatement en mode Local ({localParsedResult.questions.length} Q · sans clé)
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
 
