@@ -166,6 +166,12 @@
       "signups": 0,
       "paidUpgrades": 0,
       "videosCreated": 0
+    },
+    "2026-11-29": {
+      "visits": 9,
+      "signups": 0,
+      "paidUpgrades": 0,
+      "videosCreated": 0
     }
   },
   "knownVisitSessions": [
@@ -236,6 +242,15 @@
     "2026-11-23_sess-mwtbfut3-xovuui",
     "2026-11-23_sess-mwtbh6aq-qjrul7",
     "2026-11-23_sess-mwtbicr9-g1xfsv",
-    "2026-11-23_sess-mwtbjyua-hd1eih"
+    "2026-11-23_sess-mwtbjyua-hd1eih",
+    "2026-11-29_sess-mx2eadzm-42ze0i",
+    "2026-11-29_sess-mx2emk5r-twwswr",
+    "2026-11-29_sess-mx2emvkl-4ko7zv",
+    "2026-11-29_sess-mx2en5s0-12k5kg",
+    "2026-11-29_sess-mx2enhwn-3p8knl",
+    "2026-11-29_sess-mx2enyt9-rkbe8o",
+    "2026-11-29_sess-mx2eoevo-xfbggf",
+    "2026-11-29_sess-mx2eq8oo-6emvzo",
+    "2026-11-29_sess-mx2evgg9-ndtuz1"
   ]
 }

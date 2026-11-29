@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
+import { GoogleGenAI, Type } from '@google/genai';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   getOrCreateUser,
@@ -1477,10 +1478,158 @@ async function startServer() {
   });
 
   // ============================================================================
-  // 3.6B. FREE REALISTIC QUIZ NARRATOR TTS PROXY (TikTok Neural FR + Google FR fallback)
+  // 3.6B. FREE & GEMINI REALISTIC QUIZ NARRATOR TTS + GEMINI SCRIPT PARSER
   // ============================================================================
 
-  const quizTtsCache = new Map<string, string[]>();
+  const getServerGeminiClient = () => {
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) return null;
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  };
+
+  app.post('/api/quiz-parse', async (req, res) => {
+    try {
+      const rawText = String(req.body?.text || '').trim();
+      if (!rawText) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Collez d’abord votre texte ou script de quiz à analyser.',
+        });
+      }
+      if (rawText.length > 25000) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Le texte dépasse la limite de 25 000 caractères.',
+        });
+      }
+
+      const ai = getServerGeminiClient();
+      if (!ai) {
+        return res.status(503).json({
+          ok: false,
+          errorCode: 'GEMINI_KEY_MISSING',
+          error:
+            'Aucune clé GEMINI_API_KEY détectée côté serveur. Ajoutez votre clé dans Settings > Secrets pour activer l’analyse Gemini IA (ou utilisez « Remplir tout (Local) » sans clé).',
+        });
+      }
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Analyse ce script de quiz vidéo islamique en français et extrais sa structure exacte :\n\n${rawText}`,
+        config: {
+          systemInstruction:
+            "Tu es un assistant expert en structuration de scripts vidéo de quiz islamiques en français. Extrais fidèlement : 1) le titre éventuel (quizTitle, max 44 caractères), 2) le texte d'ouverture/accroche vidéo avant la première question (openingText), 3) chaque question avec exactement 4 choix de réponse (options), l'index de la bonne réponse 0..3 (correctIndex), la catégorie ('piliers'|'sira'|'prophetes'|'coran'|'histoire'), l'explication courte éventuelle (explanation), le texte narratif éventuel placé AVANT cette question (beforeText) et le texte narratif éventuel placé APRÈS cette question (afterText), 4) le texte de clôture/fin de vidéo après la dernière question (closingText). Si un script indique 'voix seule' ou 'hors écran', mets showOnScreen à false, sinon true. Ne supprime aucune question présente dans le texte et garde les formulations fidèles au script.",
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              quizTitle: {
+                type: Type.STRING,
+                description: 'Titre court du quiz si mentionné (sinon chaîne vide).',
+              },
+              openingText: {
+                type: Type.STRING,
+                description: "Texte d'ouverture / accroche / intro de la vidéo avant la question 1.",
+              },
+              openingShowOnScreen: {
+                type: Type.BOOLEAN,
+              },
+              closingText: {
+                type: Type.STRING,
+                description: 'Texte de clôture / conclusion / appel à action à la fin de la vidéo.',
+              },
+              closingShowOnScreen: {
+                type: Type.BOOLEAN,
+              },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    category: {
+                      type: Type.STRING,
+                      description: 'Une valeur parmi: piliers, sira, prophetes, coran, histoire',
+                    },
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: {
+                      type: Type.INTEGER,
+                      description: 'Index 0 à 3 de la bonne réponse.',
+                    },
+                    explanation: { type: Type.STRING },
+                    beforeText: {
+                      type: Type.STRING,
+                      description: 'Texte narratif ou transition placé juste avant cette question.',
+                    },
+                    beforeShowOnScreen: { type: Type.BOOLEAN },
+                    afterText: {
+                      type: Type.STRING,
+                      description: 'Texte narratif ou commentaire placé juste après cette question.',
+                    },
+                    afterShowOnScreen: { type: Type.BOOLEAN },
+                  },
+                  required: ['question', 'options', 'correctIndex'],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+
+      const rawJsonText = (response.text || '').trim();
+      if (!rawJsonText) {
+        return res.status(502).json({
+          ok: false,
+          error: 'Réponse vide de Gemini IA lors de l’analyse du script.',
+        });
+      }
+
+      const parsedJson = JSON.parse(rawJsonText);
+      const { normalizeGeminiQuizScriptPayload } = await import('./src/utils/quizTextParser.ts');
+      const result = normalizeGeminiQuizScriptPayload(parsedJson);
+
+      if (result.questions.length === 0) {
+        return res.status(422).json({
+          ok: false,
+          error: 'Gemini IA n’a détecté aucune question exploitable dans ce texte.',
+        });
+      }
+
+      return res.json({ ok: true, result });
+    } catch (err: any) {
+      const status = Number(err?.status || err?.code) || 500;
+      const msg = String(err?.message || 'Erreur lors de l’analyse Gemini IA.');
+      if (status === 403 || status === 400 || /API_KEY|PERMISSION_DENIED/i.test(msg)) {
+        return res.status(status === 403 ? 403 : 400).json({
+          ok: false,
+          errorCode: 'GEMINI_KEY_INVALID',
+          error:
+            'Clé GEMINI_API_KEY invalide ou refusée. Vérifiez votre clé dans Settings > Secrets.',
+        });
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        return res.status(429).json({
+          ok: false,
+          errorCode: 'GEMINI_QUOTA',
+          error: 'Quota Gemini temporairement atteint. Réessayez dans un instant.',
+        });
+      }
+      return res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  const quizTtsCache = new Map<string, { chunks: string[]; mimeType: string }>();
 
   const synthesizeQuizTtsChunkTikTok = async (
     text: string,
@@ -1508,11 +1657,42 @@ async function startServer() {
     }
   };
 
-  const synthesizeQuizTtsChunkGoogle = async (text: string): Promise<string | null> => {
+  const synthesizeQuizTtsChunkPolly = async (
+    text: string,
+    pollyVoice: string
+  ): Promise<string | null> => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
-      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=fr&q=${encodeURIComponent(text)}`;
+      const upstream = await fetch('https://lazypy.ro/tts/request_tts.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `service=Streamlabs&voice=${encodeURIComponent(pollyVoice)}&text=${encodeURIComponent(text)}`,
+        signal: ctrl.signal,
+      });
+      if (!upstream.ok) return null;
+      const json = (await upstream.json().catch(() => null)) as any;
+      if (!json?.success || typeof json?.audio_url !== 'string') return null;
+      const audioRes = await fetch(json.audio_url, { signal: ctrl.signal });
+      if (!audioRes.ok) return null;
+      const arr = await audioRes.arrayBuffer();
+      if (arr.byteLength < 128) return null;
+      return Buffer.from(arr).toString('base64');
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const synthesizeQuizTtsChunkGoogle = async (
+    text: string,
+    lang: string = 'fr'
+  ): Promise<string | null> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text)}`;
       const upstream = await fetch(url, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -1528,6 +1708,35 @@ async function startServer() {
     } finally {
       clearTimeout(timer);
     }
+  };
+
+  const POLLY_VOICE_MAP: Record<string, { voice: string; fallbackLang: string }> = {
+    polly_lea: { voice: 'Lea', fallbackLang: 'fr' },
+    polly_remi: { voice: 'Remi', fallbackLang: 'fr' },
+    polly_celine: { voice: 'Celine', fallbackLang: 'fr' },
+    polly_mathieu: { voice: 'Mathieu', fallbackLang: 'fr' },
+    polly_gabrielle: { voice: 'Gabrielle', fallbackLang: 'fr-CA' },
+    polly_liam: { voice: 'Liam', fallbackLang: 'fr-CA' },
+    polly_chantal: { voice: 'Chantal', fallbackLang: 'fr-CA' },
+  };
+
+  const GEMINI_VOICE_MAP: Record<string, { voiceName: string; style: string }> = {
+    gemini_kore: {
+      voiceName: 'Kore',
+      style: 'Warm, clear, articulate French quiz narrator',
+    },
+    gemini_puck: {
+      voiceName: 'Puck',
+      style: 'Energetic, engaging French short-form video host',
+    },
+    gemini_charon: {
+      voiceName: 'Charon',
+      style: 'Calm, deep, authoritative French documentary narrator',
+    },
+    gemini_zephyr: {
+      voiceName: 'Zephyr',
+      style: 'Gentle, captivating French storyteller',
+    },
   };
 
   app.all('/api/quiz-tts', async (req, res) => {
@@ -1551,10 +1760,72 @@ async function startServer() {
       const cacheKey = `${voiceId}::${cleanText}`;
       const cached = quizTtsCache.get(cacheKey);
       if (cached) {
-        return res.json({ ok: true, voiceId, chunks: cached, cached: true });
+        return res.json({
+          ok: true,
+          voiceId,
+          mimeType: cached.mimeType,
+          chunks: cached.chunks,
+          cached: true,
+        });
       }
 
-      const maxLen = voiceId === 'google_fr' ? 175 : 210;
+      const geminiSpec = GEMINI_VOICE_MAP[voiceId];
+      if (geminiSpec) {
+        const ai = getServerGeminiClient();
+        if (!ai) {
+          return res.status(503).json({
+            ok: false,
+            errorCode: 'GEMINI_KEY_MISSING',
+            error:
+              'Ajoutez votre clé GEMINI_API_KEY dans Settings > Secrets pour utiliser les voix Gemini IA (les 11 voix Gratuites fonctionnent sans clé).',
+          });
+        }
+        try {
+          const response = await ai.models.generateContent({
+            model: 'gemini-3.8-flash-lite-tts',
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: cleanText,
+                    speechMetadata: {
+                      style: geminiSpec.style,
+                    },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: geminiSpec.voiceName },
+                },
+              },
+            },
+          });
+          const wavBase64 =
+            response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (!wavBase64) {
+            return res.status(502).json({
+              ok: false,
+              error: 'Gemini TTS n’a retourné aucun audio.',
+            });
+          }
+          const payload = { chunks: [wavBase64], mimeType: 'audio/wav' };
+          quizTtsCache.set(cacheKey, payload);
+          return res.json({ ok: true, voiceId, ...payload });
+        } catch (gemErr: any) {
+          return res.status(502).json({
+            ok: false,
+            error: gemErr?.message || 'Erreur synthèse vocale Gemini TTS.',
+          });
+        }
+      }
+
+      const maxLen =
+        voiceId === 'google_fr' || voiceId === 'google_fr_ca' ? 175 : 210;
       const parts = splitTextForTtsChunks(cleanText, maxLen);
       const chunks: string[] = [];
 
@@ -1562,9 +1833,16 @@ async function startServer() {
         let b64: string | null = null;
         if (voiceId === 'fr_001' || voiceId === 'fr_002') {
           b64 = await synthesizeQuizTtsChunkTikTok(part, voiceId);
+        } else if (POLLY_VOICE_MAP[voiceId]) {
+          b64 = await synthesizeQuizTtsChunkPolly(part, POLLY_VOICE_MAP[voiceId].voice);
+        } else if (voiceId === 'google_fr_ca') {
+          b64 = await synthesizeQuizTtsChunkGoogle(part, 'fr-CA');
         }
         if (!b64) {
-          b64 = await synthesizeQuizTtsChunkGoogle(part);
+          const fallbackLang =
+            POLLY_VOICE_MAP[voiceId]?.fallbackLang ||
+            (voiceId === 'google_fr_ca' ? 'fr-CA' : 'fr');
+          b64 = await synthesizeQuizTtsChunkGoogle(part, fallbackLang);
         }
         if (!b64) {
           return res.status(502).json({
@@ -1579,9 +1857,9 @@ async function startServer() {
         const oldestKey = quizTtsCache.keys().next().value;
         if (oldestKey) quizTtsCache.delete(oldestKey);
       }
-      quizTtsCache.set(cacheKey, chunks);
+      quizTtsCache.set(cacheKey, { chunks, mimeType: 'audio/mpeg' });
 
-      return res.json({ ok: true, voiceId, chunks });
+      return res.json({ ok: true, voiceId, mimeType: 'audio/mpeg', chunks });
     } catch (error: any) {
       return res.status(500).json({
         ok: false,

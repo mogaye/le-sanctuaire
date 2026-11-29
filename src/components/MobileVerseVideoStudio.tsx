@@ -37,14 +37,18 @@ import {
   renderQuizCanvasFrame,
 } from '../utils/quizCanvasRenderer';
 import {
+  QuizNarrationBlock,
   QuizNarratorSettings,
   QuizNarratorVoiceId,
   buildOrderedQuizSteps,
+  createQuizNarrationBlock,
+  getLastQuizTtsError,
   loadInitialQuizNarratorSettings,
   prepareNarratedQuizAudioAndTimeline,
   previewSingleNarrationAudio,
   stopNarrationPreviewAudio,
 } from '../utils/quizNarration';
+import { ParsedQuizTextResult } from '../utils/quizTextParser';
 import {
   BUILT_IN_QUIZ_DESIGNS,
   DEFAULT_QUIZ_DESIGN,
@@ -305,6 +309,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [previewingNarrationId, setPreviewingNarrationId] = useState<string | null>(
     null
   );
+  const [voicePreviewError, setVoicePreviewError] = useState<string | null>(null);
   const [customQuizDesigns, setCustomQuizDesigns] = useState<QuizVisualDesign[]>(() =>
     loadSavedCustomQuizDesigns()
   );
@@ -1003,6 +1008,110 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       setQuizQuestions((prev) => [...prev, ...normalized]);
       setPlanRestrictionNotice(null);
       return normalized.length;
+    },
+    [quizQuestions.length]
+  );
+
+  const handleApplyParsedQuizScript = useCallback(
+    (
+      parsed: ParsedQuizTextResult,
+      mode: 'replace' | 'append'
+    ): { questionsCount: number; narrationCount: number } => {
+      const sourceItems: ParsedQuizTextResult['questionBlocks'] =
+        parsed.questionBlocks && parsed.questionBlocks.length > 0
+          ? parsed.questionBlocks
+          : parsed.questions.map((q) => ({ question: q }));
+
+      if (sourceItems.length === 0) {
+        return { questionsCount: 0, narrationCount: 0 };
+      }
+
+      const baseIdx = mode === 'append' ? quizQuestions.length : 0;
+      const normalizedQuestions = sourceItems.map((item, idx) =>
+        normalizeQuizQuestion(item.question, baseIdx + idx)
+      );
+
+      if (mode === 'replace') {
+        setQuizQuestions(normalizedQuestions);
+      } else {
+        setQuizQuestions((prev) => [...prev, ...normalizedQuestions]);
+      }
+
+      if (parsed.quizTitle && parsed.quizTitle.trim()) {
+        setQuizTitle((prev) => {
+          const cleanPrev = prev.trim();
+          if (
+            mode === 'replace' ||
+            !cleanPrev ||
+            cleanPrev === 'Quiz Islam' ||
+            cleanPrev.startsWith('Quiz ')
+          ) {
+            return parsed.quizTitle!.trim().slice(0, 44);
+          }
+          return prev;
+        });
+      }
+
+      const generatedBlocks: QuizNarrationBlock[] = [];
+      if (parsed.openingText && parsed.openingText.trim()) {
+        generatedBlocks.push(
+          createQuizNarrationBlock('video_opening', {
+            text: parsed.openingText.trim(),
+            showOnScreen: parsed.openingShowOnScreen ?? true,
+          })
+        );
+      }
+
+      sourceItems.forEach((item, idx) => {
+        const targetQ = normalizedQuestions[idx];
+        const qIndex = baseIdx + idx;
+        if (item.beforeText && item.beforeText.trim()) {
+          generatedBlocks.push(
+            createQuizNarrationBlock('before_question', {
+              targetQuestionId: targetQ.id,
+              questionIndex: qIndex,
+              text: item.beforeText.trim(),
+              showOnScreen: item.beforeShowOnScreen ?? true,
+            })
+          );
+        }
+        if (item.afterText && item.afterText.trim()) {
+          generatedBlocks.push(
+            createQuizNarrationBlock('after_question', {
+              targetQuestionId: targetQ.id,
+              questionIndex: qIndex,
+              text: item.afterText.trim(),
+              showOnScreen: item.afterShowOnScreen ?? true,
+            })
+          );
+        }
+      });
+
+      if (parsed.closingText && parsed.closingText.trim()) {
+        generatedBlocks.push(
+          createQuizNarrationBlock('video_closing', {
+            text: parsed.closingText.trim(),
+            showOnScreen: parsed.closingShowOnScreen ?? true,
+          })
+        );
+      }
+
+      if (generatedBlocks.length > 0) {
+        setQuizNarrator((prev) => ({
+          ...prev,
+          enabled: true,
+          blocks:
+            mode === 'replace'
+              ? generatedBlocks
+              : [...prev.blocks, ...generatedBlocks],
+        }));
+      }
+
+      setPlanRestrictionNotice(null);
+      return {
+        questionsCount: normalizedQuestions.length,
+        narrationCount: generatedBlocks.length,
+      };
     },
     [quizQuestions.length]
   );
@@ -1972,8 +2081,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   ) => {
     const targetKey = blockId || '__voice_test__';
     setPreviewingNarrationId(targetKey);
+    setVoicePreviewError(null);
     try {
-      await previewSingleNarrationAudio(text, voiceId);
+      const ok = await previewSingleNarrationAudio(text, voiceId);
+      if (!ok) {
+        const err = getLastQuizTtsError();
+        if (err) {
+          setVoicePreviewError(err);
+        }
+      }
     } finally {
       setTimeout(() => {
         setPreviewingNarrationId((prev) => (prev === targetKey ? null : prev));
@@ -2457,6 +2573,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 onAutoFillQuiz={handleAutoFillQuiz}
                 onAutoFillSingleQuestion={handleAutoFillSingleQuestion}
                 onApplyParsedQuestions={handleApplyParsedQuizQuestions}
+                onApplyParsedScript={handleApplyParsedQuizScript}
+                voicePreviewError={voicePreviewError}
+                onClearVoicePreviewError={() => setVoicePreviewError(null)}
               />
             )}
 

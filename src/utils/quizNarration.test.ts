@@ -224,3 +224,33 @@ test('default quiz narrator voice is Femme Posée (google_fr) and upgrades legac
     'fr_002'
   );
 });
+
+test('voice catalog includes at least 10 free/quasi-free voices and resolves every ID', () => {
+  assert.equal(QUIZ_NARRATOR_VOICES.length, 15);
+  const freeVoices = QUIZ_NARRATOR_VOICES.filter((v) => v.tier === 'free');
+  const geminiVoices = QUIZ_NARRATOR_VOICES.filter((v) => v.tier === 'gemini');
+  assert.equal(freeVoices.length, 11);
+  assert.equal(geminiVoices.length, 4);
+
+  const expectedIds = [
+    'google_fr',
+    'fr_001',
+    'fr_002',
+    'polly_lea',
+    'polly_remi',
+    'polly_celine',
+    'polly_mathieu',
+    'polly_gabrielle',
+    'polly_liam',
+    'polly_chantal',
+    'google_fr_ca',
+    'gemini_kore',
+    'gemini_puck',
+    'gemini_charon',
+    'gemini_zephyr',
+  ];
+
+  for (const id of expectedIds) {
+    assert.equal(resolveValidNarratorVoiceId(id), id);
+  }
+});

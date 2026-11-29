@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePastedQuizText, SAMPLE_PASTE_QUIZ_TEXT } from './quizTextParser';
+import {
+  normalizeGeminiQuizScriptPayload,
+  parsePastedQuizText,
+  SAMPLE_FULL_SCRIPT_QUIZ_TEXT,
+  SAMPLE_PASTE_QUIZ_TEXT,
+} from './quizTextParser';
 
 test('parsePastedQuizText parses sample multi-format quiz accurately', () => {
   const result = parsePastedQuizText(SAMPLE_PASTE_QUIZ_TEXT);
@@ -102,6 +107,69 @@ Quel ange a transmis la Révélation au Prophète ﷺ ?
   ]);
   assert.equal(result.questions[0].correctIndex, 2);
   assert.equal(result.answersDetectedCount, 1);
+});
+
+test('parsePastedQuizText parses full script with title, opening, before/after question blocks, and closing', () => {
+  const result = parsePastedQuizText(SAMPLE_FULL_SCRIPT_QUIZ_TEXT);
+  assert.equal(result.quizTitle, 'Quiz Islam — Défi Express');
+  assert.ok(result.openingText?.includes('Assalamou alaykoum'));
+  assert.equal(result.openingShowOnScreen, true);
+  assert.ok(result.closingText?.includes("Qu'Allah augmente notre science"));
+  assert.equal(result.closingShowOnScreen, true);
+
+  assert.equal(result.questionBlocks.length, 3);
+  assert.equal(result.questions.length, 3);
+  assert.equal(result.narrationBlocksCount, 6);
+
+  assert.ok(result.questionBlocks[0].beforeText?.includes('Noble Coran'));
+  assert.ok(result.questionBlocks[0].afterText?.includes('Yâ-Sîn'));
+  assert.ok(result.questionBlocks[1].beforeText?.includes('pratique quotidienne'));
+  assert.ok(result.questionBlocks[1].afterText?.includes('cinq prières'));
+  assert.equal(result.questionBlocks[2].beforeText, undefined);
+  assert.equal(result.questionBlocks[2].afterText, undefined);
+});
+
+test('normalizeGeminiQuizScriptPayload validates structured AI output and narration blocks', () => {
+  const result = normalizeGeminiQuizScriptPayload({
+    quizTitle: 'Défi Prophètes',
+    openingText: 'Bienvenue dans ce nouveau quiz !',
+    openingShowOnScreen: true,
+    closingText: 'Partage ton score en commentaire.',
+    closingShowOnScreen: false,
+    questions: [
+      {
+        category: 'prophetes',
+        beforeText: 'Première étape sur les prophètes.',
+        question: 'Quel prophète fut éprouvé par le grand poisson ?',
+        options: ['Nouh', 'Younous', 'Moussa', 'Issa'],
+        correctIndex: 1,
+        explanation: 'Younous (Jonas) invoqua Allah dans les ténèbres.',
+        afterText: 'Une invocation célèbre du Coran !',
+      },
+      {
+        question: 'Combien de piliers compte la foi (Îmân) ?',
+        options: ['5', '6'],
+        correctIndex: 99, // invalid index triggers unanswered fallback
+      },
+    ],
+  });
+
+  assert.equal(result.source, 'gemini');
+  assert.equal(result.quizTitle, 'Défi Prophètes');
+  assert.equal(result.openingText, 'Bienvenue dans ce nouveau quiz !');
+  assert.equal(result.openingShowOnScreen, true);
+  assert.equal(result.closingText, 'Partage ton score en commentaire.');
+  assert.equal(result.closingShowOnScreen, false);
+
+  assert.equal(result.questionBlocks.length, 2);
+  assert.equal(result.narrationBlocksCount, 4);
+  assert.equal(result.answersDetectedCount, 1);
+  assert.equal(result.unansweredCount, 1);
+  assert.equal(result.questionBlocks[0].question.correctIndex, 1);
+  assert.equal(result.questionBlocks[0].beforeText, 'Première étape sur les prophètes.');
+  assert.equal(result.questionBlocks[0].afterText, 'Une invocation célèbre du Coran !');
+  assert.equal(result.questionBlocks[1].question.correctIndex, 0);
+  assert.equal(result.warnings.length, 1);
 });
 
 test('parsePastedQuizText returns empty result for blank text without crashing', () => {

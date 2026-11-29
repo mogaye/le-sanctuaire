@@ -5,7 +5,22 @@ import {
   ContinuousTimelineSegment,
 } from './mobileVideoStudioUtils';
 
-export type QuizNarratorVoiceId = 'fr_001' | 'fr_002' | 'google_fr';
+export type QuizNarratorVoiceId =
+  | 'google_fr'
+  | 'fr_001'
+  | 'fr_002'
+  | 'polly_lea'
+  | 'polly_remi'
+  | 'polly_celine'
+  | 'polly_mathieu'
+  | 'polly_gabrielle'
+  | 'polly_liam'
+  | 'polly_chantal'
+  | 'google_fr_ca'
+  | 'gemini_kore'
+  | 'gemini_puck'
+  | 'gemini_charon'
+  | 'gemini_zephyr';
 
 export type QuizNarrationSlotType =
   | 'video_opening'
@@ -42,6 +57,8 @@ export interface QuizNarratorVoiceMeta {
   shortLabel: string;
   description: string;
   gender: 'homme' | 'femme';
+  tier: 'free' | 'gemini';
+  providerLabel: string;
 }
 
 export const QUIZ_NARRATOR_VOICES: QuizNarratorVoiceMeta[] = [
@@ -49,24 +66,142 @@ export const QUIZ_NARRATOR_VOICES: QuizNarratorVoiceMeta[] = [
     id: 'google_fr',
     label: 'Narratrice Posée (Femme)',
     shortLabel: 'Femme Posée',
-    description: 'Voix féminine posée, douce et naturelle',
+    description: 'Voix féminine posée, douce et naturelle (Google FR)',
     gender: 'femme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
   },
   {
     id: 'fr_001',
     label: 'Narrateur Posé (Homme)',
     shortLabel: 'Homme Posé',
-    description: 'Voix naturelle, chaleureuse et claire',
+    description: 'Voix naturelle, chaleureuse et claire (TikTok FR)',
     gender: 'homme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
   },
   {
     id: 'fr_002',
     label: 'Narrateur Dynamique (Homme)',
-    shortLabel: 'Homme Dynamique',
-    description: 'Voix rythmée idéale TikTok & Reels',
+    shortLabel: 'Homme Vif',
+    description: 'Voix rythmée idéale TikTok & Reels (TikTok FR)',
     gender: 'homme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_lea',
+    label: 'Léa Neural (Femme)',
+    shortLabel: 'Léa (FR)',
+    description: 'Voix féminine neurale fluide et moderne (Polly FR)',
+    gender: 'femme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_remi',
+    label: 'Rémi Neural (Homme)',
+    shortLabel: 'Rémi (FR)',
+    description: 'Voix masculine neurale claire et expressive (Polly FR)',
+    gender: 'homme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_celine',
+    label: 'Céline Douce (Femme)',
+    shortLabel: 'Céline (FR)',
+    description: 'Voix féminine posée et pédagogique (Polly FR)',
+    gender: 'femme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_mathieu',
+    label: 'Mathieu Classique (Homme)',
+    shortLabel: 'Mathieu (FR)',
+    description: 'Voix masculine calme style documentaire (Polly FR)',
+    gender: 'homme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_gabrielle',
+    label: 'Gabrielle Neural (Femme)',
+    shortLabel: 'Gabrielle (CA)',
+    description: 'Voix féminine neurale chaleureuse (Polly FR-CA)',
+    gender: 'femme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_liam',
+    label: 'Liam Neural (Homme)',
+    shortLabel: 'Liam (CA)',
+    description: 'Voix masculine neurale jeune et dynamique (Polly FR-CA)',
+    gender: 'homme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'polly_chantal',
+    label: 'Chantal Posée (Femme)',
+    shortLabel: 'Chantal (CA)',
+    description: 'Voix féminine nette et articulée (Polly FR-CA)',
+    gender: 'femme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'google_fr_ca',
+    label: 'Claire Québec (Femme)',
+    shortLabel: 'Claire (CA)',
+    description: 'Voix féminine claire et posée (Google FR-CA)',
+    gender: 'femme',
+    tier: 'free',
+    providerLabel: 'Gratuit',
+  },
+  {
+    id: 'gemini_kore',
+    label: 'Kore Studio (Femme)',
+    shortLabel: 'Kore IA',
+    description: 'Voix féminine réaliste ultra-naturelle (Gemini 3.8 TTS)',
+    gender: 'femme',
+    tier: 'gemini',
+    providerLabel: 'Gemini',
+  },
+  {
+    id: 'gemini_puck',
+    label: 'Puck Énergique (Homme)',
+    shortLabel: 'Puck IA',
+    description: 'Voix masculine vivante idéale Shorts & Reels (Gemini 3.8 TTS)',
+    gender: 'homme',
+    tier: 'gemini',
+    providerLabel: 'Gemini',
+  },
+  {
+    id: 'gemini_charon',
+    label: 'Charon Profond (Homme)',
+    shortLabel: 'Charon IA',
+    description: 'Voix masculine grave et solennelle (Gemini 3.8 TTS)',
+    gender: 'homme',
+    tier: 'gemini',
+    providerLabel: 'Gemini',
+  },
+  {
+    id: 'gemini_zephyr',
+    label: 'Zephyr Douce (Femme)',
+    shortLabel: 'Zephyr IA',
+    description: 'Voix féminine douce et captivante (Gemini 3.8 TTS)',
+    gender: 'femme',
+    tier: 'gemini',
+    providerLabel: 'Gemini',
   },
 ];
+
+const VALID_VOICE_ID_SET = new Set<string>(
+  QUIZ_NARRATOR_VOICES.map((v) => v.id)
+);
 
 export const DEFAULT_QUIZ_NARRATOR_SETTINGS: QuizNarratorSettings = {
   enabled: true,
@@ -109,8 +244,8 @@ export interface PreparedQuizNarrationPlan {
 export function resolveValidNarratorVoiceId(
   raw: string | undefined | null
 ): QuizNarratorVoiceId {
-  if (raw === 'fr_001' || raw === 'fr_002' || raw === 'google_fr') {
-    return raw;
+  if (raw && VALID_VOICE_ID_SET.has(raw)) {
+    return raw as QuizNarratorVoiceId;
   }
   return 'google_fr';
 }
@@ -604,6 +739,12 @@ function concatDecodedAudioChunks(
   return merged;
 }
 
+let lastQuizTtsError: string | null = null;
+
+export function getLastQuizTtsError(): string | null {
+  return lastQuizTtsError;
+}
+
 export async function fetchQuizTtsAudioBuffer(
   audioCtx: BaseAudioContext,
   rawText: string,
@@ -616,21 +757,32 @@ export async function fetchQuizTtsAudioBuffer(
   const sr = audioCtx.sampleRate || 48000;
   const cacheKey = `${voiceId}::${sr}::${normalized}`;
   const cached = decodedTtsCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    lastQuizTtsError = null;
+    return cached;
+  }
 
   const inflight = inflightTtsFetches.get(cacheKey);
   if (inflight) return inflight;
 
   const run = (async (): Promise<AudioBuffer | null> => {
     try {
+      lastQuizTtsError = null;
       const res = await fetch('/api/quiz-tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: normalized, voiceId }),
         signal,
       });
-      if (!res.ok) return null;
       const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (json?.error && typeof json.error === 'string') {
+          lastQuizTtsError = json.error;
+        } else {
+          lastQuizTtsError = 'Synthèse vocale temporairement indisponible.';
+        }
+        return null;
+      }
       const rawChunks: string[] = Array.isArray(json?.chunks) ? json.chunks : [];
       if (rawChunks.length === 0) return null;
 
@@ -714,7 +866,14 @@ export async function previewSingleNarrationAudio(
       src.start();
       return true;
     }
+    if (voiceId.startsWith('gemini_') && lastQuizTtsError) {
+      return false;
+    }
   } catch {}
+
+  if (voiceId.startsWith('gemini_') && lastQuizTtsError) {
+    return false;
+  }
 
   // Offline / fallback browser speech synthesis preview
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
