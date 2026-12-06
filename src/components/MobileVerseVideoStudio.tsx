@@ -20,6 +20,9 @@ import {
   Lock,
   Crown,
   HelpCircle,
+  ChevronLeft,
+  Shuffle,
+  Clock,
 } from 'lucide-react';
 import {
   QuizQuestionItem,
@@ -117,6 +120,17 @@ import {
   precomputeVideoCanvasLayout,
   renderVideoCanvasFrame,
 } from '../utils/canvasVideoRenderer';
+import {
+  QURAN_IMAGE_TRANSITIONS,
+  QURAN_TRANSITION_CATEGORIES,
+  QuranSlideshowTimingMode,
+  QuranTransitionCategory,
+  QuranTransitionSelectionMode,
+  clampSlideshowIntervalSec,
+  clampSlideshowTransitionDurationSec,
+  getQuranTransitionLabel,
+  normalizeQuranTransitionSelection,
+} from '../utils/quranImageTransitions';
 import {
   cancelBackgroundVideoExport,
   invalidateReadyBackgroundExportIfMatches,
@@ -407,6 +421,39 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const prefs = loadStudioBgPreferences();
     return Boolean(prefs.bgImageMotion);
   });
+  const [bgSlideshowEnabled, setBgSlideshowEnabled] = useState<boolean>(() => {
+    const prefs = loadStudioBgPreferences();
+    return Boolean(prefs.bgSlideshowEnabled);
+  });
+  const [bgSlideshowIds, setBgSlideshowIds] = useState<string[]>(() => {
+    const prefs = loadStudioBgPreferences();
+    return Array.isArray(prefs.bgSlideshowIds)
+      ? prefs.bgSlideshowIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [];
+  });
+  const [bgSlideshowTimingMode, setBgSlideshowTimingMode] = useState<QuranSlideshowTimingMode>(() => {
+    const prefs = loadStudioBgPreferences();
+    return prefs.bgSlideshowTimingMode === 'per_verse' ||
+      prefs.bgSlideshowTimingMode === 'interval'
+      ? prefs.bgSlideshowTimingMode
+      : 'even';
+  });
+  const [bgSlideshowIntervalSec, setBgSlideshowIntervalSec] = useState<number>(() =>
+    clampSlideshowIntervalSec(loadStudioBgPreferences().bgSlideshowIntervalSec)
+  );
+  const [bgSlideshowTransitionMode, setBgSlideshowTransitionMode] =
+    useState<QuranTransitionSelectionMode>(() =>
+      normalizeQuranTransitionSelection(loadStudioBgPreferences().bgSlideshowTransitionMode)
+    );
+  const [bgSlideshowTransitionDurationSec, setBgSlideshowTransitionDurationSec] =
+    useState<number>(() =>
+      clampSlideshowTransitionDurationSec(
+        loadStudioBgPreferences().bgSlideshowTransitionDurationSec
+      )
+    );
+  const [transitionCategoryFilter, setTransitionCategoryFilter] = useState<
+    'all' | QuranTransitionCategory
+  >('all');
   const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(() => {
     const prefs = loadStudioBgPreferences();
     return typeof prefs.customLogoDataUrl === 'string' && prefs.customLogoDataUrl
@@ -474,8 +521,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const simRenderOptsRef = useRef<VideoCanvasRenderOptions | null>(null);
   const simMediaRef = useRef<{
     bgImage: HTMLImageElement | null;
+    bgSlideshowImages: HTMLImageElement[];
     bgVideo: HTMLVideoElement | null;
-  }>({ bgImage: null, bgVideo: null });
+  }>({ bgImage: null, bgSlideshowImages: [], bgVideo: null });
   const simTimelineRef = useRef<ReturnType<typeof buildContinuousTimeline> | null>(null);
   const hasExplicitPlaybackSeekRef = useRef<boolean>(false);
   const playbackStartCtxTimeRef = useRef<number>(0);
@@ -545,6 +593,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   useEffect(() => {
     saveStudioBgPreferences({
       bgId,
+      bgSlideshowEnabled,
+      bgSlideshowIds,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
       quizBgId,
       quizNarrator,
       quizFemmeDefaultApplied: true,
@@ -568,6 +622,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     });
   }, [
     bgId,
+    bgSlideshowEnabled,
+    bgSlideshowIds,
+    bgSlideshowTimingMode,
+    bgSlideshowIntervalSec,
+    bgSlideshowTransitionMode,
+    bgSlideshowTransitionDurationSec,
     quizBgId,
     quizNarrator,
     textColorOverride,
@@ -1218,8 +1278,70 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [quizBgId]
   );
 
+  const imageBackgroundLookup = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; name: string; url: string; thumbUrl: string; polarity: 'dark' | 'light' }
+    >();
+    for (const m of customMedia) {
+      if (m.kind === 'image') {
+        map.set(m.id, {
+          id: m.id,
+          name: m.name,
+          url: m.url,
+          thumbUrl: m.thumbUrl || m.url,
+          polarity: 'dark',
+        });
+      }
+    }
+    for (const b of MOBILE_VERTICAL_BACKGROUNDS) {
+      map.set(b.id, {
+        id: b.id,
+        name: b.name,
+        url: b.url,
+        thumbUrl: b.thumbUrl,
+        polarity: b.polarity,
+      });
+    }
+    for (const b of STUDIO_4K_BACKGROUNDS) {
+      map.set(b.id, {
+        id: b.id,
+        name: b.name,
+        url: b.url,
+        thumbUrl: b.thumbUrl,
+        polarity: b.polarity,
+      });
+    }
+    return map;
+  }, [customMedia]);
+
+  const resolvedSlideshowItems = useMemo(() => {
+    const list: Array<{
+      id: string;
+      name: string;
+      url: string;
+      thumbUrl: string;
+      polarity: 'dark' | 'light';
+    }> = [];
+    for (const id of bgSlideshowIds) {
+      const found = imageBackgroundLookup.get(id);
+      if (found) list.push(found);
+    }
+    return list;
+  }, [bgSlideshowIds, imageBackgroundLookup]);
+
+  const isSlideshowActive =
+    !isQuizMode && bgSlideshowEnabled && resolvedSlideshowItems.length > 0;
+
+  const activeSlideshowUrls = useMemo(
+    () => (isSlideshowActive ? resolvedSlideshowItems.map((it) => it.url) : []),
+    [isSlideshowActive, resolvedSlideshowItems]
+  );
+
   const activeMediaKind: 'video' | 'image' | 'solid' = isQuizMode
     ? 'solid'
+    : isSlideshowActive
+    ? 'image'
     : activeCustomMedia
     ? activeCustomMedia.kind
     : activeVerticalBg || active4kBg
@@ -1227,6 +1349,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     : 'solid';
   const activeMediaUrl: string | null = isQuizMode
     ? null
+    : isSlideshowActive
+    ? resolvedSlideshowItems[0]?.url || null
     : activeCustomMedia
     ? activeCustomMedia.url
     : activeVerticalBg?.url || active4kBg?.url || null;
@@ -1236,6 +1360,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (textColorOverride === 'light') return false;
     if (bgBlackBackdrop) return false;
     if (isQuizMode) return activeQuizAnimatedBg.polarity === 'light';
+    if (isSlideshowActive) {
+      const lightCount = resolvedSlideshowItems.filter((it) => it.polarity === 'light').length;
+      return lightCount > resolvedSlideshowItems.length * 0.65;
+    }
     if (activeSolidBg) return activeSolidBg.polarity === 'light';
     if (activeVerticalBg) return activeVerticalBg.polarity === 'light';
     if (active4kBg) return active4kBg.polarity === 'light';
@@ -1244,6 +1372,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     textColorOverride,
     bgBlackBackdrop,
     isQuizMode,
+    isSlideshowActive,
+    resolvedSlideshowItems,
     activeQuizAnimatedBg,
     activeSolidBg,
     activeVerticalBg,
@@ -1252,9 +1382,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const bgSurfaceColor = useMemo(() => {
     if (isQuizMode) return activeQuizAnimatedBg.baseColor;
+    if (isSlideshowActive) return isLightSurface ? '#FCFCFB' : '#050505';
     if (activeSolidBg) return activeSolidBg.color;
     return isLightSurface ? '#FCFCFB' : '#050505';
-  }, [isQuizMode, activeQuizAnimatedBg, activeSolidBg, isLightSurface]);
+  }, [isQuizMode, isSlideshowActive, activeQuizAnimatedBg, activeSolidBg, isLightSurface]);
 
   const visibleBackgroundCards = useMemo(() => {
     const customCards = customMedia.map((m) => ({
@@ -1563,6 +1694,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         videoFormatId,
         videoQualityId,
         bgId,
+        bgSlideshowEnabled ? 'ss1' : 'ss0',
+        bgSlideshowIds.join(','),
+        bgSlideshowTimingMode,
+        bgSlideshowIntervalSec,
+        bgSlideshowTransitionMode,
+        bgSlideshowTransitionDurationSec,
         quizBgId,
         textColorOverride,
         bgVeilOpacity,
@@ -1590,6 +1727,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       videoFormatId,
       videoQualityId,
       bgId,
+      bgSlideshowEnabled,
+      bgSlideshowIds,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
       quizBgId,
       textColorOverride,
       bgVeilOpacity,
@@ -1662,7 +1805,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setCustomMedia((prev) => [...added, ...prev]);
         setBgId(added[0].id);
         setBgFilter('custom');
-        if (added[0].kind === 'video') {
+        const addedImages = added.filter((m) => m.kind === 'image');
+        if (addedImages.length >= 2) {
+          // Multiple photos uploaded at once -> activate Multi-Images slideshow automatically
+          setBgSlideshowEnabled(true);
+          setBgSlideshowIds((prev) => [
+            ...prev,
+            ...addedImages.map((m) => m.id),
+          ]);
+        } else if (bgSlideshowEnabled && addedImages.length === 1) {
+          setBgSlideshowIds((prev) => [...prev, addedImages[0].id]);
+        }
+        if (added[0].kind === 'video' && addedImages.length < 2) {
           setDurationMode('match_video');
         }
       }
@@ -1681,6 +1835,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       }
       return prev.filter((m) => m.id !== id);
     });
+    setBgSlideshowIds((prev) => prev.filter((item) => item !== id));
     deleteStudioMediaItem(id).catch(() => {});
     if (bgId === id) setBgId('mobile_noir_minimal');
   };
@@ -1721,6 +1876,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const frameOpts: VideoCanvasRenderOptions = {
         ...opts,
         bgImage: simMediaRef.current.bgImage,
+        bgSlideshowImages:
+          isSlideshowActive && simMediaRef.current.bgSlideshowImages.length > 0
+            ? simMediaRef.current.bgSlideshowImages
+            : undefined,
+        bgSlideshowTimingMode,
+        bgSlideshowIntervalSec,
+        bgSlideshowTransitionMode,
+        bgSlideshowTransitionDurationSec,
+        bgSlideshowTimeline: currentTl,
         bgVideo: simMediaRef.current.bgVideo,
       };
       if (isQuizModeRef.current) {
@@ -1735,7 +1899,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         renderVideoCanvasFrame(ctx2d, layout, currentTl, atSec, frameOpts);
       }
     },
-    []
+    [
+      isSlideshowActive,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
+    ]
   );
 
   const beginInlineSimulationFromOffset = useCallback(
@@ -2158,6 +2328,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       exportHeight: activeFormat.height,
       activeMediaKind,
       activeMediaUrl,
+      bgSlideshowUrls: activeSlideshowUrls.length > 0 ? activeSlideshowUrls : undefined,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
       customLogoUrl: effectiveCustomLogo,
       isLightSurface,
       bgSurfaceColor,
@@ -2288,6 +2463,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             reciterName={selectedReciter.name}
             activeMediaKind={activeMediaKind}
             activeMediaUrl={activeMediaUrl}
+            bgSlideshowUrls={activeSlideshowUrls}
+            bgSlideshowTimingMode={bgSlideshowTimingMode}
+            bgSlideshowIntervalSec={bgSlideshowIntervalSec}
+            bgSlideshowTransitionMode={bgSlideshowTransitionMode}
+            bgSlideshowTransitionDurationSec={bgSlideshowTransitionDurationSec}
             logoImageUrl={planRules.allowCustomLogo ? customLogoUrl : null}
             isLightSurface={isLightSurface}
             bgSurfaceColor={bgSurfaceColor}
@@ -2999,7 +3179,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     </div>
                   </div>
                 </div>
-                {/* FOND & SURFACE (Quiz Mode: procedural animated Islamic backgrounds only; Coran Mode: photo/4K/video/solid library) */}
+                {/* FOND & SURFACE (Quiz Mode: procedural animated Islamic backgrounds only; Coran Mode: photo/4K/video/solid library + Multi-images & 40 transitions) */}
                 <section
                   data-testid="studio-bg-section"
                   className="pt-4 border-t border-[#D4D1C8] space-y-4"
@@ -3015,10 +3195,59 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                         {isQuizMode ? 'Fonds islamiques animés' : 'Fond & Surface'}
                       </span>
                     </div>
-                    {isQuizMode && (
+                    {isQuizMode ? (
                       <span className="text-[11px] font-semibold text-[#565C58] truncate max-w-[55%]">
                         {activeQuizAnimatedBg.name}
                       </span>
+                    ) : (
+                      <div
+                        role="group"
+                        aria-label="Mode de fond"
+                        className="grid grid-cols-2 gap-1 p-0.5 rounded-full studio-well-inset text-[11px] font-bold"
+                      >
+                        <button
+                          type="button"
+                          data-testid="studio-bg-mode-single"
+                          aria-pressed={!bgSlideshowEnabled}
+                          onClick={() => setBgSlideshowEnabled(false)}
+                          className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                            !bgSlideshowEnabled
+                              ? 'studio-pill-mint'
+                              : 'text-[#4F5551] hover:text-[#1F2421]'
+                          }`}
+                        >
+                          Fond unique
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="studio-bg-mode-slideshow"
+                          aria-pressed={bgSlideshowEnabled}
+                          onClick={() => {
+                            setBgSlideshowEnabled(true);
+                            if (bgSlideshowIds.length === 0) {
+                              const starter: string[] = [];
+                              if (imageBackgroundLookup.has(bgId)) {
+                                starter.push(bgId);
+                              }
+                              for (const b of STUDIO_4K_BACKGROUNDS) {
+                                if (starter.length >= 4) break;
+                                if (!starter.includes(b.id)) starter.push(b.id);
+                              }
+                              if (starter.length > 0) {
+                                setBgSlideshowIds(starter);
+                              }
+                            }
+                          }}
+                          className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
+                            bgSlideshowEnabled
+                              ? 'studio-pill-mint'
+                              : 'text-[#4F5551] hover:text-[#1F2421]'
+                          }`}
+                        >
+                          <Layers className="w-3 h-3 shrink-0" />
+                          <span>Multi-images ({resolvedSlideshowItems.length})</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -3029,6 +3258,419 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     />
                   ) : (
                     <>
+                      {/* MULTI-IMAGES DIAPORAMA & 40 TRANSITIONS FLUIDES */}
+                      {bgSlideshowEnabled && (
+                        <div
+                          data-testid="studio-slideshow-panel"
+                          className="rounded-2xl studio-input-inset p-3 space-y-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#1F2421]">
+                                Séquence d&apos;images ({resolvedSlideshowItems.length})
+                              </div>
+                              <div className="text-[10.5px] text-[#565C58]">
+                                Touchez les fonds ci-dessous ou importez plusieurs photos
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid="studio-slideshow-import-btn"
+                                disabled={isSavingMedia}
+                                onClick={() => mediaFileInputRef.current?.click()}
+                                className="h-7 px-2.5 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                              >
+                                <Upload className="w-3 h-3 shrink-0" />
+                                <span>Importer photos</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="studio-slideshow-add-visible-btn"
+                                onClick={() => {
+                                  const visibleImageIds = visibleBackgroundCards
+                                    .filter((c) => c.kind === 'image')
+                                    .map((c) => c.id);
+                                  if (visibleImageIds.length === 0) return;
+                                  setBgSlideshowIds((prev) => {
+                                    const next = [...prev];
+                                    for (const id of visibleImageIds) {
+                                      if (!next.includes(id)) next.push(id);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              >
+                                <Plus className="w-3 h-3 shrink-0" />
+                                <span>+ Tous visibles</span>
+                              </button>
+                              {resolvedSlideshowItems.length >= 2 && (
+                                <button
+                                  type="button"
+                                  data-testid="studio-slideshow-shuffle-btn"
+                                  aria-label="Mélanger l'ordre des images"
+                                  title="Mélanger l'ordre"
+                                  onClick={() => {
+                                    setBgSlideshowIds((prev) => {
+                                      const copy = [...prev];
+                                      for (let i = copy.length - 1; i > 0; i--) {
+                                        const j = Math.floor(Math.random() * (i + 1));
+                                        [copy[i], copy[j]] = [copy[j], copy[i]];
+                                      }
+                                      return copy;
+                                    });
+                                  }}
+                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#4F5551] hover:text-[#1F2421] flex items-center justify-center cursor-pointer"
+                                >
+                                  <Shuffle className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {resolvedSlideshowItems.length > 0 && (
+                                <button
+                                  type="button"
+                                  data-testid="studio-slideshow-clear-btn"
+                                  aria-label="Vider la séquence d'images"
+                                  title="Tout retirer"
+                                  onClick={() => setBgSlideshowIds([])}
+                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#9B3431] hover:bg-[#EE9B98]/40 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Ordered Images Strip */}
+                          {resolvedSlideshowItems.length === 0 ? (
+                            <div className="rounded-xl border border-dashed border-[#C7C3B8] py-4 px-3 text-center text-[11px] text-[#565C58]">
+                              Aucune image dans la séquence. Touchez des images ci-dessous ou importez vos photos.
+                            </div>
+                          ) : (
+                            <div
+                              data-testid="studio-slideshow-sequence"
+                              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+                            >
+                              {resolvedSlideshowItems.map((item, idx) => (
+                                <div
+                                  key={`${item.id}-${idx}`}
+                                  className="shrink-0 w-[68px] rounded-xl bg-white/80 ring-1 ring-[#C6C3BA] p-1 space-y-1 shadow-sm"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (simStatus === 'playing') return;
+                                      const total = Math.max(1, activeTimeline.totalDurationSec);
+                                      const n = resolvedSlideshowItems.length;
+                                      const targetSec =
+                                        bgSlideshowTimingMode === 'interval'
+                                          ? Math.min(total - 0.1, idx * bgSlideshowIntervalSec + 0.1)
+                                          : Math.min(total - 0.1, (idx / Math.max(1, n)) * total + 0.05);
+                                      handleSeekSimulation(Math.max(0, targetSec), { explicit: false });
+                                    }}
+                                    title={`Voir image #${idx + 1} (${item.name})`}
+                                    className="relative w-full aspect-[4/5] rounded-lg overflow-hidden block cursor-pointer"
+                                  >
+                                    <img
+                                      src={item.thumbUrl || item.url}
+                                      alt={item.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-[#13251D]/85 text-white text-[9.5px] font-mono font-bold tabular-nums">
+                                      #{idx + 1}
+                                    </span>
+                                  </button>
+                                  <div className="flex items-center justify-between gap-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0}
+                                      aria-label={`Déplacer image ${idx + 1} à gauche`}
+                                      onClick={() => {
+                                        setBgSlideshowIds((prev) => {
+                                          if (idx <= 0 || idx >= prev.length) return prev;
+                                          const copy = [...prev];
+                                          [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                          return copy;
+                                        });
+                                      }}
+                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                                    >
+                                      <ChevronLeft className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Retirer image ${idx + 1}`}
+                                      onClick={() => {
+                                        setBgSlideshowIds((prev) =>
+                                          prev.filter((_, i) => i !== idx)
+                                        );
+                                      }}
+                                      className="w-5 h-5 rounded-full hover:bg-[#EE9B98]/50 text-[#9B3431] flex items-center justify-center cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === resolvedSlideshowItems.length - 1}
+                                      aria-label={`Déplacer image ${idx + 1} à droite`}
+                                      onClick={() => {
+                                        setBgSlideshowIds((prev) => {
+                                          if (idx < 0 || idx >= prev.length - 1) return prev;
+                                          const copy = [...prev];
+                                          [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                                          return copy;
+                                        });
+                                      }}
+                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                                    >
+                                      <ChevronRight className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Cadence des images */}
+                          <div className="space-y-1.5 pt-2 border-t border-[#D4D1C8]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#565C58] inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3 text-[#1B573E]" />
+                                <span>Rythme des images</span>
+                              </span>
+                              <span className="text-[10.5px] font-mono font-semibold text-[#1B573E] tabular-nums">
+                                {bgSlideshowTimingMode === 'even' && resolvedSlideshowItems.length > 0
+                                  ? `~${(
+                                      activeTimeline.totalDurationSec /
+                                      Math.max(1, resolvedSlideshowItems.length)
+                                    ).toFixed(1)}s / image`
+                                  : bgSlideshowTimingMode === 'per_verse'
+                                  ? '1 changement / verset'
+                                  : `Toutes les ${bgSlideshowIntervalSec}s`}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                              {[
+                                { id: 'even' as const, label: 'Uniforme' },
+                                { id: 'per_verse' as const, label: 'Par verset' },
+                                { id: 'interval' as const, label: 'Intervalle' },
+                              ].map((modeOpt) => (
+                                <button
+                                  key={modeOpt.id}
+                                  type="button"
+                                  data-testid={`studio-slideshow-timing-${modeOpt.id}`}
+                                  onClick={() => setBgSlideshowTimingMode(modeOpt.id)}
+                                  className={`h-7 rounded-full cursor-pointer transition-all truncate ${
+                                    bgSlideshowTimingMode === modeOpt.id
+                                      ? 'studio-pill-mint'
+                                      : 'text-[#4F5551] hover:text-[#1F2421]'
+                                  }`}
+                                >
+                                  {modeOpt.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {bgSlideshowTimingMode === 'interval' && (
+                              <label className="grid grid-cols-[90px_1fr_38px] items-center gap-2 pt-1 cursor-pointer">
+                                <span className="text-[11px] font-semibold text-[#4F5551]">
+                                  Par image
+                                </span>
+                                <input
+                                  type="range"
+                                  data-testid="studio-slideshow-interval-slider"
+                                  min={2}
+                                  max={30}
+                                  step={0.5}
+                                  value={bgSlideshowIntervalSec}
+                                  onChange={(e) =>
+                                    setBgSlideshowIntervalSec(
+                                      clampSlideshowIntervalSec(Number(e.target.value))
+                                    )
+                                  }
+                                  className="w-full studio-range-mint cursor-pointer"
+                                />
+                                <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                                  {bgSlideshowIntervalSec}s
+                                </span>
+                              </label>
+                            )}
+                          </div>
+
+                          {/* 40 Smooth & Gentle Transitions */}
+                          <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1">
+                                <Sparkles className="w-3 h-3 text-[#1B573E]" />
+                                <span>40 Transitions fluides &amp; douces</span>
+                              </span>
+                              <span className="text-[10.5px] font-semibold text-[#1B573E] truncate max-w-[50%]">
+                                {getQuranTransitionLabel(bgSlideshowTransitionMode)}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                              <button
+                                type="button"
+                                data-testid="studio-transition-mode-auto-cycle"
+                                onClick={() => setBgSlideshowTransitionMode('auto_cycle')}
+                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                                  bgSlideshowTransitionMode === 'auto_cycle'
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                Cycle (40)
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="studio-transition-mode-auto-random"
+                                onClick={() => setBgSlideshowTransitionMode('auto_random')}
+                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                                  bgSlideshowTransitionMode === 'auto_random'
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                Aléatoire
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="studio-transition-mode-fixed"
+                                onClick={() => {
+                                  if (
+                                    bgSlideshowTransitionMode === 'auto_cycle' ||
+                                    bgSlideshowTransitionMode === 'auto_random'
+                                  ) {
+                                    setBgSlideshowTransitionMode('silk_crossfade');
+                                  }
+                                }}
+                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                                  bgSlideshowTransitionMode !== 'auto_cycle' &&
+                                  bgSlideshowTransitionMode !== 'auto_random'
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                Choisir (1/40)
+                              </button>
+                            </div>
+
+                            <label className="grid grid-cols-[106px_1fr_38px] items-center gap-2 cursor-pointer">
+                              <span className="text-[11px] font-semibold text-[#4F5551]">
+                                Douceur (durée)
+                              </span>
+                              <input
+                                type="range"
+                                data-testid="studio-slideshow-transition-duration-slider"
+                                min={0.4}
+                                max={4.0}
+                                step={0.1}
+                                value={bgSlideshowTransitionDurationSec}
+                                onChange={(e) =>
+                                  setBgSlideshowTransitionDurationSec(
+                                    clampSlideshowTransitionDurationSec(Number(e.target.value))
+                                  )
+                                }
+                                className="w-full studio-range-mint cursor-pointer"
+                              />
+                              <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                                {bgSlideshowTransitionDurationSec.toFixed(1)}s
+                              </span>
+                            </label>
+
+                            {/* Category filter chips for the 40 transitions */}
+                            <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-semibold">
+                              {QURAN_TRANSITION_CATEGORIES.map((cat) => (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  onClick={() => setTransitionCategoryFilter(cat.id)}
+                                  className={`h-6 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                                    transitionCategoryFilter === cat.id
+                                      ? 'studio-pill-mint'
+                                      : 'studio-pill-raised text-[#4F5551]'
+                                  }`}
+                                >
+                                  {cat.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* 40 Smooth Transitions Grid */}
+                            <div
+                              data-testid="studio-transitions-grid"
+                              className="grid grid-cols-2 gap-1.5 max-h-[190px] overflow-y-auto no-scrollbar pr-0.5"
+                            >
+                              {QURAN_IMAGE_TRANSITIONS.filter(
+                                (tr) =>
+                                  transitionCategoryFilter === 'all' ||
+                                  tr.category === transitionCategoryFilter
+                              ).map((tr) => {
+                                const selected = bgSlideshowTransitionMode === tr.id;
+                                const trIndex = QURAN_IMAGE_TRANSITIONS.findIndex(
+                                  (t) => t.id === tr.id
+                                );
+                                return (
+                                  <button
+                                    key={tr.id}
+                                    type="button"
+                                    data-testid={`studio-transition-item-${tr.id}`}
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setBgSlideshowTransitionMode(tr.id);
+                                      if (
+                                        simStatus !== 'playing' &&
+                                        resolvedSlideshowItems.length >= 2
+                                      ) {
+                                        const total = Math.max(
+                                          1,
+                                          activeTimeline.totalDurationSec
+                                        );
+                                        const cutEnd =
+                                          bgSlideshowTimingMode === 'per_verse' &&
+                                          activeTimeline.segments.length >= 2
+                                            ? activeTimeline.segments[0].endSec
+                                            : bgSlideshowTimingMode === 'interval'
+                                            ? Math.min(total, bgSlideshowIntervalSec)
+                                            : total / resolvedSlideshowItems.length;
+                                        const effDur = Math.min(
+                                          bgSlideshowTransitionDurationSec,
+                                          cutEnd * 0.45
+                                        );
+                                        const previewMidSec = Math.max(
+                                          0,
+                                          cutEnd - effDur * 0.5
+                                        );
+                                        handleSeekSimulation(previewMidSec, { explicit: false });
+                                      }
+                                    }}
+                                    className={`px-2.5 py-2 rounded-xl text-left cursor-pointer transition-all ${
+                                      selected
+                                        ? 'studio-pill-mint'
+                                        : 'bg-white/75 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-[11px] font-bold truncate">
+                                        {trIndex + 1}. {tr.label}
+                                      </span>
+                                      {selected && (
+                                        <Check className="w-3 h-3 stroke-[2.75] shrink-0 text-[#13251D]" />
+                                      )}
+                                    </div>
+                                    <div className="text-[9.5px] opacity-75 truncate mt-0.5">
+                                      {tr.description}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
                           {[
@@ -3056,7 +3698,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                           type="button"
                           data-testid="studio-upload-media-btn"
                           aria-label="Importer une photo ou vidéo"
-                          title="Importer une photo ou vidéo"
+                          title="Importer une ou plusieurs photos / vidéo"
                           disabled={isSavingMedia}
                           onClick={() => mediaFileInputRef.current?.click()}
                           className="w-9 h-9 rounded-full studio-pill-mint flex items-center justify-center cursor-pointer transition-all disabled:opacity-60 shrink-0"
@@ -3069,32 +3711,34 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                         </button>
                       </div>
 
-                      {/* Tactile Soft-3D Color Circles */}
-                      <div className="flex items-center gap-3 py-1">
-                        {STUDIO_SOLID_BACKGROUNDS.map((swatch) => {
-                          const active = bgId === swatch.id;
-                          return (
-                            <button
-                              key={swatch.id}
-                              type="button"
-                              aria-label={swatch.name}
-                              title={swatch.name}
-                              onClick={() => setBgId(swatch.id)}
-                              className={`w-8 h-8 rounded-full cursor-pointer transition-transform shadow-[0_4px_10px_rgba(24,28,26,0.18),inset_0_1px_1px_rgba(255,255,255,0.5)] ${
-                                active
-                                  ? 'ring-[3px] ring-[#82C4A9] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
-                                  : 'ring-1 ring-[#C2BFB6] hover:scale-105'
-                              }`}
-                              style={{ backgroundColor: swatch.color }}
-                            />
-                          );
-                        })}
-                        {isLoadingLibrary && (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#565C58] ml-auto" />
-                        )}
-                      </div>
+                      {/* Tactile Soft-3D Color Circles (Single-background mode) */}
+                      {!bgSlideshowEnabled && (
+                        <div className="flex items-center gap-3 py-1">
+                          {STUDIO_SOLID_BACKGROUNDS.map((swatch) => {
+                            const active = bgId === swatch.id;
+                            return (
+                              <button
+                                key={swatch.id}
+                                type="button"
+                                aria-label={swatch.name}
+                                title={swatch.name}
+                                onClick={() => setBgId(swatch.id)}
+                                className={`w-8 h-8 rounded-full cursor-pointer transition-transform shadow-[0_4px_10px_rgba(24,28,26,0.18),inset_0_1px_1px_rgba(255,255,255,0.5)] ${
+                                  active
+                                    ? 'ring-[3px] ring-[#82C4A9] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
+                                    : 'ring-1 ring-[#C2BFB6] hover:scale-105'
+                                }`}
+                                style={{ backgroundColor: swatch.color }}
+                              />
+                            );
+                          })}
+                          {isLoadingLibrary && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#565C58] ml-auto" />
+                          )}
+                        </div>
+                      )}
 
-                      {activeCustomMedia?.kind === 'video' && (
+                      {!bgSlideshowEnabled && activeCustomMedia?.kind === 'video' && (
                         <div
                           data-testid="studio-video-duration-mode-panel"
                           className="grid grid-cols-2 gap-1.5 p-1 rounded-full studio-well-inset text-xs font-semibold"
@@ -3146,26 +3790,43 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                           className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-[250px] overflow-y-auto no-scrollbar pr-0.5 py-0.5"
                         >
                           {visibleBackgroundCards.map((bg) => {
-                            const active = bgId === bg.id;
+                            const slidePos = bgSlideshowEnabled
+                              ? bgSlideshowIds.indexOf(bg.id)
+                              : -1;
+                            const active = bgSlideshowEnabled
+                              ? slidePos >= 0
+                              : bgId === bg.id;
+                            const handleCardSelect = () => {
+                              if (bgSlideshowEnabled) {
+                                if (bg.kind === 'video') {
+                                  setBgSlideshowEnabled(false);
+                                  setBgId(bg.id);
+                                  setDurationMode('match_video');
+                                  return;
+                                }
+                                setBgSlideshowIds((prev) =>
+                                  prev.includes(bg.id)
+                                    ? prev.filter((id) => id !== bg.id)
+                                    : [...prev, bg.id]
+                                );
+                                return;
+                              }
+                              setBgId(bg.id);
+                              if (bg.kind === 'video') {
+                                setDurationMode('match_video');
+                              }
+                            };
                             return (
                               <div
                                 key={bg.id}
-                                onClick={() => {
-                                  setBgId(bg.id);
-                                  if (bg.kind === 'video') {
-                                    setDurationMode('match_video');
-                                  }
-                                }}
+                                onClick={handleCardSelect}
                                 role="button"
                                 tabIndex={0}
                                 aria-label={bg.name}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    setBgId(bg.id);
-                                    if (bg.kind === 'video') {
-                                      setDurationMode('match_video');
-                                    }
+                                    handleCardSelect();
                                   }
                                 }}
                                 data-testid={`studio-bg-card-${bg.id}`}
@@ -3202,6 +3863,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                                       {'durationSec' in bg && bg.durationSec
                                         ? formatTimeMMSS(bg.durationSec)
                                         : ''}
+                                    </span>
+                                  ) : bgSlideshowEnabled && slidePos >= 0 ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#82C4A9] text-[#11221A] text-[10px] font-mono font-bold tabular-nums shadow-sm">
+                                      #{slidePos + 1}
                                     </span>
                                   ) : (
                                     <span />

@@ -22,6 +22,10 @@ import {
   precomputeVideoCanvasLayout,
   renderVideoCanvasFrame,
 } from './canvasVideoRenderer';
+import {
+  QuranSlideshowTimingMode,
+  QuranTransitionSelectionMode,
+} from './quranImageTransitions';
 import { exportQuranVideoToMp4 } from './mp4VideoExporter';
 import { formatStudioBytes } from './studioMediaLibrary';
 import {
@@ -98,6 +102,11 @@ export interface StartBackgroundVideoExportParams {
   exportHeight: number;
   activeMediaKind: 'video' | 'image' | 'solid';
   activeMediaUrl: string | null;
+  bgSlideshowUrls?: string[];
+  bgSlideshowTimingMode?: QuranSlideshowTimingMode;
+  bgSlideshowIntervalSec?: number;
+  bgSlideshowTransitionMode?: QuranTransitionSelectionMode;
+  bgSlideshowTransitionDurationSec?: number;
   customLogoUrl: string | null;
   isLightSurface: boolean;
   bgSurfaceColor: string;
@@ -294,6 +303,7 @@ let activeKeepalive: ReturnType<typeof attachAudioStreamKeepalive> | null = null
 let activeMediaRecorder: MediaRecorder | null = null;
 let activeExportBgVideo: HTMLVideoElement | null = null;
 let activeOwnedMediaBlobUrl: string | null = null;
+let activeOwnedMediaBlobUrls: string[] = [];
 let activeExportCanvas: HTMLCanvasElement | null = null;
 let activeWakeLock: any = null;
 let activeLockAbort: AbortController | null = null;
@@ -627,6 +637,14 @@ function disposeActiveRuntimeResources() {
     } catch {}
     activeOwnedMediaBlobUrl = null;
   }
+  if (activeOwnedMediaBlobUrls.length > 0) {
+    for (const u of activeOwnedMediaBlobUrls) {
+      try {
+        URL.revokeObjectURL(u);
+      } catch {}
+    }
+    activeOwnedMediaBlobUrls = [];
+  }
   if (activeExportCanvas) {
     activeExportCanvas.width = 1;
     activeExportCanvas.height = 1;
@@ -853,12 +871,40 @@ export async function startBackgroundVideoExport(
       } catch {}
     }
 
+    const rawSlideshowUrls =
+      !isQuizMode && Array.isArray(params.bgSlideshowUrls)
+        ? params.bgSlideshowUrls.filter((u): u is string => typeof u === 'string' && u.length > 0)
+        : [];
+    const ownedSlideshowUrls: string[] = [];
+    for (const rawUrl of rawSlideshowUrls) {
+      if (rawUrl.startsWith('blob:')) {
+        try {
+          const res = await fetch(rawUrl);
+          if (res.ok) {
+            const clonedBlob = await res.blob();
+            const clonedUrl = URL.createObjectURL(clonedBlob);
+            activeOwnedMediaBlobUrls.push(clonedUrl);
+            ownedSlideshowUrls.push(clonedUrl);
+            continue;
+          }
+        } catch {}
+      }
+      ownedSlideshowUrls.push(rawUrl);
+    }
+
+    const bgSlideshowPromise: Promise<HTMLImageElement[]> =
+      !isQuizMode && ownedSlideshowUrls.length > 0
+        ? Promise.all(ownedSlideshowUrls.map((u) => loadCanvasBackgroundImage(u))).then((imgs) =>
+            imgs.filter((img): img is HTMLImageElement => Boolean(img && img.width > 0 && img.height > 0))
+          )
+        : Promise.resolve([]);
+
     const bgImgPromise =
-      !isQuizMode && params.activeMediaKind === 'image' && ownedMediaUrl
+      !isQuizMode && params.activeMediaKind === 'image' && ownedMediaUrl && ownedSlideshowUrls.length === 0
         ? loadCanvasBackgroundImage(ownedMediaUrl)
         : Promise.resolve(null);
     const bgVideoPromise =
-      !isQuizMode && params.activeMediaKind === 'video' && ownedMediaUrl
+      !isQuizMode && params.activeMediaKind === 'video' && ownedMediaUrl && ownedSlideshowUrls.length === 0
         ? loadExportBackgroundVideo(ownedMediaUrl)
         : Promise.resolve(null);
     const logoImgPromise = params.customLogoUrl
@@ -916,10 +962,11 @@ export async function startBackgroundVideoExport(
           abortCtrl.signal
         );
 
-    const [decodedBase, quizPlan, bgImg, bgVideo, logoImg] = await Promise.all([
+    const [decodedBase, quizPlan, bgImg, bgSlideshowImages, bgVideo, logoImg] = await Promise.all([
       audioPromise,
       quizPlanPromise,
       bgImgPromise,
+      bgSlideshowPromise,
       bgVideoPromise,
       logoImgPromise,
     ]);
@@ -1043,7 +1090,12 @@ export async function startBackgroundVideoExport(
       arabicTextColor: params.arabicTextColor,
       phoneticsTextColor: params.phoneticsTextColor,
       frenchTextColor: params.frenchTextColor,
-      bgImage: bgImg,
+      bgImage: bgImg || bgSlideshowImages[0] || null,
+      bgSlideshowImages: bgSlideshowImages.length > 0 ? bgSlideshowImages : undefined,
+      bgSlideshowTimingMode: params.bgSlideshowTimingMode,
+      bgSlideshowIntervalSec: params.bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode: params.bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec: params.bgSlideshowTransitionDurationSec,
       bgVideo,
       logoImage: logoImg,
       showArabic: params.showArabic,

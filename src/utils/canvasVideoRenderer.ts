@@ -7,6 +7,12 @@ import {
   findActiveTimelineEntry,
   wrapTextLines,
 } from './mobileVideoStudioUtils';
+import {
+  QuranSlideshowTimingMode,
+  QuranTransitionSelectionMode,
+  renderQuranImageTransition,
+  resolveSlideshowFrameState,
+} from './quranImageTransitions';
 
 export const MANDATORY_WATERMARK_BRAND = 'Le Sanctuaire';
 export const MANDATORY_WATERMARK_TAGLINE = 'La Voie de la Sérénité';
@@ -33,6 +39,12 @@ export interface VideoCanvasRenderOptions {
   phoneticsTextColor?: string | null;
   frenchTextColor?: string | null;
   bgImage: HTMLImageElement | null;
+  bgSlideshowImages?: HTMLImageElement[];
+  bgSlideshowTimingMode?: QuranSlideshowTimingMode;
+  bgSlideshowIntervalSec?: number;
+  bgSlideshowTransitionMode?: QuranTransitionSelectionMode;
+  bgSlideshowTransitionDurationSec?: number;
+  bgSlideshowTimeline?: ContinuousTimeline;
   bgVideo?: HTMLVideoElement | null;
   logoImage?: HTMLImageElement | null;
   showArabic: boolean;
@@ -1796,6 +1808,12 @@ export function renderVideoBackgroundLayer(
     | 'bgSurfaceColor'
     | 'bgVideo'
     | 'bgImage'
+    | 'bgSlideshowImages'
+    | 'bgSlideshowTimingMode'
+    | 'bgSlideshowIntervalSec'
+    | 'bgSlideshowTransitionMode'
+    | 'bgSlideshowTransitionDurationSec'
+    | 'bgSlideshowTimeline'
     | 'bgBrightness'
     | 'bgContrast'
     | 'bgSharpness'
@@ -1815,7 +1833,7 @@ export function renderVideoBackgroundLayer(
   ctx.fillStyle = opts.bgSurfaceColor || (isLightSurface ? '#FCFCFB' : '#000000');
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Background Video OR Image (cover fit + Ken Burns + 0-100 Brightness/Contrast/Sharpness)
+  // 2. Background Video OR Multi-Image Slideshow OR Single Image
   const videoEl = opts.bgVideo;
   const bgFilter = buildCanvasBackgroundFilter(
     opts.bgBrightness,
@@ -1834,6 +1852,13 @@ export function renderVideoBackgroundLayer(
     }
   };
 
+  const validSlides = (opts.bgSlideshowImages || []).filter(
+    (img): img is HTMLImageElement =>
+      Boolean(img && img.width > 0 && img.height > 0)
+  );
+  const singleFallbackImg = opts.bgImage || (validSlides.length === 1 ? validSlides[0] : null);
+  let hasDrawnVisualBg = false;
+
   if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     const rect = computeCoverDrawRect(videoEl.videoWidth, videoEl.videoHeight, width, height);
     const bleed = bgFilter.blurPx > 0.2 ? 1.04 : 1;
@@ -1845,6 +1870,7 @@ export function renderVideoBackgroundLayer(
     ctx.drawImage(videoEl, dx, dy, dw, dh);
     resetBgFilter();
     snapshotLastVideoFrame(videoEl);
+    hasDrawnVisualBg = true;
   } else if (videoEl && lastVideoFrameCache?.get(videoEl)) {
     const cachedFrame = lastVideoFrameCache.get(videoEl)!;
     if (cachedFrame.width > 0 && cachedFrame.height > 0) {
@@ -1852,13 +1878,80 @@ export function renderVideoBackgroundLayer(
       applyBgFilter();
       ctx.drawImage(cachedFrame, rect.x, rect.y, rect.w, rect.h);
       resetBgFilter();
+      hasDrawnVisualBg = true;
     }
-  } else if (opts.bgImage) {
+  } else if (validSlides.length >= 2) {
+    const slideState = resolveSlideshowFrameState({
+      imageCount: validSlides.length,
+      currentSec,
+      timeline: opts.bgSlideshowTimeline,
+      timingMode: opts.bgSlideshowTimingMode || 'even',
+      intervalSec: opts.bgSlideshowIntervalSec,
+      transitionDurationSec: opts.bgSlideshowTransitionDurationSec,
+      transitionMode: opts.bgSlideshowTransitionMode || 'auto_cycle',
+    });
+
+    const fromImg = validSlides[slideState.currentIndex] || validSlides[0];
+    const fromSource =
+      bgFilter.sharpenAmount > 0.04
+        ? getSharpenedImageSource(fromImg, bgFilter.sharpenAmount)
+        : fromImg;
+    const motionTimeSec =
+      typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
+        ? opts.bgMotionTimeSec
+        : currentSec;
+    const blurBleed = bgFilter.blurPx > 0.2 ? 1.04 : 1;
+    const fromMotionScale =
+      computeGentleBackgroundMotionScale(motionTimeSec, Boolean(opts.bgImageMotion)) *
+      blurBleed;
+
+    if (
+      slideState.nextIndex !== null &&
+      slideState.transitionProgress > 0 &&
+      validSlides[slideState.nextIndex]
+    ) {
+      const toImg = validSlides[slideState.nextIndex];
+      const toSource =
+        bgFilter.sharpenAmount > 0.04
+          ? getSharpenedImageSource(toImg, bgFilter.sharpenAmount)
+          : toImg;
+      const toMotionScale =
+        computeGentleBackgroundMotionScale(motionTimeSec + 3.5, Boolean(opts.bgImageMotion)) *
+        blurBleed;
+
+      renderQuranImageTransition({
+        ctx,
+        width,
+        height,
+        fromSource,
+        fromNaturalWidth: fromImg.width,
+        fromNaturalHeight: fromImg.height,
+        toSource,
+        toNaturalWidth: toImg.width,
+        toNaturalHeight: toImg.height,
+        fromScale: fromMotionScale,
+        toScale: toMotionScale,
+        baseFilter: bgFilter.cssFilter,
+        progress: slideState.transitionProgress,
+        transitionId: slideState.transitionId,
+      });
+    } else {
+      const rect = computeCoverDrawRect(fromImg.width, fromImg.height, width, height);
+      const zoomedW = rect.w * fromMotionScale;
+      const zoomedH = rect.h * fromMotionScale;
+      const zoomedX = rect.x - (zoomedW - rect.w) / 2;
+      const zoomedY = rect.y - (zoomedH - rect.h) / 2;
+      applyBgFilter();
+      ctx.drawImage(fromSource, zoomedX, zoomedY, zoomedW, zoomedH);
+      resetBgFilter();
+    }
+    hasDrawnVisualBg = true;
+  } else if (singleFallbackImg) {
     const imgSource =
       bgFilter.sharpenAmount > 0.04
-        ? getSharpenedImageSource(opts.bgImage, bgFilter.sharpenAmount)
-        : opts.bgImage;
-    const rect = computeCoverDrawRect(opts.bgImage.width, opts.bgImage.height, width, height);
+        ? getSharpenedImageSource(singleFallbackImg, bgFilter.sharpenAmount)
+        : singleFallbackImg;
+    const rect = computeCoverDrawRect(singleFallbackImg.width, singleFallbackImg.height, width, height);
     const motionTimeSec =
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
         ? opts.bgMotionTimeSec
@@ -1875,10 +1968,11 @@ export function renderVideoBackgroundLayer(
     applyBgFilter();
     ctx.drawImage(imgSource, zoomedX, zoomedY, zoomedW, zoomedH);
     resetBgFilter();
+    hasDrawnVisualBg = true;
   }
 
   // Veil OR Black Counter-Backdrop ("Contre-fond noir") to tame bright photos/videos cleanly
-  if (videoEl || opts.bgImage || opts.bgBlackBackdrop) {
+  if (hasDrawnVisualBg || opts.bgBlackBackdrop) {
     const useBlackScrim = Boolean(opts.bgBlackBackdrop) || !isLightSurface;
     const rawVeil =
       typeof opts.bgVeilOpacity === 'number'
@@ -1922,7 +2016,10 @@ export function renderVideoCanvasFrame(
   opts: VideoCanvasRenderOptions
 ) {
   const { width, height, isLightSurface } = opts;
-  const resScale = renderVideoBackgroundLayer(ctx, currentSec, opts);
+  const resScale = renderVideoBackgroundLayer(ctx, currentSec, {
+    ...opts,
+    bgSlideshowTimeline: opts.bgSlideshowTimeline || timeline,
+  });
   const isLandscape = width > height;
   const videoEl = opts.bgVideo;
 

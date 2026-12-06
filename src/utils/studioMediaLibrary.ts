@@ -61,9 +61,19 @@ export const STUDIO_TEXT_COLOR_SWATCHES: Array<{ label: string; hex: string }> =
 ];
 
 import type { QuizNarratorSettings } from './quizNarration';
+import type {
+  QuranSlideshowTimingMode,
+  QuranTransitionSelectionMode,
+} from './quranImageTransitions';
 
 export interface StudioBgPreferences {
   bgId?: string;
+  bgSlideshowEnabled?: boolean;
+  bgSlideshowIds?: string[];
+  bgSlideshowTimingMode?: QuranSlideshowTimingMode;
+  bgSlideshowIntervalSec?: number;
+  bgSlideshowTransitionMode?: QuranTransitionSelectionMode;
+  bgSlideshowTransitionDurationSec?: number;
   quizBgId?: string;
   quizNarrator?: QuizNarratorSettings;
   quizFemmeDefaultApplied?: boolean;

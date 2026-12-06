@@ -35,6 +35,10 @@ import {
   precomputeVideoCanvasLayout,
   renderVideoCanvasFrame,
 } from '../../utils/canvasVideoRenderer';
+import {
+  QuranSlideshowTimingMode,
+  QuranTransitionSelectionMode,
+} from '../../utils/quranImageTransitions';
 import { formatStudioBytes } from '../../utils/studioMediaLibrary';
 import {
   SubscriptionPlanId,
@@ -70,6 +74,11 @@ interface StudioLiveMonitorProps {
   reciterName: string;
   activeMediaKind: 'video' | 'image' | 'solid';
   activeMediaUrl: string | null;
+  bgSlideshowUrls?: string[];
+  bgSlideshowTimingMode?: QuranSlideshowTimingMode;
+  bgSlideshowIntervalSec?: number;
+  bgSlideshowTransitionMode?: QuranTransitionSelectionMode;
+  bgSlideshowTransitionDurationSec?: number;
   logoImageUrl?: string | null;
   isLightSurface: boolean;
   bgSurfaceColor: string;
@@ -99,6 +108,7 @@ interface StudioLiveMonitorProps {
   onDetectedVideoDurationSec?: (durationSec: number) => void;
   onMediaElementsChange?: (media: {
     bgImage: HTMLImageElement | null;
+    bgSlideshowImages: HTMLImageElement[];
     bgVideo: HTMLVideoElement | null;
   }) => void;
   onLayoutReady?: (data: {
@@ -145,6 +155,11 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   reciterName,
   activeMediaKind,
   activeMediaUrl,
+  bgSlideshowUrls,
+  bgSlideshowTimingMode = 'even',
+  bgSlideshowIntervalSec = 6,
+  bgSlideshowTransitionMode = 'auto_cycle',
+  bgSlideshowTransitionDurationSec = 1.4,
   logoImageUrl,
   isLightSurface,
   bgSurfaceColor,
@@ -194,9 +209,11 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
 }) => {
   const videoHostRef = useRef<HTMLDivElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
+  const bgSlideshowImagesRef = useRef<HTMLImageElement[]>([]);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const logoImageRef = useRef<HTMLImageElement | null>(null);
   const [bgReadyTick, setBgReadyTick] = useState(0);
+  const [slideshowReadyTick, setSlideshowReadyTick] = useState(0);
   const [logoReadyTick, setLogoReadyTick] = useState(0);
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
   const [isFullscreenSim, setIsFullscreenSim] = useState(false);
@@ -261,7 +278,11 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       loadCanvasBackgroundImage(activeMediaUrl).then((img) => {
         if (!active) return;
         bgImageRef.current = img;
-        onMediaElementsChange?.({ bgImage: img, bgVideo: null });
+        onMediaElementsChange?.({
+          bgImage: img,
+          bgSlideshowImages: bgSlideshowImagesRef.current,
+          bgVideo: null,
+        });
         setBgReadyTick((t) => t + 1);
       });
     } else if (activeMediaKind === 'video' && activeMediaUrl) {
@@ -289,7 +310,11 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           onDetectedVideoDurationSec?.(Number(vid.duration.toFixed(2)));
         }
         vid.play().catch(() => {});
-        onMediaElementsChange?.({ bgImage: null, bgVideo: vid });
+        onMediaElementsChange?.({
+          bgImage: null,
+          bgSlideshowImages: bgSlideshowImagesRef.current,
+          bgVideo: vid,
+        });
         setBgReadyTick((t) => t + 1);
       };
       vid.onloadedmetadata = () => {
@@ -302,7 +327,11 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       vid.oncanplay = markReady;
       vid.load();
     } else {
-      onMediaElementsChange?.({ bgImage: null, bgVideo: null });
+      onMediaElementsChange?.({
+        bgImage: null,
+        bgSlideshowImages: bgSlideshowImagesRef.current,
+        bgVideo: null,
+      });
       setBgReadyTick((t) => t + 1);
     }
 
@@ -319,6 +348,47 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       }
     };
   }, [activeMediaKind, activeMediaUrl]);
+
+  // Preload multi-image slideshow sequence cleanly
+  const bgSlideshowKey = useMemo(
+    () => (bgSlideshowUrls && bgSlideshowUrls.length > 0 ? bgSlideshowUrls.join('|') : ''),
+    [bgSlideshowUrls]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const urls = (bgSlideshowUrls || []).filter((u): u is string => Boolean(u));
+    if (urls.length === 0) {
+      bgSlideshowImagesRef.current = [];
+      onMediaElementsChange?.({
+        bgImage: bgImageRef.current,
+        bgSlideshowImages: [],
+        bgVideo: bgVideoRef.current,
+      });
+      setSlideshowReadyTick((t) => t + 1);
+      return () => {
+        active = false;
+      };
+    }
+
+    Promise.all(urls.map((u) => loadCanvasBackgroundImage(u))).then((loaded) => {
+      if (!active) return;
+      const valid = loaded.filter(
+        (img): img is HTMLImageElement => Boolean(img && img.width > 0 && img.height > 0)
+      );
+      bgSlideshowImagesRef.current = valid;
+      onMediaElementsChange?.({
+        bgImage: bgImageRef.current || valid[0] || null,
+        bgSlideshowImages: valid,
+        bgVideo: bgVideoRef.current,
+      });
+      setSlideshowReadyTick((t) => t + 1);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [bgSlideshowKey]);
 
   // Sync optional bottom-right custom logo image cleanly into canvas renderer
   useEffect(() => {
@@ -362,6 +432,13 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       phoneticsTextColor,
       frenchTextColor,
       bgImage: bgImageRef.current,
+      bgSlideshowImages:
+        bgSlideshowImagesRef.current.length > 0 ? bgSlideshowImagesRef.current : undefined,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
+      bgSlideshowTimeline: timeline,
       bgVideo: bgVideoRef.current,
       logoImage: logoImageRef.current,
       showArabic,
@@ -395,6 +472,12 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       phoneticsTextColor,
       frenchTextColor,
       bgReadyTick,
+      slideshowReadyTick,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
+      timeline,
       logoReadyTick,
       showArabic,
       useTajweed,
@@ -438,6 +521,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     const frameOpts: VideoCanvasRenderOptions = {
       ...renderOpts,
       bgImage: bgImageRef.current,
+      bgSlideshowImages:
+        bgSlideshowImagesRef.current.length > 0 ? bgSlideshowImagesRef.current : undefined,
+      bgSlideshowTimeline: timeline,
       bgVideo: bgVideoRef.current,
       logoImage: logoImageRef.current,
     };
@@ -455,6 +541,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     simTimeSec,
     renderOpts,
     bgReadyTick,
+    slideshowReadyTick,
     logoReadyTick,
     format.previewWidth,
     format.previewHeight,
@@ -490,6 +577,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
               ...renderOpts,
               bgMotionTimeSec: ambientSec,
               bgImage: bgImageRef.current,
+              bgSlideshowImages:
+                bgSlideshowImagesRef.current.length > 0 ? bgSlideshowImagesRef.current : undefined,
+              bgSlideshowTimeline: timeline,
               bgVideo: bgVideoRef.current,
               logoImage: logoImageRef.current,
             };

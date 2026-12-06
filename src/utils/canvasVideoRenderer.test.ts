@@ -889,5 +889,64 @@ test('mandatory watermark and custom logo center cleanly both horizontally and v
   }
 });
 
+test('renderVideoCanvasFrame switches smoothly across many slideshow images with transition overlap', () => {
+  const ayahs = [
+    { num: 1, ar: 'قُلْ هُوَ ٱللَّهُ أَحَدٌ', tr: 'Qul huwallahu ahad', fr: 'Dis: Il est Allah, Unique.' },
+    { num: 2, ar: 'ٱللَّهُ ٱلصَّمَدُ', tr: 'Allahus Samad', fr: 'Allah, Le Seul a etre implore.' },
+  ];
+  const timeline = buildContinuousTimeline(ayahs, [5.0, 5.0], 1); // 10s total
+  const slides: any[] = Array.from({ length: 10 }, (_, idx) => ({
+    id: `slide-${idx}`,
+    width: 1080,
+    height: 1920,
+  }));
+
+  const captureDrawnImages = (atSec: number) => {
+    const drawn: any[] = [];
+    const { ctx } = createMockCanvasContext();
+    (ctx as any).drawImage = (img: any) => {
+      drawn.push(img);
+    };
+    const opts: VideoCanvasRenderOptions = {
+      width: 1080,
+      height: 1920,
+      surahName: 'Al-Ikhlas',
+      surahNumber: 112,
+      startAyah: 1,
+      endAyah: 2,
+      isLightSurface: false,
+      bgImage: slides[0],
+      bgSlideshowImages: slides,
+      bgSlideshowTimingMode: 'even',
+      bgSlideshowTransitionMode: 'auto_cycle',
+      bgSlideshowTransitionDurationSec: 1.0,
+      showArabic: true,
+      useTajweed: false,
+      showPhonetics: true,
+      showFrench: true,
+      showSurahHeader: false,
+      textScale: 'standard',
+      flowMode: 'teleprompter',
+      reciterName: 'Alafasy',
+    };
+    const layout = precomputeVideoCanvasLayout(ctx, ayahs, opts);
+    renderVideoCanvasFrame(ctx, layout, timeline, atSec, opts);
+    return drawn;
+  };
+
+  // At t=0.2s (slide 0, outside transition)
+  const atStart = captureDrawnImages(0.2);
+  assert.deepEqual(atStart, [slides[0]]);
+
+  // At t=0.8s (1.0s slide boundary - 0.45s effDur -> transitioning slide 0 -> slide 1)
+  const atCut = captureDrawnImages(0.8);
+  assert.ok(atCut.includes(slides[0]) && atCut.includes(slides[1]), 'Transition frame must blend outgoing and incoming images');
+
+  // At t=9.2s (last slide 9)
+  const atEnd = captureDrawnImages(9.2);
+  assert.deepEqual(atEnd, [slides[9]]);
+});
+
+
 
 
