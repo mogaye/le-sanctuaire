@@ -116,13 +116,27 @@ export interface StudioBgPreferences {
   voiceNoteConfig?: {
     headerLabel: string;
     messageText: string;
+    longTextMode?: string;
+    textPosition?: string;
+    textDiscretion?: string;
     transcriptLabel: string;
     footerLabel: string;
     themeId: string;
     accentColor: string;
     showSpeedBadge: boolean;
     showTranscriptLabel: boolean;
+    audioSource?: string;
+    quranDisplayMode?: string;
+    backdropMode?: string;
+    cardStyle?: string;
+    waveStyle?: string;
+    fontStyle?: string;
+    layoutStyle?: string;
   };
+  customOverlayText?: string;
+  customOverlayMode?: 'auto_pages' | 'scroll' | 'static';
+  customOverlayPosition?: 'top' | 'bottom';
+  customOverlayDiscretion?: 'discreet' | 'normal' | 'large';
 }
 
 export function computeOptimizedImageDimensions(

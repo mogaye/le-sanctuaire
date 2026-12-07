@@ -28,6 +28,9 @@ import {
   VOICE_NOTE_MESSAGE_PRESETS,
   VoiceAudioInterval,
   VoiceNoteConfig,
+  VoiceNoteLongTextMode,
+  VoiceNoteTextDiscretion,
+  VoiceNoteTextPosition,
   formatVoiceNoteElapsedTime,
   isFullAudioIntervalSelection,
   normalizeVoiceAudioIntervals,
@@ -169,7 +172,11 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
     (sum, iv) => sum + Math.max(0, iv.endSec - iv.startSec),
     0
   );
-  const overviewBars = resampleWaveformPeaks(activeRawPeaks, 48);
+  const overviewBars = resampleWaveformPeaks(activeRawPeaks, 56);
+  const messageCharCount = vn.messageText.trim().length;
+  const approxLinesCount = messageCharCount > 0 ? Math.max(1, Math.ceil(messageCharCount / 36)) : 0;
+  const approxPagesCount =
+    approxLinesCount > 3 ? Math.max(1, Math.ceil(approxLinesCount / 3)) : 1;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -533,7 +540,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                     : 'text-[#4F5551] hover:text-[#1F2421]'
                 }`}
               >
-                Mon message
+                Texte libre
               </button>
             </div>
 
@@ -797,9 +804,30 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       <section className="pt-4 border-t border-[#D4D1C8] space-y-3.5">
         {(!isQuranSource || vn.quranDisplayMode === 'custom_message') && (
           <>
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-              <MessageSquareQuote className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-              <span>Message affiché</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
+                <MessageSquareQuote className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+                <span>Texte sur la vidéo (longueur libre)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {messageCharCount > 0 && (
+                  <>
+                    <span className="text-[10.5px] font-mono text-[#565C58] tabular-nums">
+                      {messageCharCount} car.
+                      {vn.longTextMode === 'auto_pages' && approxPagesCount > 1
+                        ? ` • ${approxPagesCount} pages`
+                        : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onChangeConfig({ messageText: '' })}
+                      className="text-[10.5px] font-semibold text-[#9B3431] hover:underline cursor-pointer"
+                    >
+                      Effacer
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -821,14 +849,106 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             </div>
 
             <textarea
-              rows={3}
+              rows={4}
               data-testid="voice-note-message-input"
               aria-label="Message affiché sur la vidéo"
               value={vn.messageText}
               onChange={(e) => onChangeConfig({ messageText: e.target.value })}
-              placeholder="Écrivez votre citation ou rappel..."
-              className="w-full px-3.5 py-2.5 rounded-2xl studio-input-inset text-xs sm:text-sm text-[#1F2421] leading-relaxed resize-none"
+              placeholder="Écrivez votre texte, citation ou discours de n’importe quelle longueur..."
+              className="w-full min-h-[96px] max-h-[260px] px-3.5 py-2.5 rounded-2xl studio-input-inset text-xs sm:text-sm text-[#1F2421] leading-relaxed resize-y"
             />
+
+            {/* Long Text Flow + Unobtrusive Placement + Discretion */}
+            <div className="space-y-2.5 pt-1">
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[#565C58]">
+                  Affichage du texte long (sans gêner la vidéo)
+                </div>
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                  {(
+                    [
+                      { id: 'auto_pages', label: 'Pages auto' },
+                      { id: 'scroll', label: 'Défilement' },
+                      { id: 'static', label: 'Bloc fixe' },
+                    ] as Array<{ id: VoiceNoteLongTextMode; label: string }>
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      data-testid={`voice-note-long-text-${mode.id}`}
+                      onClick={() => onChangeConfig({ longTextMode: mode.id })}
+                      className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                        vn.longTextMode === mode.id
+                          ? 'studio-pill-mint'
+                          : 'text-[#4F5551] hover:text-[#1F2421]'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold text-[#565C58]">
+                    Position du texte
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                    {(
+                      [
+                        { id: 'center', label: 'Standard' },
+                        { id: 'top', label: 'En haut' },
+                        { id: 'bottom', label: 'En bas' },
+                      ] as Array<{ id: VoiceNoteTextPosition; label: string }>
+                    ).map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        data-testid={`voice-note-text-pos-${pos.id}`}
+                        onClick={() => onChangeConfig({ textPosition: pos.id })}
+                        className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                          vn.textPosition === pos.id
+                            ? 'studio-pill-mint'
+                            : 'text-[#4F5551] hover:text-[#1F2421]'
+                        }`}
+                      >
+                        {pos.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold text-[#565C58]">
+                    Discrétion / Taille
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                    {(
+                      [
+                        { id: 'discreet', label: 'Discret' },
+                        { id: 'normal', label: 'Normal' },
+                        { id: 'large', label: 'Grand' },
+                      ] as Array<{ id: VoiceNoteTextDiscretion; label: string }>
+                    ).map((sz) => (
+                      <button
+                        key={sz.id}
+                        type="button"
+                        data-testid={`voice-note-text-size-${sz.id}`}
+                        onClick={() => onChangeConfig({ textDiscretion: sz.id })}
+                        className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                          vn.textDiscretion === sz.id
+                            ? 'studio-pill-mint'
+                            : 'text-[#4F5551] hover:text-[#1F2421]'
+                        }`}
+                      >
+                        {sz.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
           </>
         )}
 

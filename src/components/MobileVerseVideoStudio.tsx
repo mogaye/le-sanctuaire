@@ -24,6 +24,7 @@ import {
   Shuffle,
   Clock,
   AudioLines,
+  MessageSquareQuote,
 } from 'lucide-react';
 import {
   QuizQuestionItem,
@@ -175,6 +176,8 @@ import {
   ImportedVoiceAudioItem,
   VoiceAudioInterval,
   VoiceNoteConfig,
+  VoiceNoteLongTextMode,
+  VoiceNoteTextDiscretion,
   buildVoiceNoteTimeline,
   cloneAudioBufferChannels,
   deleteSavedVoiceAudio,
@@ -560,6 +563,30 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   });
   const [paceMultiplier, setPaceMultiplier] = useState<number>(1.0);
   const [durationMode, setDurationMode] = useState<'verses' | 'match_video'>('verses');
+  const [customOverlayText, setCustomOverlayText] = useState<string>(() => {
+    const prefs = loadStudioBgPreferences();
+    return typeof prefs.customOverlayText === 'string' ? prefs.customOverlayText : '';
+  });
+  const [customOverlayMode, setCustomOverlayMode] = useState<VoiceNoteLongTextMode>(() => {
+    const prefs = loadStudioBgPreferences();
+    return prefs.customOverlayMode === 'scroll' || prefs.customOverlayMode === 'static'
+      ? prefs.customOverlayMode
+      : 'auto_pages';
+  });
+  const [customOverlayPosition, setCustomOverlayPosition] = useState<'top' | 'bottom'>(() => {
+    const prefs = loadStudioBgPreferences();
+    return prefs.customOverlayPosition === 'top' ? 'top' : 'bottom';
+  });
+  const [customOverlayDiscretion, setCustomOverlayDiscretion] = useState<VoiceNoteTextDiscretion>(() => {
+    const prefs = loadStudioBgPreferences();
+    return prefs.customOverlayDiscretion === 'normal' || prefs.customOverlayDiscretion === 'large'
+      ? prefs.customOverlayDiscretion
+      : 'discreet';
+  });
+  const [isCustomOverlayOpen, setIsCustomOverlayOpen] = useState<boolean>(() => {
+    const prefs = loadStudioBgPreferences();
+    return Boolean(prefs.customOverlayText && prefs.customOverlayText.trim());
+  });
 
   // Surah Picker Overlay
   const [isSurahPickerOpen, setIsSurahPickerOpen] = useState<boolean>(false);
@@ -717,6 +744,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customLogoDataUrl: customLogoUrl,
       customLogoName,
       voiceNoteConfig,
+      customOverlayText,
+      customOverlayMode,
+      customOverlayPosition,
+      customOverlayDiscretion,
     });
   }, [
     bgId,
@@ -751,6 +782,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     customLogoUrl,
     customLogoName,
     voiceNoteConfig,
+    customOverlayText,
+    customOverlayMode,
+    customOverlayPosition,
+    customOverlayDiscretion,
   ]);
 
   // Initialize selection strictly on closed -> open transition
@@ -1733,7 +1768,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const peaks = extractWaveformPeaksFromVerseBuffers(
         sliced.decodedItems,
         sliced.timeline,
-        96
+        160
       );
       return {
         decodedItems: sliced.decodedItems,
@@ -1759,7 +1794,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         const peaks = extractWaveformPeaksFromVerseBuffers(
           sliced.decodedItems,
           sliced.timeline,
-          96
+          160
         );
         return {
           decodedItems: sliced.decodedItems,
@@ -1860,6 +1895,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         voiceNoteTimeline.totalDurationSec,
         voiceNoteConfig.headerLabel,
         voiceNoteConfig.messageText,
+        voiceNoteConfig.longTextMode,
+        voiceNoteConfig.textPosition,
+        voiceNoteConfig.textDiscretion,
         voiceNoteConfig.transcriptLabel,
         voiceNoteConfig.footerLabel,
         voiceNoteConfig.themeId,
@@ -2091,7 +2129,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         );
         setMeasuredDurations(baseDurs);
         const exactTl = buildContinuousTimeline(baseVideoSequence, baseDurs, paceMultiplier);
-        const peaks = extractWaveformPeaksFromVerseBuffers(decodedBase, exactTl, 96);
+        const peaks = extractWaveformPeaksFromVerseBuffers(decodedBase, exactTl, 160);
         setVoiceQuranPeaks(peaks);
       })
       .catch(() => {})
@@ -2157,6 +2195,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         flowMode,
         paceMultiplier,
         customLogoUrl || '',
+        customOverlayText,
+        customOverlayMode,
+        customOverlayPosition,
+        customOverlayDiscretion,
       ].join('|'),
     [
       currentSimKey,
@@ -2195,6 +2237,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       flowMode,
       paceMultiplier,
       customLogoUrl,
+      customOverlayText,
+      customOverlayMode,
+      customOverlayPosition,
+      customOverlayDiscretion,
     ]
   );
 
@@ -2774,7 +2820,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           }
         }
         setVoiceQuranPeaks(
-          extractWaveformPeaksFromVerseBuffers(decodedBase, buildContinuousTimeline(baseVideoSequence, baseDurations, paceMultiplier), 96)
+          extractWaveformPeaksFromVerseBuffers(decodedBase, buildContinuousTimeline(baseVideoSequence, baseDurations, paceMultiplier), 160)
         );
       }
 
@@ -3030,6 +3076,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         isVoiceNoteMode && activeVoiceIntervals.length > 0
           ? activeVoiceIntervals
           : undefined,
+      customOverlayText: !isVoiceNoteMode && !isQuizMode ? customOverlayText : undefined,
+      customOverlayMode: !isVoiceNoteMode && !isQuizMode ? customOverlayMode : undefined,
+      customOverlayPosition: !isVoiceNoteMode && !isQuizMode ? customOverlayPosition : undefined,
+      customOverlayDiscretion: !isVoiceNoteMode && !isQuizMode ? customOverlayDiscretion : undefined,
     });
   };
 
@@ -3177,6 +3227,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             showSurahHeader={showSurahHeader}
             textScale={textScale}
             flowMode={flowMode}
+            customOverlayText={!isVoiceNoteMode && !isQuizMode ? customOverlayText : undefined}
+            customOverlayMode={customOverlayMode}
+            customOverlayPosition={customOverlayPosition}
+            customOverlayDiscretion={customOverlayDiscretion}
             simStatus={simStatus}
             simTimeSec={simTimeSec}
             isLoadingVerses={
@@ -3900,6 +3954,117 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                           <span>{item.label}</span>
                         </button>
                       ))}
+                    </div>
+
+                    {/* Optional unlimited-length discreet text overlay for Coran videos */}
+                    <div className="pt-3 border-t border-[#D4D1C8] space-y-2.5">
+                      <button
+                        type="button"
+                        data-testid="coran-custom-overlay-toggle"
+                        onClick={() => setIsCustomOverlayOpen((v) => !v)}
+                        className="w-full h-9 px-3.5 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 text-xs font-bold text-[#1F2421] cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2 truncate">
+                          <MessageSquareQuote className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+                          <span className="truncate">
+                            Texte libre sur la vidéo {customOverlayText.trim() ? `(${customOverlayText.trim().length} car.)` : '(optionnel)'}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-[#565C58] transition-transform shrink-0 ${
+                            isCustomOverlayOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {isCustomOverlayOpen && (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#565C58]">
+                              S’affiche sans gêner les versets ni l’image
+                            </span>
+                            {customOverlayText.trim().length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setCustomOverlayText('')}
+                                className="text-[10.5px] font-semibold text-[#9B3431] hover:underline cursor-pointer"
+                              >
+                                Effacer
+                              </button>
+                            )}
+                          </div>
+                          <textarea
+                            rows={3}
+                            data-testid="coran-custom-overlay-input"
+                            value={customOverlayText}
+                            onChange={(e) => setCustomOverlayText(e.target.value)}
+                            placeholder="Ajoutez un rappel, commentaire ou texte de n’importe quelle longueur..."
+                            className="w-full min-h-[76px] max-h-[220px] px-3 py-2 rounded-2xl studio-input-inset text-xs text-[#1F2421] leading-relaxed resize-y"
+                          />
+                          <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+                            {(
+                              [
+                                { id: 'auto_pages', label: 'Pages auto' },
+                                { id: 'scroll', label: 'Défilement' },
+                                { id: 'static', label: 'Fixe' },
+                              ] as Array<{ id: VoiceNoteLongTextMode; label: string }>
+                            ).map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setCustomOverlayMode(m.id)}
+                                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
+                                  customOverlayMode === m.id
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-2 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+                              {(['top', 'bottom'] as const).map((pos) => (
+                                <button
+                                  key={pos}
+                                  type="button"
+                                  onClick={() => setCustomOverlayPosition(pos)}
+                                  className={`h-7 px-1 rounded-full cursor-pointer transition-all ${
+                                    customOverlayPosition === pos
+                                      ? 'studio-pill-mint'
+                                      : 'text-[#4F5551] hover:text-[#1F2421]'
+                                  }`}
+                                >
+                                  {pos === 'top' ? 'En haut' : 'En bas'}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+                              {(
+                                [
+                                  { id: 'discreet', label: 'Discret' },
+                                  { id: 'normal', label: 'Normal' },
+                                  { id: 'large', label: 'Grand' },
+                                ] as Array<{ id: VoiceNoteTextDiscretion; label: string }>
+                              ).map((sz) => (
+                                <button
+                                  key={sz.id}
+                                  type="button"
+                                  onClick={() => setCustomOverlayDiscretion(sz.id)}
+                                  className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
+                                    customOverlayDiscretion === sz.id
+                                      ? 'studio-pill-mint'
+                                      : 'text-[#4F5551] hover:text-[#1F2421]'
+                                  }`}
+                                >
+                                  {sz.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </>
                 )}

@@ -63,6 +63,8 @@ import {
 } from './voiceNoteCanvasRenderer';
 import {
   VoiceAudioInterval,
+  VoiceNoteLongTextMode,
+  VoiceNoteTextDiscretion,
   buildVoiceNoteExportFilename,
   buildVoiceNoteTimeline,
   extractWaveformPeaksFromVerseBuffers,
@@ -167,6 +169,10 @@ export interface StartBackgroundVideoExportParams {
     durationSec: number;
     fileName: string;
   };
+  customOverlayText?: string;
+  customOverlayMode?: VoiceNoteLongTextMode;
+  customOverlayPosition?: 'top' | 'bottom';
+  customOverlayDiscretion?: VoiceNoteTextDiscretion;
 }
 
 function isRunningInIframe(): boolean {
@@ -1124,7 +1130,7 @@ export async function startBackgroundVideoExport(
 
     const resolvedVoiceNotePeaks = isVoiceNoteMode
       ? isVoiceNoteQuranMode || (params.voiceNoteIntervals && params.voiceNoteIntervals.length > 0)
-        ? extractWaveformPeaksFromVerseBuffers(exportDecoded, exactTimeline, 96)
+        ? extractWaveformPeaksFromVerseBuffers(exportDecoded, exactTimeline, 160)
         : params.voiceNoteConfig?.peaks || []
       : [];
 
@@ -1202,6 +1208,10 @@ export async function startBackgroundVideoExport(
       flowMode: params.flowMode,
       reciterName: params.reciterName,
       showWatermark: params.showWatermark !== false,
+      customOverlayText: params.customOverlayText,
+      customOverlayMode: params.customOverlayMode,
+      customOverlayPosition: params.customOverlayPosition,
+      customOverlayDiscretion: params.customOverlayDiscretion,
     };
 
     const layout = precomputeVideoCanvasLayout(canvasCtx, exportSeq, renderOpts);

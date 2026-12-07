@@ -20,13 +20,18 @@ import {
   parseTimeInputToSeconds,
   resampleWaveformPeaks,
   resolveActiveQuranVoiceVerse,
+  resolvePagedTextFrame,
   sliceDecodedSequenceByTimeIntervals,
+  splitLongTextIntoTimedPages,
   suggestNextVoiceAudioInterval,
+  wrapUnlimitedVideoTextLines,
 } from './voiceNoteUtils';
 import { renderVoiceNoteCanvasFrame } from './voiceNoteCanvasRenderer';
 import {
   MANDATORY_WATERMARK_BRAND,
   VideoCanvasRenderOptions,
+  precomputeVideoCanvasLayout,
+  renderVideoCanvasFrame,
 } from './canvasVideoRenderer';
 import { buildContinuousTimeline, StudioAyahItem } from './mobileVideoStudioUtils';
 
@@ -524,4 +529,230 @@ test('renderVoiceNoteCanvasFrame renders imported background image across any de
     baseOpts
   );
   assert.equal(themeOnlyMock.getDrawImageCount(), 0, 'Theme-only mode should skip bgImage');
+});
+
+test('extractWaveformPeaksFromChannelData preserves expressive peaks and low valleys for dynamic sound relief', () => {
+  const len = 8000;
+  const samples = new Float32Array(len);
+  // Alternating quiet pauses (0.15) and strong vocal peaks (0.95)
+  for (let i = 0; i < len; i++) {
+    const bucket = Math.floor(i / 500);
+    const amp = bucket % 2 === 0 ? 0.16 : 0.95;
+    samples[i] = amp * Math.sin(i * 0.25);
+  }
+  const peaks = extractWaveformPeaksFromChannelData(samples, 64);
+  const minPeak = Math.min(...peaks);
+  const maxPeak = Math.max(...peaks);
+  assert.ok(minPeak <= 0.22, `Quiet valleys should dip low (got min=${minPeak})`);
+  assert.ok(maxPeak >= 0.92, `Loud peaks should reach high (got max=${maxPeak})`);
+  assert.ok(maxPeak - minPeak >= 0.7, 'Dynamic contrast between valleys and peaks should be expressive');
+});
+
+test('renderVoiceNoteCanvasFrame varies bar relief dynamically with audio peaks (rises and falls with sound)', () => {
+  const timeline = buildVoiceNoteTimeline(20, 1);
+  // First half quiet (0.15), second half loud (0.98)
+  const dynamicPeaks = [
+    ...Array.from({ length: 24 }, () => 0.15),
+    ...Array.from({ length: 24 }, () => 0.98),
+  ];
+
+  const baseOpts: VideoCanvasRenderOptions = {
+    width: 1080,
+    height: 1920,
+    surahName: 'Note Audio',
+    surahNumber: 1,
+    startAyah: 1,
+    endAyah: 1,
+    isLightSurface: false,
+    bgImage: null,
+    showArabic: false,
+    useTajweed: false,
+    showPhonetics: false,
+    showFrench: false,
+    showSurahHeader: false,
+    textScale: 'standard',
+    flowMode: 'teleprompter',
+    reciterName: '',
+    showWatermark: true,
+  };
+
+  // Track rounded rect bar heights drawn in waveform region
+  const captureWaveBarHeights = (atSec: number) => {
+    const heights: number[] = [];
+    const { ctx } = createMockVoiceNoteCanvasContext();
+    const origQuadratic = ctx.quadraticCurveTo;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let inBar = false;
+    let lastX = 0;
+    const ys: number[] = [];
+
+    ctx.moveTo = (x: number, y: number) => {
+      inBar = true;
+      lastX = x;
+      minY = y;
+      maxY = y;
+      ys.length = 0;
+      ys.push(y);
+    };
+    ctx.lineTo = (_x: number, y: number) => {
+      if (!inBar) return;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      ys.push(y);
+    };
+    ctx.quadraticCurveTo = (cx: number, cy: number, x: number, y: number) => {
+      if (inBar) {
+        minY = Math.min(minY, cy, y);
+        maxY = Math.max(maxY, cy, y);
+      }
+      origQuadratic(cx, cy, x, y);
+    };
+    ctx.closePath = () => {
+      if (inBar && lastX > 150) {
+        const h = maxY - minY;
+        if (h > 3 && h < 120) {
+          heights.push(h);
+        }
+      }
+      inBar = false;
+    };
+
+    renderVoiceNoteCanvasFrame(
+      ctx,
+      {
+        voiceNote: {
+          ...DEFAULT_VOICE_NOTE_CONFIG,
+          waveStyle: 'bars',
+          showSpeedBadge: true,
+        },
+        peaks: dynamicPeaks,
+        durationSec: 20,
+        paceMultiplier: 1,
+      },
+      timeline,
+      atSec,
+      baseOpts
+    );
+    return heights;
+  };
+
+  const heights = captureWaveBarHeights(10);
+  assert.ok(heights.length >= 16, 'Should draw individual waveform bars');
+  const firstHalfAvg =
+    heights.slice(0, Math.floor(heights.length / 2)).reduce((a, b) => a + b, 0) /
+    Math.floor(heights.length / 2);
+  const secondHalfAvg =
+    heights.slice(Math.floor(heights.length / 2)).reduce((a, b) => a + b, 0) /
+    (heights.length - Math.floor(heights.length / 2));
+
+  assert.ok(
+    secondHalfAvg > firstHalfAvg * 1.8,
+    `Loud section bars (${secondHalfAvg.toFixed(1)}) should be clearly taller than quiet section bars (${firstHalfAvg.toFixed(1)})`
+  );
+});
+
+test('unlimited-length video text splits cleanly into timed pages and renders unobtrusively without pushing player off-screen', () => {
+  const veryLongText = Array.from(
+    { length: 22 },
+    (_, i) =>
+      `Phrase numéro ${i + 1} : Prends un instant pour méditer avec sérénité sur les bienfaits quotidiens et la patience du cœur.`
+  ).join(' ');
+  assert.ok(veryLongText.length > 2000);
+
+  const measure = (s: string) => s.length * 10;
+  const wrapped = wrapUnlimitedVideoTextLines(veryLongText, 600, measure);
+  assert.ok(wrapped.length >= 30);
+
+  const pages = splitLongTextIntoTimedPages(veryLongText, 600, measure, 3, 30);
+  assert.ok(pages.length >= 8, 'Long text should split across multiple timed pages');
+  assert.equal(pages[0].startSec, 0);
+  assert.ok(Math.abs(pages[pages.length - 1].endSec - 30) < 0.05);
+
+  const early = resolvePagedTextFrame(pages, 1.5);
+  const late = resolvePagedTextFrame(pages, 27.5);
+  assert.ok(early.activePage && late.activePage);
+  assert.notEqual(early.activePage.pageIndex, late.activePage.pageIndex);
+
+  const timeline = buildVoiceNoteTimeline(30, 1);
+  const baseOpts: VideoCanvasRenderOptions = {
+    width: 1080,
+    height: 1920,
+    surahName: 'Note Audio',
+    surahNumber: 1,
+    startAyah: 1,
+    endAyah: 1,
+    isLightSurface: false,
+    bgImage: null,
+    showArabic: false,
+    useTajweed: false,
+    showPhonetics: false,
+    showFrench: false,
+    showSurahHeader: false,
+    textScale: 'standard',
+    flowMode: 'teleprompter',
+    reciterName: '',
+    showWatermark: true,
+  };
+
+  for (const longTextMode of ['auto_pages', 'scroll', 'static'] as const) {
+    for (const textPosition of ['center', 'top', 'bottom'] as const) {
+      const { ctx, fillTexts, getStrokeCount } = createMockVoiceNoteCanvasContext();
+      renderVoiceNoteCanvasFrame(
+        ctx,
+        {
+          voiceNote: {
+            ...DEFAULT_VOICE_NOTE_CONFIG,
+            messageText: veryLongText,
+            longTextMode,
+            textPosition,
+            textDiscretion: 'discreet',
+          },
+          peaks: [0.2, 0.8, 0.4, 0.9, 0.3],
+          durationSec: 30,
+          paceMultiplier: 1,
+        },
+        timeline,
+        14.2,
+        baseOpts
+      );
+
+      assert.equal(getStrokeCount(), 0);
+      const timerEntry = fillTexts.find((t) => t.text === '0:14');
+      assert.ok(timerEntry, `Player timer should remain visible for ${longTextMode}/${textPosition}`);
+      assert.ok(
+        timerEntry.y > 100 && timerEntry.y < 1800,
+        `Player timer Y (${timerEntry.y}) must stay safely inside canvas bounds for ${longTextMode}/${textPosition}`
+      );
+      if (longTextMode === 'auto_pages') {
+        const messageLinesCount = fillTexts.filter((t) => t.text.includes('Phrase') || t.text.includes('sérénité') || t.text.includes('bienfaits')).length;
+        assert.ok(messageLinesCount <= 4, `Auto pages should stay compact (rendered ${messageLinesCount} lines)`);
+      }
+    }
+  }
+
+  // Also verify Coran mode optional customOverlayText renders cleanly without errors
+  const ayahs: StudioAyahItem[] = [
+    { num: 1, ar: 'بِسْمِ ٱللَّهِ', tr: 'Bismillah', fr: 'Au nom d Allah.' },
+  ];
+  const coranTl = buildContinuousTimeline(ayahs, [15], 1);
+  const { ctx: coranCtx, fillTexts: coranTexts } = createMockVoiceNoteCanvasContext();
+  const coranOpts: VideoCanvasRenderOptions = {
+    ...baseOpts,
+    surahName: 'Al-Fatiha',
+    showArabic: true,
+    showPhonetics: true,
+    showFrench: true,
+    showSurahHeader: true,
+    customOverlayText: veryLongText,
+    customOverlayMode: 'auto_pages',
+    customOverlayPosition: 'bottom',
+    customOverlayDiscretion: 'discreet',
+  };
+  const layout = precomputeVideoCanvasLayout(coranCtx, ayahs, coranOpts);
+  renderVideoCanvasFrame(coranCtx, layout, coranTl, 5, coranOpts);
+  assert.ok(
+    coranTexts.some((t) => t.text.includes('Phrase') || t.text.includes('méditer')),
+    'Coran mode should render optional unlimited custom overlay text cleanly'
+  );
 });

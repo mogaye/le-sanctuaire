@@ -45,6 +45,10 @@ import {
   SubscriptionPlanId,
   isQualityAllowedForPlan,
 } from '../../utils/subscriptionPlans';
+import {
+  VoiceNoteLongTextMode,
+  VoiceNoteTextDiscretion,
+} from '../../utils/voiceNoteUtils';
 
 export interface StudioDirectDownloadState {
   status: 'idle' | 'preparing' | 'ready' | 'error';
@@ -142,6 +146,10 @@ interface StudioLiveMonitorProps {
   ) => void;
   segmentCount?: number;
   animateBackgroundWhenIdle?: boolean;
+  customOverlayText?: string;
+  customOverlayMode?: VoiceNoteLongTextMode;
+  customOverlayPosition?: 'top' | 'bottom';
+  customOverlayDiscretion?: VoiceNoteTextDiscretion;
 }
 
 export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
@@ -217,6 +225,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   customRenderFrame,
   segmentCount,
   animateBackgroundWhenIdle = false,
+  customOverlayText,
+  customOverlayMode = 'auto_pages',
+  customOverlayPosition = 'bottom',
+  customOverlayDiscretion = 'discreet',
 }) => {
   const videoHostRef = useRef<HTMLDivElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
@@ -466,6 +478,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       flowMode,
       reciterName,
       showWatermark: showWatermark !== false,
+      customOverlayText,
+      customOverlayMode,
+      customOverlayPosition,
+      customOverlayDiscretion,
     }),
     [
       format.previewWidth,
@@ -509,6 +525,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       flowMode,
       reciterName,
       showWatermark,
+      customOverlayText,
+      customOverlayMode,
+      customOverlayPosition,
+      customOverlayDiscretion,
     ]
   );
 

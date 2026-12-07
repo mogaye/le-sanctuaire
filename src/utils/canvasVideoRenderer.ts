@@ -17,6 +17,13 @@ import {
   renderQuranImageTransition,
   resolveSlideshowFrameState,
 } from './quranImageTransitions';
+import {
+  VoiceNoteLongTextMode,
+  VoiceNoteTextDiscretion,
+  resolvePagedTextFrame,
+  splitLongTextIntoTimedPages,
+  wrapUnlimitedVideoTextLines,
+} from './voiceNoteUtils';
 
 export const MANDATORY_WATERMARK_BRAND = 'Le Sanctuaire';
 export const MANDATORY_WATERMARK_TAGLINE = 'La Voie de la Sérénité';
@@ -65,6 +72,10 @@ export interface VideoCanvasRenderOptions {
   flowMode: VideoTemplateId;
   reciterName: string;
   showWatermark?: boolean;
+  customOverlayText?: string;
+  customOverlayMode?: VoiceNoteLongTextMode;
+  customOverlayPosition?: 'top' | 'bottom';
+  customOverlayDiscretion?: VoiceNoteTextDiscretion;
 }
 
 export function computeGentleBackgroundMotionScale(
@@ -2673,6 +2684,91 @@ export function renderVideoCanvasFrame(
     ctx.font = `500 ${Math.round((isLandscape ? 14 : 15) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
     ctx.fillStyle = isLightSurface ? 'rgba(82, 82, 82, 0.82)' : 'rgba(226, 232, 240, 0.78)';
     fillSafeText(ctx, opts.reciterName, width / 2, headerSubY, headerMaxW);
+    ctx.restore();
+  }
+
+  // 5b. Optional unlimited-length unobtrusive custom text overlay
+  const rawOverlay = (opts.customOverlayText || '').trim();
+  if (rawOverlay) {
+    const ovDiscretion = opts.customOverlayDiscretion || 'discreet';
+    const ovPos = opts.customOverlayPosition || 'bottom';
+    const ovMode = opts.customOverlayMode || 'auto_pages';
+    const ovScale = ovDiscretion === 'discreet' ? 0.82 : ovDiscretion === 'large' ? 1.12 : 0.96;
+    const ovFontPx = Math.max(
+      Math.round(12.5 * resScale),
+      Math.round((isLandscape ? 18 : 17) * resScale * ovScale)
+    );
+    const ovLineH = Math.round(ovFontPx * 1.32);
+    const ovMaxW = Math.round(width * (isLandscape ? 0.78 : 0.88));
+    const ovMaxLines = ovDiscretion === 'discreet' ? 2 : 3;
+    const totalTimelineDur = timeline?.totalDurationSec > 0 ? timeline.totalDurationSec : 12;
+    const clampedSec = Math.max(0, Math.min(totalTimelineDur, currentSec));
+
+    ctx.save();
+    ctx.font = `500 ${ovFontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const allLines = wrapUnlimitedVideoTextLines(rawOverlay, ovMaxW, (t) => ctx.measureText(t).width);
+    const maxViewportH = ovMaxLines * ovLineH;
+    let drawLines = allLines;
+    let drawAlpha = ovDiscretion === 'discreet' ? 0.88 : 0.96;
+    let isScrolling = false;
+
+    if (allLines.length > ovMaxLines) {
+      if (ovMode === 'scroll') {
+        isScrolling = true;
+      } else if (ovMode === 'static') {
+        drawLines = allLines.slice(0, ovMaxLines);
+      } else {
+        const pages = splitLongTextIntoTimedPages(
+          rawOverlay,
+          ovMaxW,
+          (t) => ctx.measureText(t).width,
+          ovMaxLines,
+          totalTimelineDur
+        );
+        const { activePage, alpha: pageAlpha } = resolvePagedTextFrame(pages, clampedSec);
+        drawLines = activePage ? activePage.lines : allLines.slice(0, ovMaxLines);
+        drawAlpha *= pageAlpha;
+      }
+    }
+
+    const blockH = isScrolling ? maxViewportH : drawLines.length * ovLineH;
+    const topBandY = opts.showSurahHeader
+      ? Math.round((isPortrait ? 136 : 92) * resScale)
+      : Math.round((isPortrait ? 38 : 24) * resScale);
+    const botBandY = Math.max(topBandY, bottomSafeY - blockH - Math.round(10 * resScale));
+    const bandY = ovPos === 'top' ? topBandY : botBandY;
+
+    ctx.globalAlpha = drawAlpha;
+    ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.9)' : 'rgba(0, 0, 0, 0.88)';
+    ctx.shadowBlur = Math.round(10 * resScale);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.round(1.5 * resScale);
+    ctx.fillStyle = isLightSurface ? '#111827' : '#FFFFFF';
+
+    if (isScrolling) {
+      const totalH = allLines.length * ovLineH;
+      const maxScroll = Math.max(0, totalH - maxViewportH);
+      const frac = totalTimelineDur > 0 ? clampedSec / totalTimelineDur : 0;
+      const scrollOffset = maxScroll * frac;
+
+      ctx.beginPath();
+      ctx.rect(width / 2 - ovMaxW / 2 - 12, bandY, ovMaxW + 24, maxViewportH);
+      ctx.clip();
+
+      for (let i = 0; i < allLines.length; i++) {
+        const ly = bandY + i * ovLineH + ovLineH / 2 - scrollOffset;
+        if (ly >= bandY - ovLineH && ly <= bandY + maxViewportH + ovLineH) {
+          ctx.fillText(allLines[i], width / 2, ly);
+        }
+      }
+    } else {
+      for (let i = 0; i < drawLines.length; i++) {
+        ctx.fillText(drawLines[i], width / 2, bandY + i * ovLineH + ovLineH / 2);
+      }
+    }
     ctx.restore();
   }
 

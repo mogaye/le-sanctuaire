@@ -19,6 +19,9 @@ import {
   normalizeVoiceNoteConfig,
   resampleWaveformPeaks,
   resolveActiveQuranVoiceVerse,
+  resolvePagedTextFrame,
+  splitLongTextIntoTimedPages,
+  wrapUnlimitedVideoTextLines,
 } from './voiceNoteUtils';
 
 export interface VoiceNoteCanvasRenderConfig {
@@ -121,6 +124,9 @@ interface TextBlockMeasure {
   color: string;
   gapAfter: number;
   isRtl?: boolean;
+  alpha?: number;
+  scrollViewportH?: number;
+  scrollProgress?: number;
 }
 
 export function renderVoiceNoteCanvasFrame(
@@ -155,6 +161,15 @@ export function renderVoiceNoteCanvasFrame(
       : Boolean(theme.isPhotoBackdrop) || hasVisualMedia;
   const isBorderlessPhoto = Boolean(useMediaBackdrop && vn.cardStyle === 'none');
   const needsBackdropShadow = isBorderlessPhoto;
+
+  const totalDurSec =
+    timeline?.totalDurationSec > 0
+      ? timeline.totalDurationSec
+      : config.durationSec > 0
+      ? config.durationSec
+      : 12;
+  const clampedTimeSec = Math.max(0, Math.min(totalDurSec, currentSec));
+  const progress = totalDurSec > 0 ? Math.max(0, Math.min(1, clampedTimeSec / totalDurSec)) : 0;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -202,9 +217,18 @@ export function renderVoiceNoteCanvasFrame(
   const headerFont = `600 ${headerFontPx}px ${latinFamily}`;
   const hasHeader = headerText.length > 0;
 
-  // Measure text blocks (either Quran synchronized verse OR custom message)
+  // Discretion & Non-intrusive placement multipliers for custom text
+  const discretionMult =
+    vn.textDiscretion === 'discreet' ? 0.78 : vn.textDiscretion === 'large' ? 1.15 : 1.0;
+  const customTextAlphaBase = vn.textDiscretion === 'discreet' ? 0.9 : 1.0;
+  const isEdgeTextPlacement =
+    !useQuranVerseDisplay && (vn.textPosition === 'top' || vn.textPosition === 'bottom');
+
+  // Measure text blocks (either Quran synchronized verse OR unlimited-length custom message)
   const textBlocks: TextBlockMeasure[] = [];
-  const maxTextBudgetH = usableH * (isCompactBottom ? 0.34 : isLandscape ? 0.44 : 0.48);
+  const maxTextBudgetH = isEdgeTextPlacement
+    ? usableH * (isLandscape ? 0.28 : 0.25)
+    : usableH * (isCompactBottom ? 0.34 : isLandscape ? 0.44 : 0.46);
 
   if (useQuranVerseDisplay && activeAyah) {
     const showAr = vn.showQuranArabic && Boolean(activeAyah.ar?.trim());
@@ -280,41 +304,138 @@ export function renderVoiceNoteCanvasFrame(
   } else {
     const rawMessage = (vn.messageText || '').trim();
     if (rawMessage) {
-      const heroBoost = isEditorialHero ? 1.18 : 1.0;
+      const heroBoost = isEditorialHero && vn.textDiscretion !== 'discreet' ? 1.18 : 1.0;
       const baseMsgPx = Math.round(
-        (isLandscape ? 29 : isPortrait ? 25 : 27) * scaleFactor * heroBoost
+        (isLandscape ? 28 : isPortrait ? 24 : 26) * scaleFactor * heroBoost * discretionMult
       );
-      const minMsgPx = Math.round(15.5 * resScale);
-      for (let step = 0; step < 6; step++) {
-        const msgPx = Math.max(minMsgPx, Math.round(baseMsgPx * (1 - step * 0.1)));
-        const msgLH = Math.round(msgPx * 1.36);
-        const fontStr = `${isEditorialHero ? '600' : '500'} ${msgPx}px ${latinFamily}`;
-        ctx.font = fontStr;
-        const msgLines = wrapTextLines(rawMessage, msgMaxW, (t) => ctx.measureText(t).width);
-        textBlocks.length = 0;
+      const minMsgPx = Math.round((vn.textDiscretion === 'discreet' ? 13 : 15) * resScale);
+      const fontWeight = vn.textDiscretion === 'discreet' ? '500' : isEditorialHero ? '600' : '500';
+
+      // Start at a balanced readable size and check if it fits naturally
+      let chosenPx = Math.max(minMsgPx, baseMsgPx);
+      let chosenLH = Math.round(chosenPx * 1.36);
+      let chosenFont = `${fontWeight} ${chosenPx}px ${latinFamily}`;
+      ctx.font = chosenFont;
+      let allLines = wrapUnlimitedVideoTextLines(
+        rawMessage,
+        msgMaxW,
+        (t) => ctx.measureText(t).width
+      );
+
+      // Gentle 2-step size reduction for medium-length messages before engaging long-text pagination/scroll
+      for (let step = 1; step <= 2; step++) {
+        if (allLines.length * chosenLH <= maxTextBudgetH) break;
+        const nextPx = Math.max(minMsgPx, Math.round(baseMsgPx * (1 - step * 0.11)));
+        const nextLH = Math.round(nextPx * 1.35);
+        const nextFont = `${fontWeight} ${nextPx}px ${latinFamily}`;
+        ctx.font = nextFont;
+        const nextLines = wrapUnlimitedVideoTextLines(
+          rawMessage,
+          msgMaxW,
+          (t) => ctx.measureText(t).width
+        );
+        chosenPx = nextPx;
+        chosenLH = nextLH;
+        chosenFont = nextFont;
+        allLines = nextLines;
+      }
+
+      const fitsNaturally = allLines.length * chosenLH <= maxTextBudgetH;
+
+      if (fitsNaturally) {
         textBlocks.push({
           kind: 'message',
-          lines: msgLines,
-          fontPx: msgPx,
-          lineH: msgLH,
-          fontString: fontStr,
+          lines: allLines,
+          fontPx: chosenPx,
+          lineH: chosenLH,
+          fontString: chosenFont,
           color: theme.messageColor,
           gapAfter: 0,
+          alpha: customTextAlphaBase,
         });
-        if (msgLines.length * msgLH <= maxTextBudgetH || msgPx <= minMsgPx) {
-          break;
+      } else if (vn.longTextMode === 'scroll') {
+        const fitLinesCount = Math.max(2, Math.floor(maxTextBudgetH / chosenLH));
+        const viewportH = fitLinesCount * chosenLH;
+        textBlocks.push({
+          kind: 'message',
+          lines: allLines,
+          fontPx: chosenPx,
+          lineH: chosenLH,
+          fontString: chosenFont,
+          color: theme.messageColor,
+          gapAfter: 0,
+          alpha: customTextAlphaBase,
+          scrollViewportH: viewportH,
+          scrollProgress: progress,
+        });
+      } else if (vn.longTextMode === 'static') {
+        // Shrink down to minMsgPx and cap to bounded height so player never gets pushed off-screen
+        let staticPx = chosenPx;
+        let staticLH = chosenLH;
+        let staticFont = chosenFont;
+        let staticLines = allLines;
+        for (let s = 3; s <= 6; s++) {
+          if (staticLines.length * staticLH <= maxTextBudgetH || staticPx <= minMsgPx) break;
+          staticPx = Math.max(minMsgPx, Math.round(baseMsgPx * (1 - s * 0.1)));
+          staticLH = Math.round(staticPx * 1.32);
+          staticFont = `${fontWeight} ${staticPx}px ${latinFamily}`;
+          ctx.font = staticFont;
+          staticLines = wrapUnlimitedVideoTextLines(
+            rawMessage,
+            msgMaxW,
+            (t) => ctx.measureText(t).width
+          );
         }
+        const fitLinesCount = Math.max(2, Math.floor(maxTextBudgetH / staticLH));
+        textBlocks.push({
+          kind: 'message',
+          lines: staticLines.slice(0, fitLinesCount),
+          fontPx: staticPx,
+          lineH: staticLH,
+          fontString: staticFont,
+          color: theme.messageColor,
+          gapAfter: 0,
+          alpha: customTextAlphaBase,
+        });
+      } else {
+        // 'auto_pages': split arbitrary-length text into balanced, sentence-respecting pages synced to audio
+        const maxLinesPerPage = Math.max(
+          2,
+          Math.min(isEdgeTextPlacement ? 3 : 4, Math.floor(maxTextBudgetH / chosenLH))
+        );
+        ctx.font = chosenFont;
+        const pages = splitLongTextIntoTimedPages(
+          rawMessage,
+          msgMaxW,
+          (t) => ctx.measureText(t).width,
+          maxLinesPerPage,
+          totalDurSec
+        );
+        const { activePage, alpha: pageAlpha } = resolvePagedTextFrame(pages, clampedTimeSec);
+        textBlocks.push({
+          kind: 'message',
+          lines: activePage ? activePage.lines : allLines.slice(0, maxLinesPerPage),
+          fontPx: chosenPx,
+          lineH: chosenLH,
+          fontString: chosenFont,
+          color: theme.messageColor,
+          gapAfter: 0,
+          alpha: customTextAlphaBase * pageAlpha,
+        });
       }
     }
   }
 
+  const getBlockRenderedH = (b: TextBlockMeasure) =>
+    typeof b.scrollViewportH === 'number' ? b.scrollViewportH : b.lines.length * b.lineH;
+
   const totalTextH = textBlocks.reduce(
-    (acc, b) => acc + b.lines.length * b.lineH + b.gapAfter,
+    (acc, b) => acc + getBlockRenderedH(b) + b.gapAfter,
     0
   );
 
-  // Player row metrics
-  const playerRowH = Math.round((isLandscape ? 58 : 54) * scaleFactor);
+  // Player row metrics (generous vertical room for dynamic sound relief)
+  const playerRowH = Math.round((isLandscape ? 62 : 58) * scaleFactor);
   const transcriptText = vn.showTranscriptLabel ? (vn.transcriptLabel || '').trim() : '';
   const hasTranscript = transcriptText.length > 0;
   const transcriptFontPx = Math.round(17 * scaleFactor);
@@ -333,44 +454,15 @@ export function renderVoiceNoteCanvasFrame(
   const headerGapY = hasHeader ? Math.round((isLandscape ? 18 : 22) * scaleFactor) : 0;
   const headerH = hasHeader ? Math.round(headerFontPx * 1.25) : 0;
   const msgToPlayerGapY =
-    totalTextH > 0 ? Math.round((isLandscape ? 26 : 28) * scaleFactor) : 0;
+    !isEdgeTextPlacement && totalTextH > 0 ? Math.round((isLandscape ? 26 : 28) * scaleFactor) : 0;
 
-  const totalContentH =
+  const playerClusterH =
     headerH +
     headerGapY +
-    totalTextH +
-    msgToPlayerGapY +
+    (isEdgeTextPlacement ? 0 : totalTextH + msgToPlayerGapY) +
     playerBlockH +
     footerGapY +
     footerH;
-
-  const stageCenterY = isCompactBottom
-    ? height - bottomReserve - Math.round(30 * resScale) - totalContentH / 2
-    : topReserve + usableH / 2;
-  let yCursor = Math.max(topReserve, Math.round(stageCenterY - totalContentH / 2));
-
-  // Optional subtle backdrop ONLY if user explicitly picked 'frosted' or 'soft_card' (never forced border/contour)
-  if (vn.cardStyle === 'frosted' || vn.cardStyle === 'soft_card') {
-    const cardPadX = Math.round(28 * resScale);
-    const cardPadY = Math.round(24 * resScale);
-    const cardW = Math.min(
-      width - Math.round(28 * resScale),
-      Math.max(msgMaxW, playerW) + cardPadX * 2
-    );
-    const cardH = totalContentH + cardPadY * 2;
-    const cardX = Math.round((width - cardW) / 2);
-    const cardY = Math.round(yCursor - cardPadY);
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
-    ctx.shadowBlur = Math.round(24 * resScale);
-    ctx.shadowOffsetY = Math.round(8 * resScale);
-    ctx.fillStyle =
-      vn.cardStyle === 'frosted' ? theme.frostedBgColor : theme.softCardBgColor;
-    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, Math.round(24 * resScale));
-    ctx.fill();
-    ctx.restore();
-  }
 
   const applyLegibilityShadow = (enable: boolean) => {
     if (enable) {
@@ -388,6 +480,137 @@ export function renderVoiceNoteCanvasFrame(
 
   const centerX = width / 2;
 
+  const drawTextBlocksAt = (blocks: TextBlockMeasure[], startY: number) => {
+    let cursor = startY;
+    for (const block of blocks) {
+      const renderedH = getBlockRenderedH(block);
+      ctx.save();
+      if (typeof block.alpha === 'number' && block.alpha < 1) {
+        ctx.globalAlpha = Math.max(0.05, Math.min(1, block.alpha));
+      }
+      applyLegibilityShadow(needsBackdropShadow);
+      ctx.font = block.fontString;
+      ctx.fillStyle = block.color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (block.isRtl) {
+        (ctx as any).direction = 'rtl';
+      }
+
+      if (typeof block.scrollViewportH === 'number') {
+        const vpH = block.scrollViewportH;
+        const totalLinesH = block.lines.length * block.lineH;
+        const maxScroll = Math.max(0, totalLinesH - vpH);
+        const scrollOffset = maxScroll * (block.scrollProgress ?? 0);
+
+        ctx.beginPath();
+        ctx.rect(centerX - msgMaxW / 2 - 12, cursor, msgMaxW + 24, vpH);
+        ctx.clip();
+
+        const edgeFadePx = Math.min(vpH * 0.24, block.lineH * 1.15);
+        const baseAlpha = ctx.globalAlpha;
+
+        for (let i = 0; i < block.lines.length; i++) {
+          const lineCenterY = cursor + i * block.lineH + block.lineH / 2 - scrollOffset;
+          if (lineCenterY < cursor - block.lineH || lineCenterY > cursor + vpH + block.lineH) {
+            continue;
+          }
+          const distFromTop = lineCenterY - cursor;
+          const distFromBot = cursor + vpH - lineCenterY;
+          let edgeAlpha = 1;
+          if (edgeFadePx > 2) {
+            if (distFromTop < edgeFadePx) {
+              edgeAlpha = Math.max(0.08, distFromTop / edgeFadePx);
+            } else if (distFromBot < edgeFadePx) {
+              edgeAlpha = Math.max(0.08, distFromBot / edgeFadePx);
+            }
+          }
+          ctx.globalAlpha = baseAlpha * edgeAlpha;
+          ctx.fillText(block.lines[i], centerX, lineCenterY);
+        }
+      } else {
+        for (let i = 0; i < block.lines.length; i++) {
+          ctx.fillText(block.lines[i], centerX, cursor + i * block.lineH + block.lineH / 2);
+        }
+      }
+      ctx.restore();
+      cursor += renderedH + block.gapAfter;
+    }
+    return cursor;
+  };
+
+  // Compute vertical positioning cleanly for center vs edge (top/bottom) placement
+  let edgeTextStartY = topReserve;
+  let stageTopLimit = topReserve;
+  let stageBottomLimit = height - bottomReserve;
+  const edgePadGap = Math.round(18 * resScale);
+
+  if (isEdgeTextPlacement && totalTextH > 0) {
+    if (vn.textPosition === 'top') {
+      edgeTextStartY = topReserve;
+      stageTopLimit = topReserve + totalTextH + edgePadGap;
+    } else {
+      edgeTextStartY = Math.max(
+        topReserve,
+        height - bottomReserve - Math.round(14 * resScale) - totalTextH
+      );
+      stageBottomLimit = Math.max(topReserve + playerClusterH, edgeTextStartY - edgePadGap);
+    }
+  }
+
+  const stageAvailH = Math.max(playerClusterH, stageBottomLimit - stageTopLimit);
+  const stageCenterY = isCompactBottom && vn.textPosition !== 'bottom'
+    ? stageBottomLimit - Math.round(30 * resScale) - playerClusterH / 2
+    : stageTopLimit + stageAvailH / 2;
+  let yCursor = Math.max(stageTopLimit, Math.round(stageCenterY - playerClusterH / 2));
+
+  // Optional subtle backdrop ONLY if user explicitly picked 'frosted' or 'soft_card'
+  if (vn.cardStyle === 'frosted' || vn.cardStyle === 'soft_card') {
+    const cardPadX = Math.round(28 * resScale);
+    const cardPadY = Math.round(24 * resScale);
+    const cardW = Math.min(
+      width - Math.round(28 * resScale),
+      Math.max(msgMaxW, playerW) + cardPadX * 2
+    );
+    const cardH = playerClusterH + cardPadY * 2;
+    const cardX = Math.round((width - cardW) / 2);
+    const cardY = Math.round(yCursor - cardPadY);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
+    ctx.shadowBlur = Math.round(24 * resScale);
+    ctx.shadowOffsetY = Math.round(8 * resScale);
+    ctx.fillStyle =
+      vn.cardStyle === 'frosted' ? theme.frostedBgColor : theme.softCardBgColor;
+    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, Math.round(24 * resScale));
+    ctx.fill();
+    ctx.restore();
+
+    if (isEdgeTextPlacement && totalTextH > 0) {
+      const textCardPadX = Math.round(22 * resScale);
+      const textCardPadY = Math.round(14 * resScale);
+      const textCardW = Math.min(width - Math.round(28 * resScale), msgMaxW + textCardPadX * 2);
+      ctx.save();
+      ctx.fillStyle =
+        vn.cardStyle === 'frosted' ? theme.frostedBgColor : theme.softCardBgColor;
+      drawRoundedRectPath(
+        ctx,
+        Math.round((width - textCardW) / 2),
+        Math.round(edgeTextStartY - textCardPadY),
+        textCardW,
+        totalTextH + textCardPadY * 2,
+        Math.round(18 * resScale)
+      );
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Draw Edge Text first if placed at top or bottom
+  if (isEdgeTextPlacement && textBlocks.length > 0) {
+    drawTextBlocksAt(textBlocks, edgeTextStartY);
+  }
+
   // Draw Header
   if (hasHeader) {
     ctx.save();
@@ -401,25 +624,9 @@ export function renderVoiceNoteCanvasFrame(
     yCursor += headerH + headerGapY;
   }
 
-  // Draw Message or Synchronized Quran Verses
-  if (textBlocks.length > 0) {
-    for (const block of textBlocks) {
-      ctx.save();
-      applyLegibilityShadow(needsBackdropShadow);
-      ctx.font = block.fontString;
-      ctx.fillStyle = block.color;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      if (block.isRtl) {
-        (ctx as any).direction = 'rtl';
-      }
-      for (let i = 0; i < block.lines.length; i++) {
-        ctx.fillText(block.lines[i], centerX, yCursor + i * block.lineH + block.lineH / 2);
-      }
-      ctx.restore();
-      yCursor += block.lines.length * block.lineH + block.gapAfter;
-    }
-    yCursor += msgToPlayerGapY;
+  // Draw Center Message or Synchronized Quran Verses
+  if (!isEdgeTextPlacement && textBlocks.length > 0) {
+    yCursor = drawTextBlocksAt(textBlocks, yCursor) + msgToPlayerGapY;
   }
 
   // Draw Voice Note Player Block
@@ -484,13 +691,6 @@ export function renderVoiceNoteCanvasFrame(
   const pauseRight = innerLeft + pauseBarW * 2 + pauseGap;
 
   // Measure right-side controls: Speed Pill (`1x`) + Elapsed Time (`0:01`)
-  const totalDurSec =
-    timeline?.totalDurationSec > 0
-      ? timeline.totalDurationSec
-      : config.durationSec > 0
-      ? config.durationSec
-      : 12;
-  const clampedTimeSec = Math.max(0, Math.min(totalDurSec, currentSec));
   const elapsedFormatted = formatVoiceNoteElapsedTime(clampedTimeSec);
   const sampleTimerStr =
     totalDurSec >= 3600 ? '0:00:00' : totalDurSec >= 600 ? '00:00' : '0:00';
@@ -542,7 +742,7 @@ export function renderVoiceNoteCanvasFrame(
   ctx.fillText(elapsedFormatted, timerX, rowCenterY + Math.round(0.5 * resScale));
   ctx.restore();
 
-  // Draw Live Audio Waveform across 5 distinct wave styles
+  // Draw Live Sound-Following Audio Waveform across 5 distinct wave styles
   const waveLeft = pauseRight + Math.round((isLandscape ? 18 : 14) * resScale);
   const availableWaveW = Math.max(80, waveRightEdge - waveLeft);
 
@@ -552,22 +752,22 @@ export function renderVoiceNoteCanvasFrame(
   const isMirrorLine = vn.waveStyle === 'mirror_line';
 
   const waveBarW = isDense
-    ? Math.max(2, Math.round(2.4 * resScale))
+    ? Math.max(1.5, Math.round(2.0 * resScale))
     : isDots
-    ? Math.max(3, Math.round(5.5 * resScale))
+    ? Math.max(3, Math.round(4.6 * resScale))
     : isBlocks
-    ? Math.max(4, Math.round(6.5 * resScale))
-    : Math.max(2, Math.round(3.8 * resScale));
+    ? Math.max(3.5, Math.round(5.4 * resScale))
+    : Math.max(2, Math.round(3.0 * resScale));
   const waveGap = isDense
-    ? Math.max(1.5, Math.round(2.4 * resScale))
+    ? Math.max(1.5, Math.round(2.2 * resScale))
     : isDots
-    ? Math.max(3, Math.round(5 * resScale))
+    ? Math.max(2.5, Math.round(4.0 * resScale))
     : isBlocks
-    ? Math.max(2, Math.round(3.5 * resScale))
-    : Math.max(2, Math.round(4.4 * resScale));
+    ? Math.max(2, Math.round(3.2 * resScale))
+    : Math.max(2, Math.round(3.8 * resScale));
 
   const stepPx = waveBarW + waveGap;
-  const maxBarsCap = isDense ? 88 : 64;
+  const maxBarsCap = isDense ? 96 : 72;
   const barCount = Math.max(
     16,
     Math.min(maxBarsCap, Math.floor((availableWaveW + waveGap) / stepPx))
@@ -576,17 +776,41 @@ export function renderVoiceNoteCanvasFrame(
   const waveStartX = Math.round(waveLeft + Math.max(0, (availableWaveW - totalWaveUsedW) / 2));
 
   const resampledPeaks = resampleWaveformPeaks(config.peaks, barCount);
-  const progress = totalDurSec > 0 ? Math.max(0, Math.min(1, clampedTimeSec / totalDurSec)) : 0;
   const playheadFloat = progress * (barCount - 1);
   const activeIdx = Math.floor(playheadFloat);
   const activeFrac = Math.max(0, Math.min(1, playheadFloat - activeIdx));
   const isActivelyMoving = clampedTimeSec > 0.01 && clampedTimeSec < totalDurSec - 0.01;
 
-  const minBarH = Math.max(5, Math.round(6 * scaleFactor));
-  const maxBarH = Math.round((isDense ? 42 : 38) * scaleFactor);
+  // Instantaneous sound energy sampled at exact playhead position
+  const loPeak = resampledPeaks[Math.min(barCount - 1, Math.max(0, activeIdx))] ?? 0.3;
+  const hiPeak = resampledPeaks[Math.min(barCount - 1, Math.max(0, activeIdx + 1))] ?? loPeak;
+  const instantEnergy = Math.max(0, Math.min(1, loPeak * (1 - activeFrac) + hiPeak * activeFrac));
+
+  const minBarH = Math.max(3, Math.round(3.5 * scaleFactor));
+  const maxBarH = Math.round((isDense ? 48 : 44) * scaleFactor);
 
   if (isMirrorLine) {
-    // Fluid symmetrical ribbon waveform (split cleanly at playhead)
+    // Fluid symmetrical ribbon waveform with smooth quadratic curves & sound-reactive swell
+    const points: Array<{ x: number; amp: number }> = [];
+    for (let i = 0; i < barCount; i++) {
+      const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
+      const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
+      let liveScale = 1;
+      if (isActivelyMoving) {
+        const dist = Math.abs(i - playheadFloat);
+        if (dist < 6) {
+          const prox = 1 - dist / 6;
+          const bell = 0.5 * (1 - Math.cos(Math.PI * prox));
+          liveScale = 1 + bell * (0.28 * instantEnergy - 0.06 + 0.1 * instantEnergy * Math.sin(clampedTimeSec * 10 + i * 0.7));
+        }
+      }
+      const amp = Math.min(
+        maxBarH * 0.62,
+        Math.max(minBarH * 0.55, maxBarH * 0.52 * Math.pow(basePeak, 1.15) * liveScale)
+      );
+      points.push({ x: px, amp });
+    }
+
     const drawMirrorCurve = (clipRightX: number, fillCol: string, useGlow: boolean) => {
       ctx.save();
       ctx.beginPath();
@@ -597,17 +821,25 @@ export function renderVoiceNoteCanvasFrame(
         ctx.shadowBlur = Math.round(12 * resScale);
       }
       ctx.beginPath();
-      for (let i = 0; i < barCount; i++) {
-        const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
-        const amp = Math.max(minBarH * 0.6, (maxBarH * 0.55) * (resampledPeaks[i] ?? 0.3));
-        if (i === 0) ctx.moveTo(px, rowCenterY - amp);
-        else ctx.lineTo(px, rowCenterY - amp);
+      ctx.moveTo(points[0].x, rowCenterY - points[0].amp);
+      for (let i = 0; i < points.length - 1; i++) {
+        const curr = points[i];
+        const next = points[i + 1];
+        const midX = (curr.x + next.x) * 0.5;
+        const midY = rowCenterY - (curr.amp + next.amp) * 0.5;
+        ctx.quadraticCurveTo(curr.x, rowCenterY - curr.amp, midX, midY);
       }
-      for (let i = barCount - 1; i >= 0; i--) {
-        const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
-        const amp = Math.max(minBarH * 0.6, (maxBarH * 0.55) * (resampledPeaks[i] ?? 0.3));
-        ctx.lineTo(px, rowCenterY + amp);
+      const last = points[points.length - 1];
+      ctx.lineTo(last.x, rowCenterY - last.amp);
+      ctx.lineTo(last.x, rowCenterY + last.amp);
+      for (let i = points.length - 1; i > 0; i--) {
+        const curr = points[i];
+        const prev = points[i - 1];
+        const midX = (curr.x + prev.x) * 0.5;
+        const midY = rowCenterY + (curr.amp + prev.amp) * 0.5;
+        ctx.quadraticCurveTo(curr.x, rowCenterY + curr.amp, midX, midY);
       }
+      ctx.lineTo(points[0].x, rowCenterY + points[0].amp);
       ctx.closePath();
       ctx.fillStyle = fillCol;
       ctx.fill();
@@ -621,19 +853,25 @@ export function renderVoiceNoteCanvasFrame(
     }
   } else {
     for (let i = 0; i < barCount; i++) {
-      const basePeak = resampledPeaks[i] ?? 0.3;
-      let rippleBoost = 1;
+      const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
+      // Keep ~20% headroom on baseline peaks so active sound can surge upward without clipping flat
+      const sculptedPeak = Math.pow(basePeak, 1.15) * 0.8;
+      let liveScale = 1;
       if (isActivelyMoving) {
         const dist = Math.abs(i - playheadFloat);
-        if (dist < 4.5) {
-          const proximity = 1 - dist / 4.5;
-          rippleBoost = 1 + proximity * 0.16 * Math.sin(clampedTimeSec * 11 + i * 0.85);
+        if (dist < 6.5) {
+          const prox = 1 - dist / 6.5;
+          const bell = 0.5 * (1 - Math.cos(Math.PI * prox));
+          liveScale =
+            1 +
+            bell *
+              (0.32 * instantEnergy -
+                0.08 +
+                0.14 * instantEnergy * Math.sin(clampedTimeSec * 12 + i * 0.9));
         }
       }
-      const barH = Math.min(
-        maxBarH,
-        Math.max(minBarH, Math.round((minBarH + (maxBarH - minBarH) * basePeak) * rippleBoost))
-      );
+      const rawBarH = (minBarH + (maxBarH - minBarH) * sculptedPeak) * liveScale;
+      const barH = Math.min(maxBarH, Math.max(minBarH, Math.round(rawBarH)));
       const bx = waveStartX + i * stepPx;
       const by = Math.round(rowCenterY - barH / 2);
       const radius = isBlocks ? Math.max(1, Math.round(1.5 * resScale)) : waveBarW / 2;
@@ -652,7 +890,7 @@ export function renderVoiceNoteCanvasFrame(
 
       if (isDots) {
         const dotR = Math.max(2, waveBarW / 2);
-        const offsetH = Math.round((barH - dotR * 2) * 0.38);
+        const offsetH = Math.round((barH - dotR * 2) * 0.42);
         const drawDotPair = (col: string) => {
           ctx.fillStyle = col;
           ctx.beginPath();

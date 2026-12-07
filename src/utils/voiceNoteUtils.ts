@@ -23,6 +23,9 @@ export type VoiceNoteLayoutStyle = 'classic' | 'centered_minimal' | 'compact_bot
 export type VoiceNoteAudioSource = 'phone' | 'quran';
 export type VoiceNoteQuranDisplayMode = 'verses' | 'custom_message';
 export type VoiceNoteBackdropMode = 'auto' | 'media' | 'theme';
+export type VoiceNoteLongTextMode = 'auto_pages' | 'scroll' | 'static';
+export type VoiceNoteTextPosition = 'center' | 'top' | 'bottom';
+export type VoiceNoteTextDiscretion = 'discreet' | 'normal' | 'large';
 
 export interface VoiceNoteThemePreset {
   id: VoiceNoteThemeId;
@@ -400,6 +403,9 @@ export interface VoiceNoteConfig {
   showQuranFrench: boolean;
   headerLabel: string;
   messageText: string;
+  longTextMode: VoiceNoteLongTextMode;
+  textPosition: VoiceNoteTextPosition;
+  textDiscretion: VoiceNoteTextDiscretion;
   transcriptLabel: string;
   footerLabel: string;
   themeId: VoiceNoteThemeId;
@@ -421,6 +427,9 @@ export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
   showQuranFrench: true,
   headerLabel: 'TODAY',
   messageText: '« Assez de musique pour aujourd’hui écoute un peu de coran et apaise ton cœur ! »',
+  longTextMode: 'auto_pages',
+  textPosition: 'center',
+  textDiscretion: 'normal',
   transcriptLabel: 'Show transcript',
   footerLabel: '',
   themeId: 'sur_photo_clair',
@@ -693,12 +702,30 @@ export function normalizeVoiceNoteConfig(
       ? merged.backdropMode
       : 'auto';
 
+  const validLongTextMode: VoiceNoteLongTextMode =
+    merged.longTextMode === 'scroll' || merged.longTextMode === 'static'
+      ? merged.longTextMode
+      : 'auto_pages';
+
+  const validTextPosition: VoiceNoteTextPosition =
+    merged.textPosition === 'top' || merged.textPosition === 'bottom'
+      ? merged.textPosition
+      : 'center';
+
+  const validTextDiscretion: VoiceNoteTextDiscretion =
+    merged.textDiscretion === 'discreet' || merged.textDiscretion === 'large'
+      ? merged.textDiscretion
+      : 'normal';
+
   return {
     ...merged,
     audioSource: merged.audioSource === 'quran' ? 'quran' : 'phone',
     quranDisplayMode:
       merged.quranDisplayMode === 'custom_message' ? 'custom_message' : 'verses',
     backdropMode: validBackdropMode,
+    longTextMode: validLongTextMode,
+    textPosition: validTextPosition,
+    textDiscretion: validTextDiscretion,
     showQuranArabic: merged.showQuranArabic !== false,
     showQuranPhonetics: merged.showQuranPhonetics !== false,
     showQuranFrench: merged.showQuranFrench !== false,
@@ -708,6 +735,213 @@ export function normalizeVoiceNoteConfig(
     fontStyle: validFont,
     layoutStyle: validLayout,
   };
+}
+
+export interface TimedTextPage {
+  lines: string[];
+  startSec: number;
+  endSec: number;
+  pageIndex: number;
+  totalPages: number;
+}
+
+function wrapParagraphWords(
+  text: string,
+  maxWidth: number,
+  measureWidth: (s: string) => number
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = '';
+
+  const pushOversizedWord = (word: string) => {
+    let chunk = '';
+    for (const ch of word) {
+      const candidate = chunk + ch;
+      if (chunk && measureWidth(candidate) > maxWidth) {
+        lines.push(chunk);
+        chunk = ch;
+      } else {
+        chunk = candidate;
+      }
+    }
+    if (chunk) current = chunk;
+  };
+
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (measureWidth(candidate) <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) {
+        lines.push(current);
+        current = '';
+      }
+      if (measureWidth(w) <= maxWidth) {
+        current = w;
+      } else {
+        pushOversizedWord(w);
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Wraps arbitrary-length text (supporting explicit newlines and long unbroken tokens)
+ * into clean lines constrained by `maxWidth`.
+ */
+export function wrapUnlimitedVideoTextLines(
+  rawText: string,
+  maxWidth: number,
+  measureWidth: (s: string) => number
+): string[] {
+  const safeW = Math.max(40, maxWidth);
+  const paragraphs = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const allLines: string[] = [];
+  for (const p of paragraphs) {
+    const pLines = wrapParagraphWords(p, safeW, measureWidth);
+    allLines.push(...pLines);
+  }
+  return allLines;
+}
+
+/**
+ * Splits unlimited-length text into readable, sentence-respecting pages
+ * distributed proportionally across `totalDurationSec`.
+ */
+export function splitLongTextIntoTimedPages(
+  rawText: string,
+  maxWidth: number,
+  measureWidth: (s: string) => number,
+  maxLinesPerPage: number,
+  totalDurationSec: number
+): TimedTextPage[] {
+  const clean = String(rawText || '').trim();
+  if (!clean) return [];
+  const safeMaxLines = Math.max(1, Math.floor(maxLinesPerPage || 3));
+  const safeTotalDur = Math.max(0.5, totalDurationSec || 12);
+
+  // Split by paragraphs first, then sentences while keeping punctuation attached
+  const paragraphs = clean
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const sentenceUnits: string[] = [];
+  for (const p of paragraphs) {
+    const parts = p
+      .split(/(?<=[.!?؟۔;:])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      sentenceUnits.push(...parts);
+    }
+  }
+
+  const rawPages: string[][] = [];
+  let currentLines: string[] = [];
+
+  for (const unit of sentenceUnits) {
+    const unitLines = wrapParagraphWords(unit, Math.max(40, maxWidth), measureWidth);
+    if (unitLines.length === 0) continue;
+
+    if (unitLines.length > safeMaxLines) {
+      if (currentLines.length > 0) {
+        rawPages.push(currentLines);
+        currentLines = [];
+      }
+      for (let i = 0; i < unitLines.length; i += safeMaxLines) {
+        const slice = unitLines.slice(i, i + safeMaxLines);
+        if (slice.length === safeMaxLines) {
+          rawPages.push(slice);
+        } else {
+          currentLines = slice;
+        }
+      }
+      continue;
+    }
+
+    if (currentLines.length + unitLines.length <= safeMaxLines) {
+      currentLines.push(...unitLines);
+    } else {
+      if (currentLines.length > 0) {
+        rawPages.push(currentLines);
+      }
+      currentLines = [...unitLines];
+    }
+  }
+  if (currentLines.length > 0) {
+    rawPages.push(currentLines);
+  }
+
+  if (rawPages.length === 0) return [];
+
+  const weights = rawPages.map((lines) =>
+    Math.max(12, lines.join(' ').length)
+  );
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  const totalPages = rawPages.length;
+
+  let cursorSec = 0;
+  return rawPages.map((lines, idx) => {
+    const dur =
+      idx === totalPages - 1
+        ? Math.max(0.2, safeTotalDur - cursorSec)
+        : (weights[idx] / totalWeight) * safeTotalDur;
+    const startSec = cursorSec;
+    const endSec = startSec + dur;
+    cursorSec = endSec;
+    return {
+      lines,
+      startSec,
+      endSec,
+      pageIndex: idx,
+      totalPages,
+    };
+  });
+}
+
+export function resolvePagedTextFrame(
+  pages: TimedTextPage[],
+  currentSec: number
+): { activePage: TimedTextPage | null; alpha: number } {
+  if (!pages || pages.length === 0) {
+    return { activePage: null, alpha: 1 };
+  }
+  if (pages.length === 1) {
+    return { activePage: pages[0], alpha: 1 };
+  }
+  const safeSec = Math.max(0, currentSec);
+  let active = pages[pages.length - 1];
+  for (let i = 0; i < pages.length; i++) {
+    if (safeSec < pages[i].endSec - 0.001 || i === pages.length - 1) {
+      active = pages[i];
+      break;
+    }
+  }
+  const segDur = Math.max(0.2, active.endSec - active.startSec);
+  const localT = Math.max(0, Math.min(segDur, safeSec - active.startSec));
+  const fadeWindow = Math.min(0.32, segDur * 0.18);
+  let alpha = 1;
+  if (fadeWindow > 0.02) {
+    if (active.pageIndex > 0 && localT < fadeWindow) {
+      const t = localT / fadeWindow;
+      alpha = 0.15 + 0.85 * (t * t * (3 - 2 * t));
+    } else if (active.pageIndex < active.totalPages - 1 && segDur - localT < fadeWindow) {
+      const t = (segDur - localT) / fadeWindow;
+      alpha = 0.15 + 0.85 * (t * t * (3 - 2 * t));
+    }
+  }
+  return { activePage: active, alpha };
 }
 
 export function getVoiceNoteThemePreset(themeId?: string | null): VoiceNoteThemePreset {
@@ -762,13 +996,14 @@ export function formatVoiceNoteElapsedTime(totalSec: number): string {
 }
 
 /**
- * Extracts normalized [0.14 .. 1.0] waveform peaks from raw PCM samples.
+ * Extracts normalized [0.14 .. 1.0] waveform peaks from raw PCM samples
+ * with percentile dynamic range expansion so natural vocal rises and pauses stay expressive.
  */
 export function extractWaveformPeaksFromChannelData(
   channelData: Float32Array | number[],
-  barCount: number = 96
+  barCount: number = 160
 ): number[] {
-  const safeCount = Math.max(8, Math.min(240, Math.round(barCount) || 96));
+  const safeCount = Math.max(8, Math.min(240, Math.round(barCount) || 160));
   const len = channelData?.length || 0;
   if (len === 0) {
     return Array.from({ length: safeCount }, () => 0.25);
@@ -782,7 +1017,7 @@ export function extractWaveformPeaksFromChannelData(
     const start = Math.floor(i * blockSize);
     const end = Math.min(len, Math.max(start + 1, Math.floor((i + 1) * blockSize)));
     const span = end - start;
-    const step = Math.max(1, Math.floor(span / 128));
+    const step = Math.max(1, Math.floor(span / 160));
     let sumSq = 0;
     let peak = 0;
     let samples = 0;
@@ -795,20 +1030,32 @@ export function extractWaveformPeaksFromChannelData(
     }
 
     const rms = samples > 0 ? Math.sqrt(sumSq / samples) : 0;
-    const energy = rms * 0.65 + peak * 0.35;
+    const energy = rms * 0.72 + peak * 0.28;
     rawRms[i] = energy;
     if (energy > maxVal) maxVal = energy;
   }
 
+  const sorted = [...rawRms].sort((a, b) => a - b);
+  const lowIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.08));
+  const highIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.97));
+  const pLow = sorted[lowIdx] ?? 0;
+  const pHigh = Math.max(sorted[highIdx] ?? maxVal, maxVal * 0.92);
+
+  // If signal has real dynamic variation, stretch [floor..ceil] so pauses drop low and peaks rise high
+  const hasRealRange = pHigh - pLow > maxVal * 0.14;
+  const floorVal = hasRealRange ? pLow * 0.85 : 0;
+  const ceilVal = Math.max(floorVal + 0.0001, hasRealRange ? pHigh : maxVal);
+
   return rawRms.map((val) => {
-    const norm = Math.pow(Math.max(0, Math.min(1, val / maxVal)), 0.78);
-    return Number((0.14 + norm * 0.86).toFixed(3));
+    const rel = Math.max(0, Math.min(1, (val - floorVal) / (ceilVal - floorVal)));
+    const curved = Math.pow(rel, 1.42);
+    return Number((0.14 + curved * 0.86).toFixed(3));
   });
 }
 
 export function extractWaveformPeaksFromAudioBuffer(
   buffer: AudioBuffer,
-  barCount: number = 96
+  barCount: number = 160
 ): number[] {
   if (!buffer || buffer.length === 0) {
     return Array.from({ length: barCount }, () => 0.25);
@@ -837,9 +1084,9 @@ export function extractWaveformPeaksFromVerseBuffers(
     effectiveDurationSec?: number;
   }>,
   timeline: ContinuousTimeline,
-  barCount: number = 96
+  barCount: number = 160
 ): number[] {
-  const safeCount = Math.max(12, Math.min(200, Math.round(barCount) || 96));
+  const safeCount = Math.max(12, Math.min(240, Math.round(barCount) || 160));
   const segs = timeline?.segments || [];
   if (!decodedItems || decodedItems.length === 0 || segs.length === 0) {
     return resampleWaveformPeaks([], safeCount);
@@ -886,10 +1133,10 @@ export function extractWaveformPeaksFromVerseBuffers(
 }
 
 export function resampleWaveformPeaks(peaks: number[], targetCount: number): number[] {
-  const safeCount = Math.max(8, Math.min(160, Math.round(targetCount) || 40));
+  const safeCount = Math.max(8, Math.min(240, Math.round(targetCount) || 40));
   if (!Array.isArray(peaks) || peaks.length === 0) {
     return Array.from({ length: safeCount }, (_, i) =>
-      Number((0.28 + 0.52 * Math.abs(Math.sin(i * 0.68 + 0.4) * Math.cos(i * 0.27))).toFixed(3))
+      Number((0.22 + 0.62 * Math.abs(Math.sin(i * 0.68 + 0.4) * Math.cos(i * 0.27))).toFixed(3))
     );
   }
   if (peaks.length === safeCount) return peaks;
@@ -1064,7 +1311,7 @@ export async function importAndSaveVoiceAudioFile(
   }
   const arr = await file.arrayBuffer();
   const buffer = await decodeArrayBufferWithWebAudio(arr, audioCtx);
-  const peaks = extractWaveformPeaksFromAudioBuffer(buffer, 96);
+  const peaks = extractWaveformPeaksFromAudioBuffer(buffer, 160);
   const id = `va_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const item: ImportedVoiceAudioItem = {
     id,
@@ -1136,9 +1383,10 @@ export async function loadSavedVoiceAudioLibrary(
         sizeBytes: rec.sizeBytes,
         durationSec: buffer.duration || rec.durationSec,
         createdAt: rec.createdAt,
-        peaks: Array.isArray(rec.peaks) && rec.peaks.length > 0
-          ? rec.peaks
-          : extractWaveformPeaksFromAudioBuffer(buffer, 96),
+        peaks:
+          Array.isArray(rec.peaks) && rec.peaks.length >= 160
+            ? rec.peaks
+            : extractWaveformPeaksFromAudioBuffer(buffer, 160),
         buffer,
       });
     } catch {
