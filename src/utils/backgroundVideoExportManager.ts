@@ -122,6 +122,10 @@ export interface StartBackgroundVideoExportParams {
   arabicTextColor: string | null;
   phoneticsTextColor: string | null;
   frenchTextColor: string | null;
+  textOutlineGlowEnabled?: boolean;
+  textOutlineColor?: string | null;
+  textOutlineWidth?: number;
+  textGlowIntensity?: number;
   showArabic: boolean;
   useTajweed: boolean;
   showPhonetics: boolean;
@@ -1093,6 +1097,10 @@ export async function startBackgroundVideoExport(
       arabicTextColor: params.arabicTextColor,
       phoneticsTextColor: params.phoneticsTextColor,
       frenchTextColor: params.frenchTextColor,
+      textOutlineGlowEnabled: params.textOutlineGlowEnabled,
+      textOutlineColor: params.textOutlineColor,
+      textOutlineWidth: params.textOutlineWidth,
+      textGlowIntensity: params.textGlowIntensity,
       bgImage: bgImg || bgSlideshowImages[0] || null,
       bgSlideshowImages: bgSlideshowImages.length > 0 ? bgSlideshowImages : undefined,
       bgSlideshowTimingMode: params.bgSlideshowTimingMode,

@@ -153,6 +153,7 @@ import {
   optimizeStudioLogoFile,
   saveStudioBgPreferences,
   saveStudioMediaFile,
+  STUDIO_GLOW_OUTLINE_SWATCHES,
   STUDIO_TEXT_COLOR_SWATCHES,
   StudioTextColorTarget,
   clampBackgroundAdjustment,
@@ -411,6 +412,26 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const prefs = loadStudioBgPreferences();
     return typeof prefs.frenchTextColor === 'string' ? prefs.frenchTextColor : null;
   });
+  const [textOutlineGlowEnabled, setTextOutlineGlowEnabled] = useState<boolean>(() => {
+    const prefs = loadStudioBgPreferences();
+    return Boolean(prefs.textOutlineGlowEnabled);
+  });
+  const [textOutlineColor, setTextOutlineColor] = useState<string | null>(() => {
+    const prefs = loadStudioBgPreferences();
+    return typeof prefs.textOutlineColor === 'string' ? prefs.textOutlineColor : null;
+  });
+  const [textOutlineWidth, setTextOutlineWidth] = useState<number>(() => {
+    const prefs = loadStudioBgPreferences();
+    return typeof prefs.textOutlineWidth === 'number' && Number.isFinite(prefs.textOutlineWidth)
+      ? Math.max(1, Math.min(8, Math.round(prefs.textOutlineWidth)))
+      : 3;
+  });
+  const [textGlowIntensity, setTextGlowIntensity] = useState<number>(() => {
+    const prefs = loadStudioBgPreferences();
+    return typeof prefs.textGlowIntensity === 'number' && Number.isFinite(prefs.textGlowIntensity)
+      ? Math.max(10, Math.min(100, Math.round(prefs.textGlowIntensity)))
+      : 60;
+  });
   const [bgBrightness, setBgBrightness] = useState<number>(() =>
     clampBackgroundAdjustment(loadStudioBgPreferences().bgBrightness, 50)
   );
@@ -616,6 +637,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       phoneticsTextColor,
       frenchTextColor,
       colorTarget,
+      textOutlineGlowEnabled,
+      textOutlineColor,
+      textOutlineWidth,
+      textGlowIntensity,
       bgBrightness,
       bgSharpness,
       bgContrast,
@@ -645,6 +670,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     phoneticsTextColor,
     frenchTextColor,
     colorTarget,
+    textOutlineGlowEnabled,
+    textOutlineColor,
+    textOutlineWidth,
+    textGlowIntensity,
     bgBrightness,
     bgSharpness,
     bgContrast,
@@ -1716,6 +1745,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         arabicTextColor || '',
         phoneticsTextColor || '',
         frenchTextColor || '',
+        textOutlineGlowEnabled ? '1' : '0',
+        textOutlineColor || '',
+        textOutlineWidth,
+        textGlowIntensity,
         bgBrightness,
         bgSharpness,
         bgContrast,
@@ -1750,6 +1783,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       arabicTextColor,
       phoneticsTextColor,
       frenchTextColor,
+      textOutlineGlowEnabled,
+      textOutlineColor,
+      textOutlineWidth,
+      textGlowIntensity,
       bgBrightness,
       bgSharpness,
       bgContrast,
@@ -2361,6 +2398,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       arabicTextColor,
       phoneticsTextColor,
       frenchTextColor,
+      textOutlineGlowEnabled,
+      textOutlineColor,
+      textOutlineWidth,
+      textGlowIntensity,
       showArabic,
       useTajweed,
       showPhonetics,
@@ -2497,6 +2538,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             arabicTextColor={arabicTextColor}
             phoneticsTextColor={phoneticsTextColor}
             frenchTextColor={frenchTextColor}
+            textOutlineGlowEnabled={textOutlineGlowEnabled}
+            textOutlineColor={textOutlineColor}
+            textOutlineWidth={textOutlineWidth}
+            textGlowIntensity={textGlowIntensity}
             showArabic={showArabic}
             useTajweed={useTajweed}
             showPhonetics={showPhonetics}
@@ -4496,6 +4541,176 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                       </label>
                     </div>
                   </div>
+
+                  {/* Row 4: Luminous Text Contours ("Contours lumineux") */}
+                  {!isQuizMode && (
+                    <div
+                      data-testid="studio-text-glow-contour-panel"
+                      className="space-y-2.5 pt-2.5 border-t border-[#D4D1C8]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-[#565C58]">
+                            Contours lumineux
+                          </span>
+                          {textOutlineGlowEnabled && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor:
+                                  textOutlineColor ||
+                                  (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24'),
+                                boxShadow: `0 0 8px ${
+                                  textOutlineColor ||
+                                  (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24')
+                                }`,
+                              }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="studio-text-glow-toggle-btn"
+                          aria-pressed={textOutlineGlowEnabled}
+                          onClick={() => {
+                            setTextOutlineGlowEnabled((prev) => {
+                              const next = !prev;
+                              if (next && !textOutlineColor) {
+                                setTextOutlineColor(
+                                  isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24'
+                                );
+                              }
+                              return next;
+                            });
+                          }}
+                          className={`h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                            textOutlineGlowEnabled
+                              ? 'studio-pill-mint'
+                              : 'studio-pill-raised text-[#4F5551]'
+                          }`}
+                        >
+                          {textOutlineGlowEnabled && (
+                            <Check className="w-3 h-3 stroke-[2.75] shrink-0" />
+                          )}
+                          <span>{textOutlineGlowEnabled ? 'Activés' : 'Ajouter'}</span>
+                        </button>
+                      </div>
+
+                      <div
+                        data-testid="studio-glow-color-swatches"
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        {STUDIO_GLOW_OUTLINE_SWATCHES.map((sw, idx) => {
+                          const resolvedCurrent =
+                            textOutlineColor ||
+                            (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24');
+                          const isSelected =
+                            textOutlineGlowEnabled &&
+                            resolvedCurrent.toUpperCase() === sw.hex.toUpperCase();
+                          return (
+                            <button
+                              key={sw.hex}
+                              type="button"
+                              data-testid={`studio-glow-swatch-${idx}`}
+                              aria-label={`Contour lumineux ${sw.label}`}
+                              title={sw.label}
+                              onClick={() => {
+                                setTextOutlineColor(sw.hex);
+                                setTextOutlineGlowEnabled(true);
+                              }}
+                              className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                                isSelected
+                                  ? 'ring-[2.5px] ring-[#1B573E] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
+                                  : 'ring-1 ring-white/75 hover:scale-110'
+                              }`}
+                              style={{
+                                backgroundColor: sw.hex,
+                                boxShadow: `0 0 8px ${sw.hex}99`,
+                              }}
+                            />
+                          );
+                        })}
+
+                        <label
+                          data-testid="studio-glow-color-wheel-label"
+                          title="Couleur de contour personnalisée"
+                          aria-label="Choisir une couleur de contour lumineux"
+                          className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow-[0_2px_8px_rgba(24,28,26,0.22)] ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
+                          style={{
+                            background:
+                              'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
+                          }}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
+                            style={{
+                              backgroundColor:
+                                textOutlineColor ||
+                                (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24'),
+                            }}
+                          />
+                          <input
+                            type="color"
+                            data-testid="studio-glow-color-wheel-input"
+                            aria-label="Cercle des couleurs de contour lumineux"
+                            value={
+                              textOutlineColor ||
+                              (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24')
+                            }
+                            onChange={(e) => {
+                              setTextOutlineColor(e.target.value);
+                              setTextOutlineGlowEnabled(true);
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                      </div>
+
+                      {textOutlineGlowEnabled && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold">
+                              <span className="text-[#565C58]">Épaisseur du contour</span>
+                              <span className="font-mono font-bold text-[#1F2421] tabular-nums">
+                                {textOutlineWidth}px
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              data-testid="studio-glow-width-slider"
+                              aria-label="Épaisseur du contour lumineux"
+                              min={1}
+                              max={8}
+                              step={1}
+                              value={textOutlineWidth}
+                              onChange={(e) => setTextOutlineWidth(Number(e.target.value))}
+                              className="w-full studio-range-mint cursor-pointer"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold">
+                              <span className="text-[#565C58]">Intensité lumineuse</span>
+                              <span className="font-mono font-bold text-[#1F2421] tabular-nums">
+                                {textGlowIntensity}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              data-testid="studio-glow-intensity-slider"
+                              aria-label="Intensité lumineuse du contour"
+                              min={10}
+                              max={100}
+                              step={5}
+                              value={textGlowIntensity}
+                              onChange={(e) => setTextGlowIntensity(Number(e.target.value))}
+                              className="w-full studio-range-mint cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
                 </section>
               </div>

@@ -43,6 +43,10 @@ export interface VideoCanvasRenderOptions {
   arabicTextColor?: string | null;
   phoneticsTextColor?: string | null;
   frenchTextColor?: string | null;
+  textOutlineGlowEnabled?: boolean;
+  textOutlineColor?: string | null;
+  textOutlineWidth?: number;
+  textGlowIntensity?: number;
   bgImage: HTMLImageElement | null;
   bgSlideshowImages?: HTMLImageElement[];
   bgSlideshowTimingMode?: QuranSlideshowTimingMode;
@@ -327,6 +331,70 @@ function fillSafeText(
   }
 }
 
+export function resolveTextOutlineGlowColor(opts: Pick<VideoCanvasRenderOptions, 'textOutlineColor' | 'isLightSurface' | 'bgBlackBackdrop'>): string {
+  if (opts.textOutlineColor && opts.textOutlineColor.trim()) {
+    return opts.textOutlineColor.trim();
+  }
+  return opts.isLightSurface && !opts.bgBlackBackdrop ? '#047857' : '#FBBF24';
+}
+
+function drawVerseLuminousText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  opts: VideoCanvasRenderOptions,
+  resScale: number,
+  fontPx: number,
+  maxWidth?: number
+) {
+  const constrained = Boolean(maxWidth && maxWidth > 0 && ctx.measureText(text).width > maxWidth);
+
+  if (opts.textOutlineGlowEnabled && typeof ctx.strokeText === 'function') {
+    const glowColor = resolveTextOutlineGlowColor(opts);
+    const widthLvl = Math.max(
+      1,
+      Math.min(8, typeof opts.textOutlineWidth === 'number' && Number.isFinite(opts.textOutlineWidth) ? opts.textOutlineWidth : 3)
+    );
+    const intensityPct = Math.max(
+      10,
+      Math.min(100, typeof opts.textGlowIntensity === 'number' && Number.isFinite(opts.textGlowIntensity) ? opts.textGlowIntensity : 60)
+    );
+    const intensity = intensityPct / 100;
+    const strokePx = Math.max(1.2, widthLvl * 0.42 * resScale * Math.max(0.75, fontPx / 32));
+    const glowBlur = Math.round((4 + intensity * 26) * resScale);
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    ctx.strokeStyle = glowColor;
+    ctx.shadowColor = glowColor;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+
+    // Outer radiant halo stroke
+    ctx.shadowBlur = glowBlur;
+    ctx.lineWidth = strokePx * 1.18;
+    if (constrained && maxWidth) {
+      ctx.strokeText(text, x, y, maxWidth);
+    } else {
+      ctx.strokeText(text, x, y);
+    }
+
+    // Tight inner luminous contour definition
+    ctx.shadowBlur = Math.round(glowBlur * 0.35);
+    ctx.lineWidth = strokePx * 0.68;
+    if (constrained && maxWidth) {
+      ctx.strokeText(text, x, y, maxWidth);
+    } else {
+      ctx.strokeText(text, x, y);
+    }
+    ctx.restore();
+  }
+
+  fillSafeText(ctx, text, x, y, maxWidth);
+}
+
 function drawRtlTajweedLine(
   ctx: CanvasRenderingContext2D,
   lineText: string,
@@ -340,13 +408,14 @@ function drawRtlTajweedLine(
   fontFamily: string = "'Amiri', 'Traditional Arabic', serif",
   fontWeight: string = '400'
 ) {
+  const resScale = getEffectiveResScale(opts.width, opts.height);
   ctx.font = `${fontWeight} ${fontPx}px ${fontFamily}`;
   ctx.textBaseline = 'middle';
   ctx.direction = 'rtl';
   ctx.textAlign = textAlign;
   ctx.fillStyle =
     opts.arabicTextColor || colorOverride || (opts.isLightSurface ? '#0A0A0A' : '#FFFFFF');
-  fillSafeText(ctx, lineText, x, y, maxWidth);
+  drawVerseLuminousText(ctx, lineText, x, y, opts, resScale, fontPx, maxWidth);
   ctx.direction = 'ltr';
 }
 
@@ -616,7 +685,16 @@ function drawFittedVerseInBox(
       ctx.globalAlpha *= lineAlpha;
       applyLegibleShadow(resolvedTrColor);
       ctx.fillStyle = resolvedTrColor;
-      fillSafeText(ctx, line, align === 'right' ? boxX + boxW : align === 'left' ? boxX : centerX, yCursor, maxLineW);
+      drawVerseLuminousText(
+        ctx,
+        line,
+        align === 'right' ? boxX + boxW : align === 'left' ? boxX : centerX,
+        yCursor,
+        opts,
+        resScale,
+        fit.trPx,
+        maxLineW
+      );
       ctx.restore();
       yCursor += fit.trLH;
       lineCounter++;
@@ -640,7 +718,16 @@ function drawFittedVerseInBox(
       ctx.globalAlpha *= lineAlpha;
       applyLegibleShadow(resolvedFrColor);
       ctx.fillStyle = resolvedFrColor;
-      fillSafeText(ctx, line, align === 'right' ? boxX + boxW : align === 'left' ? boxX : centerX, yCursor, maxLineW);
+      drawVerseLuminousText(
+        ctx,
+        line,
+        align === 'right' ? boxX + boxW : align === 'left' ? boxX : centerX,
+        yCursor,
+        opts,
+        resScale,
+        fit.frPx,
+        maxLineW
+      );
       ctx.restore();
       yCursor += fit.frLH;
       lineCounter++;
@@ -936,20 +1023,25 @@ function renderArabicPureKhattTemplate(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  const headerH = Math.round(34 * resScale);
+  const headerH = Math.round(42 * resScale);
+  const ornamentW = Math.min(Math.round(180 * resScale), boxW * 0.48);
+  const accentRuleColor = isLightSurface ? 'rgba(4, 120, 87, 0.36)' : 'rgba(251, 191, 36, 0.45)';
+  ctx.fillStyle = accentRuleColor;
+  ctx.fillRect(width / 2 - ornamentW / 2, topSafeY + Math.round(8 * resScale), ornamentW, Math.max(1, Math.round(1.2 * resScale)));
+
   ctx.font = `700 ${Math.round(14 * resScale)}px 'Scheherazade New', 'Amiri', serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.78)' : 'rgba(251, 191, 36, 0.85)';
+  ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.84)' : 'rgba(251, 191, 36, 0.9)';
   ctx.fillText(
     block.isBismillah ? '﴿ البسملة ﴾' : `﴿ الآية ${block.ayahNum} ﴾`,
     width / 2,
-    topSafeY + Math.round(18 * resScale),
+    topSafeY + Math.round(24 * resScale),
     boxW
   );
 
   const innerTop = topSafeY + headerH + Math.round(8 * resScale);
-  const innerH = Math.max(80, availH - headerH - Math.round(16 * resScale));
+  const innerH = Math.max(80, availH - headerH - Math.round(26 * resScale));
 
   const fit = fitVerseIntoBox(ctx, block, boxW, innerH, segmentProgress, opts, resScale, {
     arFontFamily: "'Scheherazade New', 'Amiri', 'Traditional Arabic', serif",
@@ -968,6 +1060,9 @@ function renderArabicPureKhattTemplate(
     drawDivider: false,
   });
   ctx.restore();
+
+  ctx.fillStyle = accentRuleColor;
+  ctx.fillRect(width / 2 - ornamentW / 2, bottomSafeY - Math.round(10 * resScale), ornamentW, Math.max(1, Math.round(1.2 * resScale)));
 
   ctx.restore();
 }
@@ -1170,6 +1265,18 @@ function renderMushafSplitTemplate(
 
     const areaTop = topSafeY + Math.round(16 * resScale);
     const areaH = availH - Math.round(32 * resScale);
+    const splitRuleX = Math.round(padX + colW + colGap / 2);
+
+    ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.25)' : 'rgba(251, 191, 36, 0.28)';
+    ctx.fillRect(splitRuleX, areaTop + Math.round(24 * resScale), Math.max(1.2, Math.round(1.5 * resScale)), Math.max(60, areaH - Math.round(48 * resScale)));
+    drawRubElHizbStar(
+      ctx,
+      splitRuleX,
+      areaTop + areaH / 2,
+      Math.round(7 * resScale),
+      isLightSurface ? 'rgba(4, 120, 87, 0.58)' : 'rgba(251, 191, 36, 0.72)',
+      Math.max(1.2, Math.round(1.3 * resScale))
+    );
 
     // Right column: Arabic Calligraphy
     const arFit = fitVerseIntoBox(ctx, block, colW - Math.round(12 * resScale), areaH - Math.round(12 * resScale), segmentProgress, opts, resScale, {
@@ -1198,7 +1305,7 @@ function renderMushafSplitTemplate(
     ctx.font = `700 ${Math.round(12.5 * resScale)}px 'Cinzel', Georgia, serif`;
     ctx.fillStyle = isLightSurface ? '#047857' : '#FBBF24';
     ctx.fillText(
-      block.isBismillah ? 'BISMILLAH' : `AYAH ${block.ayahNum}`,
+      block.isBismillah ? 'BISMILLAH' : `VERSET ${block.ayahNum}`,
       leftX + colW / 2,
       areaTop + Math.round(18 * resScale)
     );
@@ -1236,7 +1343,7 @@ function renderMushafSplitTemplate(
     const boxX = (width - boxW) / 2;
     const midY = topSafeY + availH * 0.47;
 
-    const upperH = Math.max(60, midY - topSafeY - Math.round(12 * resScale));
+    const upperH = Math.max(60, midY - topSafeY - Math.round(16 * resScale));
     const arFit = fitVerseIntoBox(ctx, block, boxW, upperH, segmentProgress, opts, resScale, {
       arFontFamily: "'Amiri', 'Traditional Arabic', serif",
       includeAr: opts.showArabic,
@@ -1247,7 +1354,20 @@ function renderMushafSplitTemplate(
       drawDivider: false,
     });
 
-    const lowerTop = midY + Math.round(12 * resScale);
+    // Crisp horizontal diptych divider with centered diamond star in portrait
+    const ruleW = Math.round(boxW * 0.62);
+    ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.28)' : 'rgba(251, 191, 36, 0.34)';
+    ctx.fillRect(width / 2 - ruleW / 2, midY, ruleW, Math.max(1.2, Math.round(1.3 * resScale)));
+    drawRubElHizbStar(
+      ctx,
+      width / 2,
+      midY,
+      Math.round(7 * resScale),
+      isLightSurface ? '#047857' : '#FBBF24',
+      Math.max(1.2, Math.round(1.3 * resScale))
+    );
+
+    const lowerTop = midY + Math.round(18 * resScale);
     const lowerH = Math.max(60, bottomSafeY - lowerTop - Math.round(8 * resScale));
     const transFit = fitVerseIntoBox(ctx, block, boxW, lowerH, segmentProgress, opts, resScale, {
       frFontFamily: "'Cormorant Garamond', Georgia, serif",
@@ -1266,13 +1386,13 @@ function renderMushafSplitTemplate(
 }
 
 // ============================================================================
-// TEMPLATE: CONTEMPLATION & ONDES (Open Serif + Gentle Wave)
+// TEMPLATE: ÉPURE CONTEMPLATIVE (Serene Crescent Horizon + Ultra-Clean Breath)
 // ============================================================================
 function renderMeditationMinimalTemplate(
   ctx: CanvasRenderingContext2D,
   block: LaidOutVerseBlock,
   segmentProgress: number,
-  currentSec: number,
+  _currentSec: number,
   isInitialFrame: boolean,
   opts: VideoCanvasRenderOptions,
   resScale: number,
@@ -1287,45 +1407,43 @@ function renderMeditationMinimalTemplate(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  const starSpace = Math.round(42 * resScale);
-  const waveSpace = Math.round(46 * resScale);
-  const boxW = width - Math.round((width > opts.height ? 220 : 72) * resScale);
+  const topOrnamentH = Math.round(48 * resScale);
+  const boxW = width - Math.round((width > opts.height ? 260 : 84) * resScale);
   const boxX = (width - boxW) / 2;
-  const innerH = Math.max(80, availH - starSpace - waveSpace);
+  const innerH = Math.max(80, availH - topOrnamentH - Math.round(28 * resScale));
 
-  const starCy = topSafeY + Math.round(20 * resScale);
-  drawRubElHizbStar(
-    ctx,
-    centerX,
-    starCy,
-    Math.round(12 * resScale),
-    isLightSurface ? 'rgba(4, 120, 87, 0.65)' : 'rgba(251, 191, 36, 0.78)',
-    Math.max(1.5, Math.round(1.6 * resScale))
+  // Minimal crescent flanked by gentle horizontal breath hairlines (zero noisy equalizer bars)
+  const ornY = topSafeY + Math.round(22 * resScale);
+  const wingW = Math.round(48 * resScale);
+  const gapR = Math.round(18 * resScale);
+  ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.28)' : 'rgba(251, 191, 36, 0.34)';
+  ctx.fillRect(centerX - gapR - wingW, ornY, wingW, Math.max(1, Math.round(1.1 * resScale)));
+  ctx.fillRect(centerX + gapR, ornY, wingW, Math.max(1, Math.round(1.1 * resScale)));
+
+  const cresR = Math.round(7.5 * resScale);
+  ctx.fillStyle = isLightSurface ? '#047857' : '#FBBF24';
+  ctx.beginPath();
+  ctx.arc(centerX, ornY, cresR, 0.35 * Math.PI, 1.65 * Math.PI, false);
+  ctx.arc(
+    centerX + cresR * 0.42,
+    ornY - cresR * 0.12,
+    cresR * 0.78,
+    1.55 * Math.PI,
+    0.45 * Math.PI,
+    true
   );
+  ctx.closePath();
+  ctx.fill();
 
   const fit = fitVerseIntoBox(ctx, block, boxW, innerH, segmentProgress, opts, resScale, {
     frFontFamily: "'Cormorant Garamond', Georgia, serif",
     frFontStyle: 'italic',
     frFontWeight: '600',
-    frMultiplier: 1.16,
+    frMultiplier: 1.18,
   });
-  drawFittedVerseInBox(ctx, fit, boxX, topSafeY + starSpace, boxW, innerH, opts, resScale);
-
-  const waveY = bottomSafeY - Math.round(22 * resScale);
-  const barCount = 15;
-  const barW = Math.max(2, Math.round(3 * resScale));
-  const barGap = Math.round(7 * resScale);
-  const totalWaveW = barCount * barW + (barCount - 1) * barGap;
-  const waveLeft = centerX - totalWaveW / 2;
-
-  ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.5)' : 'rgba(251, 191, 36, 0.58)';
-  for (let b = 0; b < barCount; b++) {
-    const distFromCenter = Math.abs(b - Math.floor(barCount / 2));
-    const envelope = 1 - distFromCenter / (barCount * 0.6);
-    const pulse = 0.45 + 0.55 * Math.abs(Math.sin(currentSec * 3.4 + b * 0.55));
-    const barH = Math.round((6 + 18 * envelope * pulse) * resScale);
-    ctx.fillRect(waveLeft + b * (barW + barGap), waveY - barH / 2, barW, barH);
-  }
+  drawFittedVerseInBox(ctx, fit, boxX, topSafeY + topOrnamentH, boxW, innerH, opts, resScale, {
+    drawDivider: false,
+  });
 
   ctx.restore();
 }
@@ -1380,7 +1498,7 @@ function renderKaraokeGlowTemplate(
 }
 
 // ============================================================================
-// TEMPLATE: ÉDITORIAL MINIMAL (Frameless Left-Aligned Literary Editorial)
+// TEMPLATE: ÉDITORIAL ASYMÉTRIQUE (Right-Aligned Arabic + Left-Aligned French)
 // ============================================================================
 function renderEditorialMagazineTemplate(
   ctx: CanvasRenderingContext2D,
@@ -1396,6 +1514,7 @@ function renderEditorialMagazineTemplate(
   const isLandscape = width > opts.height;
   const padX = Math.round((isLandscape ? 120 : 44) * resScale);
   const contentW = Math.max(140, width - padX * 2);
+  const availH = bottomSafeY - topSafeY;
   const alpha = computeSegmentFadeAlpha(segmentProgress, isInitialFrame);
 
   ctx.save();
@@ -1408,31 +1527,132 @@ function renderEditorialMagazineTemplate(
   ctx.fillText(
     block.isBismillah ? '00 · BISMILLAH' : `${String(block.ayahNum).padStart(2, '0')} · ${block.surahName || opts.surahName}`,
     padX,
-    topSafeY + Math.round(24 * resScale),
+    topSafeY + Math.round(20 * resScale),
     contentW
   );
 
-  const accentRuleW = Math.round(54 * resScale);
+  const accentRuleW = Math.round(64 * resScale);
   ctx.fillStyle = isLightSurface ? '#047857' : '#FBBF24';
-  ctx.fillRect(padX, topSafeY + Math.round(38 * resScale), accentRuleW, Math.max(2, Math.round(2 * resScale)));
+  ctx.fillRect(padX, topSafeY + Math.round(34 * resScale), accentRuleW, Math.max(2, Math.round(2 * resScale)));
 
-  const innerY = topSafeY + Math.round(52 * resScale);
-  const innerH = Math.max(70, bottomSafeY - innerY - Math.round(18 * resScale));
+  const hasArabic = opts.showArabic && Boolean(block.rawAr);
+  const hasTranslation = (opts.showPhonetics && Boolean(block.rawTr)) || (opts.showFrench && Boolean(block.rawFr));
+  const bodyTop = topSafeY + Math.round(48 * resScale);
+  const bodyH = Math.max(80, availH - Math.round(62 * resScale));
 
-  const fit = fitVerseIntoBox(ctx, block, contentW, innerH, segmentProgress, opts, resScale, {
+  if (hasArabic && hasTranslation) {
+    const arZoneH = Math.round(bodyH * 0.46);
+    const arFit = fitVerseIntoBox(ctx, block, contentW, arZoneH, segmentProgress, opts, resScale, {
+      arFontFamily: "'Amiri', 'Traditional Arabic', serif",
+      arFontWeight: '700',
+      includeAr: true,
+      includeTr: false,
+      includeFr: false,
+    });
+    drawFittedVerseInBox(ctx, arFit, padX, bodyTop, contentW, arZoneH, opts, resScale, {
+      align: 'right',
+      drawDivider: false,
+    });
+
+    const midRuleY = bodyTop + arZoneH + Math.round(6 * resScale);
+    ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.22)' : 'rgba(251, 191, 36, 0.25)';
+    ctx.fillRect(padX, midRuleY, Math.round(contentW * 0.42), Math.max(1.2, Math.round(1.3 * resScale)));
+
+    const trTop = midRuleY + Math.round(14 * resScale);
+    const trZoneH = Math.max(60, bodyTop + bodyH - trTop);
+    const trFit = fitVerseIntoBox(ctx, block, contentW, trZoneH, segmentProgress, opts, resScale, {
+      frFontFamily: "'Cormorant Garamond', Georgia, serif",
+      frFontWeight: '600',
+      frMultiplier: 1.15,
+      includeAr: false,
+      includeTr: opts.showPhonetics,
+      includeFr: opts.showFrench,
+    });
+    drawFittedVerseInBox(ctx, trFit, padX, trTop, contentW, trZoneH, opts, resScale, {
+      align: 'left',
+      drawDivider: false,
+    });
+  } else {
+    const fit = fitVerseIntoBox(ctx, block, contentW, bodyH, segmentProgress, opts, resScale, {
+      frFontFamily: "'Cormorant Garamond', Georgia, serif",
+      frFontWeight: '600',
+      frMultiplier: 1.16,
+    });
+    drawFittedVerseInBox(ctx, fit, padX, bodyTop, contentW, bodyH, opts, resScale, {
+      align: hasArabic && !hasTranslation ? 'right' : 'left',
+      drawDivider: false,
+    });
+  }
+
+  ctx.restore();
+}
+
+// ============================================================================
+// TEMPLATE: HALO NOCTURNE (Warm Radial Spotlight Aura + Symmetrical Stars)
+// ============================================================================
+function renderNightLanternTemplate(
+  ctx: CanvasRenderingContext2D,
+  block: LaidOutVerseBlock,
+  segmentProgress: number,
+  isInitialFrame: boolean,
+  opts: VideoCanvasRenderOptions,
+  resScale: number,
+  topSafeY: number,
+  bottomSafeY: number
+) {
+  const { width, isLightSurface } = opts;
+  const isLandscape = width > opts.height;
+  const availH = bottomSafeY - topSafeY;
+  const boxW = width - Math.round((isLandscape ? 190 : 58) * resScale);
+  const boxX = (width - boxW) / 2;
+  const centerX = width / 2;
+  const centerY = topSafeY + availH / 2;
+
+  const alpha = computeSegmentFadeAlpha(segmentProgress, isInitialFrame);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  if (typeof ctx.createRadialGradient === 'function') {
+    const auraR = Math.max(width * 0.46, availH * 0.52);
+    const aura = ctx.createRadialGradient(centerX, centerY, Math.round(12 * resScale), centerX, centerY, auraR);
+    if (isLightSurface && !opts.bgBlackBackdrop) {
+      aura.addColorStop(0, 'rgba(4, 120, 87, 0.14)');
+      aura.addColorStop(0.55, 'rgba(16, 185, 129, 0.05)');
+      aura.addColorStop(1, 'rgba(4, 120, 87, 0)');
+    } else {
+      aura.addColorStop(0, 'rgba(251, 191, 36, 0.19)');
+      aura.addColorStop(0.55, 'rgba(245, 158, 11, 0.06)');
+      aura.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    }
+    ctx.fillStyle = aura;
+    ctx.fillRect(0, topSafeY, width, availH);
+  }
+
+  const starBandH = Math.round(32 * resScale);
+  const starColor = isLightSurface ? 'rgba(4, 120, 87, 0.74)' : 'rgba(253, 224, 71, 0.85)';
+  drawRubElHizbStar(ctx, centerX, topSafeY + Math.round(16 * resScale), Math.round(8 * resScale), starColor, Math.max(1.2, Math.round(1.4 * resScale)));
+  drawRubElHizbStar(ctx, centerX, bottomSafeY - Math.round(16 * resScale), Math.round(8 * resScale), starColor, Math.max(1.2, Math.round(1.4 * resScale)));
+
+  const innerH = Math.max(80, availH - starBandH * 2);
+  const fit = fitVerseIntoBox(ctx, block, boxW, innerH, segmentProgress, opts, resScale, {
+    arFontFamily: "'Amiri', 'Traditional Arabic', serif",
+    arFontWeight: '700',
+    arMultiplier: 1.08,
     frFontFamily: "'Cormorant Garamond', Georgia, serif",
     frFontWeight: '600',
     frMultiplier: 1.14,
   });
-  drawFittedVerseInBox(ctx, fit, padX, innerY, contentW, innerH, opts, resScale, {
-    align: 'left',
+
+  drawFittedVerseInBox(ctx, fit, boxX, topSafeY + starBandH, boxW, innerH, opts, resScale, {
+    arColor: isLightSurface ? '#064E3B' : '#FEF3C7',
+    frColor: isLightSurface ? '#1E293B' : '#FFFBEB',
   });
 
   ctx.restore();
 }
 
 // ============================================================================
-// TEMPLATE: FOCUS SÉQUENTIEL (Frameless Watermark Numeral + Centered Typography)
+// TEMPLATE: CADRE ARCHITECTURAL (Open Corner Brackets + Centered Verse)
 // ============================================================================
 function renderVerseTickerTemplate(
   ctx: CanvasRenderingContext2D,
@@ -1447,33 +1667,63 @@ function renderVerseTickerTemplate(
   const { width, isLightSurface } = opts;
   const isLandscape = width > opts.height;
   const availH = bottomSafeY - topSafeY;
-  const boxW = width - Math.round((isLandscape ? 180 : 54) * resScale);
-  const boxX = (width - boxW) / 2;
+  const outerW = width - Math.round((isLandscape ? 160 : 48) * resScale);
+  const outerX = (width - outerW) / 2;
+  const frameTop = topSafeY + Math.round(14 * resScale);
+  const frameBot = bottomSafeY - Math.round(14 * resScale);
+  const cornerLen = Math.round((isLandscape ? 32 : 24) * resScale);
 
   const alpha = computeSegmentFadeAlpha(segmentProgress, isInitialFrame);
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // Watermark verse numeral in the center background (frameless)
-  const bgGlyph = block.isBismillah ? '۞' : String(block.ayahNum);
-  const watermarkPx = Math.round((isLandscape ? 210 : 175) * resScale);
-  ctx.save();
-  ctx.globalAlpha *= isLightSurface ? 0.08 : 0.09;
-  ctx.font = `800 ${watermarkPx}px 'Cinzel', Georgia, serif`;
+  // Delicate architectural open corner brackets (frameless, zero closed box, zero background numeral)
+  ctx.strokeStyle = isLightSurface ? 'rgba(4, 120, 87, 0.56)' : 'rgba(251, 191, 36, 0.65)';
+  ctx.lineWidth = Math.max(1.5, Math.round(1.8 * resScale));
+  ctx.beginPath();
+  // Top-left bracket
+  ctx.moveTo(outerX, frameTop + cornerLen);
+  ctx.lineTo(outerX, frameTop);
+  ctx.lineTo(outerX + cornerLen, frameTop);
+  // Top-right bracket
+  ctx.moveTo(outerX + outerW - cornerLen, frameTop);
+  ctx.lineTo(outerX + outerW, frameTop);
+  ctx.lineTo(outerX + outerW, frameTop + cornerLen);
+  // Bottom-left bracket
+  ctx.moveTo(outerX, frameBot - cornerLen);
+  ctx.lineTo(outerX, frameBot);
+  ctx.lineTo(outerX + cornerLen, frameBot);
+  // Bottom-right bracket
+  ctx.moveTo(outerX + outerW - cornerLen, frameBot);
+  ctx.lineTo(outerX + outerW, frameBot);
+  ctx.lineTo(outerX + outerW, frameBot - cornerLen);
+  ctx.stroke();
+
+  const headerH = Math.round(28 * resScale);
+  ctx.font = `700 ${Math.round(11.5 * resScale)}px 'Cinzel', Georgia, serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isLightSurface ? '#047857' : '#FBBF24';
-  ctx.fillText(bgGlyph, width / 2, topSafeY + availH / 2);
-  ctx.restore();
+  ctx.fillStyle = isLightSurface ? '#047857' : '#FCD34D';
+  ctx.fillText(
+    block.isBismillah ? 'BISMILLAH' : `VERSET ${block.ayahNum}`,
+    width / 2,
+    frameTop + Math.round(14 * resScale),
+    outerW - Math.round(48 * resScale)
+  );
 
-  const fit = fitVerseIntoBox(ctx, block, boxW, availH - Math.round(24 * resScale), segmentProgress, opts, resScale, {
+  const innerPadX = Math.round(22 * resScale);
+  const innerW = Math.max(140, outerW - innerPadX * 2);
+  const innerTop = frameTop + headerH + Math.round(6 * resScale);
+  const innerH = Math.max(80, frameBot - innerTop - Math.round(14 * resScale));
+
+  const fit = fitVerseIntoBox(ctx, block, innerW, innerH, segmentProgress, opts, resScale, {
     arFontFamily: "'Amiri', 'Traditional Arabic', serif",
     arFontWeight: '700',
     arMultiplier: 1.06,
     frFontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
     frFontWeight: '500',
   });
-  drawFittedVerseInBox(ctx, fit, boxX, topSafeY + Math.round(12 * resScale), boxW, availH - Math.round(24 * resScale), opts, resScale);
+  drawFittedVerseInBox(ctx, fit, outerX + innerPadX, innerTop, innerW, innerH, opts, resScale);
 
   ctx.restore();
 }
@@ -1552,20 +1802,28 @@ function renderKufiEditorialTemplate(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  const headerH = Math.round(38 * resScale);
-  ctx.font = `700 ${Math.round(13.5 * resScale)}px 'Cinzel', Georgia, serif`;
+  const headerH = Math.round(44 * resScale);
+  const ruleW = Math.min(Math.round(210 * resScale), boxW * 0.56);
+  const ruleColor = isLightSurface ? 'rgba(4, 120, 87, 0.35)' : 'rgba(251, 191, 36, 0.42)';
+  ctx.fillStyle = ruleColor;
+  ctx.fillRect(width / 2 - ruleW / 2, topSafeY + Math.round(8 * resScale), ruleW, Math.max(1, Math.round(1.2 * resScale)));
+
+  ctx.font = `700 ${Math.round(13 * resScale)}px 'Cinzel', Georgia, serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = isLightSurface ? '#047857' : '#FBBF24';
   ctx.fillText(
     block.isBismillah ? 'BISMILLAH' : `${(block.surahName || opts.surahName).toUpperCase()}  •  ${block.ayahNum}`,
     width / 2,
-    topSafeY + Math.round(20 * resScale),
+    topSafeY + Math.round(23 * resScale),
     boxW
   );
 
+  ctx.fillStyle = ruleColor;
+  ctx.fillRect(width / 2 - ruleW * 0.36, topSafeY + Math.round(37 * resScale), ruleW * 0.72, Math.max(1, Math.round(1 * resScale)));
+
   const innerTop = topSafeY + headerH + Math.round(6 * resScale);
-  const innerH = Math.max(70, availH - headerH - Math.round(16 * resScale));
+  const innerH = Math.max(70, availH - headerH - Math.round(24 * resScale));
 
   const fit = fitVerseIntoBox(ctx, block, boxW, innerH, segmentProgress, opts, resScale, {
     arFontFamily: "'Noto Kufi Arabic', 'Amiri', sans-serif",
@@ -1577,6 +1835,9 @@ function renderKufiEditorialTemplate(
   });
 
   drawFittedVerseInBox(ctx, fit, boxX, innerTop, boxW, innerH, opts, resScale);
+
+  ctx.fillStyle = ruleColor;
+  ctx.fillRect(width / 2 - ruleW * 0.36, bottomSafeY - Math.round(10 * resScale), ruleW * 0.72, Math.max(1, Math.round(1.1 * resScale)));
 
   ctx.restore();
 }
@@ -2140,6 +2401,8 @@ export function renderVideoCanvasFrame(
     renderKaraokeGlowTemplate(ctx, activeBlock, segmentProgress, opts, resScale, topSafeY, bottomSafeY);
   } else if (activeBlock && opts.flowMode === 'editorial_magazine') {
     renderEditorialMagazineTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+  } else if (activeBlock && opts.flowMode === 'night_lantern') {
+    renderNightLanternTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
   } else if (activeBlock && opts.flowMode === 'verse_ticker') {
     renderVerseTickerTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
   } else if (activeBlock && opts.flowMode === 'arabic_ruqaa_modern') {
@@ -2152,16 +2415,14 @@ export function renderVideoCanvasFrame(
     renderArabicGiantWhisperFrTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
   } else {
     // Continuous frameless fluid scroll modes:
-    // 'teleprompter', 'stream', 'night_lantern', 'dual_ribbon'
-    const isNightLantern = opts.flowMode === 'night_lantern';
+    // 'teleprompter', 'stream', 'dual_ribbon'
+    const isStreamMushaf = opts.flowMode === 'stream';
     const isDualRibbon = opts.flowMode === 'dual_ribbon';
     const scrollArFont =
-      opts.flowMode === 'stream'
+      isStreamMushaf
         ? "'Scheherazade New', 'Amiri', 'Traditional Arabic', serif"
         : "'Amiri', 'Traditional Arabic', serif";
-    const scrollFrFont = isNightLantern
-      ? "'Cormorant Garamond', Georgia, serif"
-      : "'Plus Jakarta Sans', system-ui, sans-serif";
+    const scrollFrFont = "'Plus Jakarta Sans', system-ui, sans-serif";
 
     const scrollY = computeFluidScrollYForBlocks(
       layout.blocks,
@@ -2186,10 +2447,12 @@ export function renderVideoCanvasFrame(
       const distance = Math.abs(i - activeIndex);
 
       let alpha = 1.0;
-      if (opts.flowMode === 'teleprompter' || isNightLantern) {
-        alpha = isActive ? 1.0 : distance === 1 ? 0.44 : 0.22;
+      if (opts.flowMode === 'teleprompter') {
+        alpha = isActive ? 1.0 : distance === 1 ? 0.42 : 0.2;
+      } else if (isStreamMushaf) {
+        alpha = isActive ? 1.0 : 0.78;
       } else {
-        alpha = isActive ? 1.0 : 0.68;
+        alpha = isActive ? 1.0 : 0.64;
       }
 
       ctx.save();
@@ -2198,13 +2461,13 @@ export function renderVideoCanvasFrame(
       if (isActive && typeof ctx.createRadialGradient === 'function') {
         const auraCx = width / 2;
         const auraCy = screenY + block.height / 2;
-        const auraR = Math.max(width * (isNightLantern ? 0.54 : 0.48), block.height * 0.65);
+        const auraR = Math.max(width * 0.48, block.height * 0.65);
         const auraGrad = ctx.createRadialGradient(auraCx, auraCy, 10 * resScale, auraCx, auraCy, auraR);
         if (isLightSurface) {
-          auraGrad.addColorStop(0, isNightLantern ? 'rgba(4, 120, 87, 0.11)' : 'rgba(4, 120, 87, 0.06)');
+          auraGrad.addColorStop(0, 'rgba(4, 120, 87, 0.06)');
           auraGrad.addColorStop(1, 'rgba(4, 120, 87, 0)');
         } else {
-          auraGrad.addColorStop(0, isNightLantern ? 'rgba(251, 191, 36, 0.14)' : 'rgba(251, 191, 36, 0.08)');
+          auraGrad.addColorStop(0, 'rgba(251, 191, 36, 0.08)');
           auraGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
         }
         ctx.fillStyle = auraGrad;
@@ -2229,6 +2492,10 @@ export function renderVideoCanvasFrame(
         const leftCenterX = padX + colW / 2;
         const rightCenterX = padX + colW + colGap + colW / 2;
         const arW = Math.max(160, Math.round((colW - 12 * resScale) * 0.94));
+        const dividerX = Math.round(padX + colW + colGap / 2);
+
+        ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.22)' : 'rgba(251, 191, 36, 0.24)';
+        ctx.fillRect(dividerX, screenY + Math.round(16 * resScale), Math.max(1, Math.round(1.2 * resScale)), Math.max(24, block.height - Math.round(32 * resScale)));
 
         let arY = screenY + Math.round(28 * resScale);
         for (const line of block.arLines) {
@@ -2244,7 +2511,7 @@ export function renderVideoCanvasFrame(
           ctx.fillStyle =
             opts.phoneticsTextColor || (isLightSurface ? '#065F46' : '#CBD5E1');
           for (const line of block.trLines) {
-            fillSafeText(ctx, line, leftCenterX, leftY, arW);
+            drawVerseLuminousText(ctx, line, leftCenterX, leftY, opts, resScale, block.trFontPx, arW);
             leftY += block.trLineHeightPx;
           }
           leftY += Math.round(8 * resScale);
@@ -2254,7 +2521,7 @@ export function renderVideoCanvasFrame(
           ctx.fillStyle =
             opts.frenchTextColor || (isLightSurface ? '#171717' : '#F1F5F9');
           for (const line of block.frLines) {
-            fillSafeText(ctx, line, leftCenterX, leftY, arW);
+            drawVerseLuminousText(ctx, line, leftCenterX, leftY, opts, resScale, block.frFontPx, arW);
             leftY += block.frLineHeightPx;
           }
         }
@@ -2262,19 +2529,44 @@ export function renderVideoCanvasFrame(
         let yCursor = screenY + Math.round(28 * resScale);
         const centerX = width / 2;
 
+        if (isDualRibbon && !isLandscape) {
+          const trackAccentW = Math.max(2.5, Math.round(3 * resScale));
+          const leftTrackX = Math.round(horizontalPad * 0.56);
+          const rightTrackX = width - leftTrackX - trackAccentW;
+          const arBlockH = block.arLines.length > 0 ? block.arLines.length * block.arLineHeightPx : 0;
+          const trFrH =
+            (block.trLines.length > 0 ? block.trLines.length * block.trLineHeightPx : 0) +
+            (block.frLines.length > 0 ? block.frLines.length * block.frLineHeightPx : 0);
+
+          if (arBlockH > 0) {
+            ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.45)' : 'rgba(251, 191, 36, 0.52)';
+            ctx.fillRect(rightTrackX, yCursor - Math.round(block.arLineHeightPx * 0.35), trackAccentW, arBlockH * 0.88);
+          }
+          if (trFrH > 0) {
+            const trStartY = yCursor + arBlockH + (arBlockH > 0 ? Math.round(8 * resScale) : 0);
+            ctx.fillStyle = isLightSurface ? 'rgba(51, 65, 85, 0.38)' : 'rgba(148, 163, 184, 0.45)';
+            ctx.fillRect(leftTrackX, trStartY - Math.round(block.frLineHeightPx * 0.3), trackAccentW, trFrH * 0.88);
+          }
+        }
+
         for (const line of block.arLines) {
           drawRtlTajweedLine(ctx, line, centerX, yCursor, opts, block.arFontPx, 'center', undefined, maxLineW, scrollArFont);
           yCursor += block.arLineHeightPx;
         }
 
         if (block.arLines.length > 0 && (block.trLines.length > 0 || block.frLines.length > 0)) {
-          if (isNightLantern) {
+          if (isStreamMushaf) {
+            const starY = yCursor - Math.round(block.arLineHeightPx * 0.22);
+            const wingW = Math.round(42 * resScale);
+            ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.28)' : 'rgba(251, 191, 36, 0.34)';
+            ctx.fillRect(centerX - Math.round(14 * resScale) - wingW, starY, wingW, Math.max(1, Math.round(1.1 * resScale)));
+            ctx.fillRect(centerX + Math.round(14 * resScale), starY, wingW, Math.max(1, Math.round(1.1 * resScale)));
             drawRubElHizbStar(
               ctx,
               centerX,
-              yCursor - Math.round(block.arLineHeightPx * 0.2),
-              Math.round(7 * resScale),
-              isLightSurface ? 'rgba(4, 120, 87, 0.5)' : 'rgba(251, 191, 36, 0.65)',
+              starY,
+              Math.round(6.5 * resScale),
+              isLightSurface ? 'rgba(4, 120, 87, 0.62)' : 'rgba(251, 191, 36, 0.72)',
               Math.max(1.2, Math.round(1.3 * resScale))
             );
           } else {
@@ -2297,7 +2589,7 @@ export function renderVideoCanvasFrame(
           ctx.fillStyle =
             opts.phoneticsTextColor || (isLightSurface ? '#065F46' : '#CBD5E1');
           for (const line of block.trLines) {
-            fillSafeText(ctx, line, centerX, yCursor, maxLineW);
+            drawVerseLuminousText(ctx, line, centerX, yCursor, opts, resScale, block.trFontPx, maxLineW);
             yCursor += block.trLineHeightPx;
           }
           yCursor += Math.round(10 * resScale);
@@ -2310,9 +2602,21 @@ export function renderVideoCanvasFrame(
           ctx.fillStyle =
             opts.frenchTextColor || (isLightSurface ? '#171717' : '#F1F5F9');
           for (const line of block.frLines) {
-            fillSafeText(ctx, line, centerX, yCursor, maxLineW);
+            drawVerseLuminousText(ctx, line, centerX, yCursor, opts, resScale, block.frFontPx, maxLineW);
             yCursor += block.frLineHeightPx;
           }
+        }
+
+        if (isStreamMushaf && i < layout.blocks.length - 1) {
+          const sepY = screenY + block.height + Math.round(18 * resScale);
+          drawRubElHizbStar(
+            ctx,
+            centerX,
+            sepY,
+            Math.round(7.5 * resScale),
+            isLightSurface ? 'rgba(4, 120, 87, 0.45)' : 'rgba(251, 191, 36, 0.55)',
+            Math.max(1.2, Math.round(1.3 * resScale))
+          );
         }
       }
 

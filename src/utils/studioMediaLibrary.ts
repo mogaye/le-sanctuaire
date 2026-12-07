@@ -49,15 +49,28 @@ export type StudioTextColorTarget = 'all' | 'arabic' | 'phonetics' | 'french';
 
 export const STUDIO_TEXT_COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
   { label: 'Blanc Pur', hex: '#FFFFFF' },
-  { label: 'Ivoire Crème', hex: '#FAF3E0' },
-  { label: 'Or Lumineux', hex: '#FBBF24' },
-  { label: 'Sable Doré', hex: '#FDE68A' },
-  { label: 'Menthe Douce', hex: '#A7F3D0' },
+  { label: 'Ivoire Sacré', hex: '#F5EFE0' },
+  { label: 'Or Royal', hex: '#FBBF24' },
+  { label: 'Ambre Cuivre', hex: '#FB923C' },
   { label: 'Émeraude', hex: '#10B981' },
-  { label: 'Bleu Ciel', hex: '#93C5FD' },
-  { label: 'Corail Doux', hex: '#FDA4AF' },
-  { label: 'Gris Ardoise', hex: '#334155' },
+  { label: 'Cyan Céleste', hex: '#22D3EE' },
+  { label: 'Bleu Saphir', hex: '#60A5FA' },
+  { label: 'Violet Impérial', hex: '#C084FC' },
+  { label: 'Rose Poudré', hex: '#F472B6' },
   { label: 'Noir Profond', hex: '#0F172A' },
+];
+
+export const STUDIO_GLOW_OUTLINE_SWATCHES: Array<{ label: string; hex: string }> = [
+  { label: 'Or Céleste', hex: '#FBBF24' },
+  { label: 'Blanc Éclat', hex: '#FFFFFF' },
+  { label: 'Émeraude Lumière', hex: '#34D399' },
+  { label: 'Cyan Pur', hex: '#22D3EE' },
+  { label: 'Bleu Saphir', hex: '#60A5FA' },
+  { label: 'Violet Astral', hex: '#A78BFA' },
+  { label: 'Rose Nacré', hex: '#F472B6' },
+  { label: 'Ambre Chaud', hex: '#FB923C' },
+  { label: 'Lune Dorée', hex: '#FEF08A' },
+  { label: 'Ombre Nuit', hex: '#0F172A' },
 ];
 
 import type { QuizNarratorSettings } from './quizNarration';
@@ -86,6 +99,10 @@ export interface StudioBgPreferences {
   phoneticsTextColor?: string | null;
   frenchTextColor?: string | null;
   colorTarget?: StudioTextColorTarget;
+  textOutlineGlowEnabled?: boolean;
+  textOutlineColor?: string | null;
+  textOutlineWidth?: number;
+  textGlowIntensity?: number;
   bgBrightness?: number;
   bgSharpness?: number;
   bgContrast?: number;

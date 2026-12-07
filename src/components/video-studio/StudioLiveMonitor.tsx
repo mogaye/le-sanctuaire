@@ -94,6 +94,10 @@ interface StudioLiveMonitorProps {
   arabicTextColor: string | null;
   phoneticsTextColor: string | null;
   frenchTextColor: string | null;
+  textOutlineGlowEnabled?: boolean;
+  textOutlineColor?: string | null;
+  textOutlineWidth?: number;
+  textGlowIntensity?: number;
   showArabic: boolean;
   useTajweed: boolean;
   showPhonetics: boolean;
@@ -176,6 +180,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   arabicTextColor,
   phoneticsTextColor,
   frenchTextColor,
+  textOutlineGlowEnabled = false,
+  textOutlineColor = null,
+  textOutlineWidth = 3,
+  textGlowIntensity = 60,
   showArabic,
   useTajweed,
   showPhonetics,
@@ -435,6 +443,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       arabicTextColor,
       phoneticsTextColor,
       frenchTextColor,
+      textOutlineGlowEnabled,
+      textOutlineColor,
+      textOutlineWidth,
+      textGlowIntensity,
       bgImage: bgImageRef.current,
       bgSlideshowImages:
         bgSlideshowImagesRef.current.length > 0 ? bgSlideshowImagesRef.current : undefined,
@@ -476,6 +488,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       arabicTextColor,
       phoneticsTextColor,
       frenchTextColor,
+      textOutlineGlowEnabled,
+      textOutlineColor,
+      textOutlineWidth,
+      textGlowIntensity,
       bgReadyTick,
       slideshowReadyTick,
       bgSlideshowTimingMode,

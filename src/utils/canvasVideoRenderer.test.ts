@@ -16,6 +16,7 @@ import { VIDEO_TEMPLATE_PRESETS, buildContinuousTimeline } from './mobileVideoSt
 
 function createMockCanvasContext() {
   const fillTexts: Array<{ text: string; x: number; y: number }> = [];
+  const strokeTexts: Array<{ text: string; x: number; y: number; strokeStyle: string; lineWidth: number; shadowBlur: number }> = [];
   const fillRects: Array<{ x: number; y: number; w: number; h: number }> = [];
 
   const ctx: any = {
@@ -23,6 +24,8 @@ function createMockCanvasContext() {
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
+    lineJoin: 'miter',
+    miterLimit: 10,
     textAlign: 'left',
     textBaseline: 'alphabetic',
     direction: 'ltr',
@@ -30,6 +33,7 @@ function createMockCanvasContext() {
     globalCompositeOperation: 'source-over',
     shadowColor: '',
     shadowBlur: 0,
+    shadowOffsetX: 0,
     shadowOffsetY: 0,
     imageSmoothingEnabled: true,
     imageSmoothingQuality: 'high',
@@ -37,10 +41,23 @@ function createMockCanvasContext() {
     fillText: (text: string, x: number, y: number) => {
       fillTexts.push({ text, x, y });
     },
+    strokeText: (text: string, x: number, y: number) => {
+      strokeTexts.push({
+        text,
+        x,
+        y,
+        strokeStyle: ctx.strokeStyle,
+        lineWidth: ctx.lineWidth,
+        shadowBlur: ctx.shadowBlur,
+      });
+    },
     fillRect: (x: number, y: number, w: number, h: number) => {
       fillRects.push({ x, y, w, h });
     },
     createLinearGradient: () => ({
+      addColorStop: () => {},
+    }),
+    createRadialGradient: () => ({
       addColorStop: () => {},
     }),
     beginPath: () => {},
@@ -57,7 +74,7 @@ function createMockCanvasContext() {
     drawImage: () => {},
   };
 
-  return { ctx: ctx as CanvasRenderingContext2D, fillTexts, fillRects };
+  return { ctx: ctx as CanvasRenderingContext2D, fillTexts, strokeTexts, fillRects };
 }
 
 test('renderVideoCanvasFrame always embeds mandatory watermark at the bottom and omits progress bar & timer', () => {
@@ -1002,6 +1019,107 @@ test('background animation remains continuous across transition cut boundary wit
   assert.ok(Math.abs(justBeforeCutEnd.x - justAfterCutEnd.x) < 2);
   assert.ok(Math.abs(justBeforeCutEnd.y - justAfterCutEnd.y) < 2);
 });
+
+test('luminous text outline contours render glowing strokes around Arabic, Phonetics, and French text when enabled', () => {
+  const ayahs = [
+    { num: 1, ar: 'قُلْ هُوَ ٱللَّهُ أَحَدٌ', tr: 'Qul huwallahu ahad', fr: 'Dis: Il est Allah, Unique.' },
+  ];
+  const timeline = buildContinuousTimeline(ayahs, [5.0], 1);
+
+  for (const flowMode of ['teleprompter', 'night_lantern', 'verse_ticker'] as const) {
+    const disabledMock = createMockCanvasContext();
+    const baseOpts: VideoCanvasRenderOptions = {
+      width: 1080,
+      height: 1920,
+      surahName: 'Al-Ikhlas',
+      surahNumber: 112,
+      startAyah: 1,
+      endAyah: 1,
+      isLightSurface: false,
+      bgImage: null,
+      showArabic: true,
+      useTajweed: false,
+      showPhonetics: true,
+      showFrench: true,
+      showSurahHeader: false,
+      textScale: 'standard',
+      flowMode,
+      reciterName: 'Alafasy',
+      textOutlineGlowEnabled: false,
+    };
+    const layout = precomputeVideoCanvasLayout(disabledMock.ctx, ayahs, baseOpts);
+    renderVideoCanvasFrame(disabledMock.ctx, layout, timeline, 2.5, baseOpts);
+    assert.equal(disabledMock.strokeTexts.length, 0, `${flowMode}: strokeText must stay off when disabled`);
+
+    const enabledMock = createMockCanvasContext();
+    const glowOpts: VideoCanvasRenderOptions = {
+      ...baseOpts,
+      textOutlineGlowEnabled: true,
+      textOutlineColor: '#22D3EE',
+      textOutlineWidth: 5,
+      textGlowIntensity: 85,
+    };
+    renderVideoCanvasFrame(enabledMock.ctx, layout, timeline, 2.5, glowOpts);
+    assert.ok(
+      enabledMock.strokeTexts.some((s) => s.text.includes('قُلْ') && s.strokeStyle === '#22D3EE' && s.shadowBlur > 0),
+      `${flowMode}: Arabic text must receive luminous outline glow`
+    );
+    assert.ok(
+      enabledMock.strokeTexts.some((s) => s.text.includes('Qul') && s.strokeStyle === '#22D3EE' && s.shadowBlur > 0),
+      `${flowMode}: Phonetics text must receive luminous outline glow`
+    );
+    assert.ok(
+      enabledMock.strokeTexts.some((s) => s.text.includes('Unique') && s.strokeStyle === '#22D3EE' && s.shadowBlur > 0),
+      `${flowMode}: French text must receive luminous outline glow`
+    );
+  }
+});
+
+test('verse_ticker omits ghost background numeral and meditation_minimal omits equalizer bars', () => {
+  const ayahs = [
+    { num: 2, ar: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ', tr: 'Alhamdu lillaahi Rabbil aalameen', fr: 'Louange a Allah.' },
+  ];
+  const timeline = buildContinuousTimeline(ayahs, [5.0], 1);
+
+  const tickerMock = createMockCanvasContext();
+  const tickerOpts: VideoCanvasRenderOptions = {
+    width: 1080,
+    height: 1920,
+    surahName: 'Al-Fatiha',
+    surahNumber: 1,
+    startAyah: 2,
+    endAyah: 2,
+    isLightSurface: false,
+    bgImage: null,
+    showArabic: true,
+    useTajweed: false,
+    showPhonetics: true,
+    showFrench: true,
+    showSurahHeader: false,
+    textScale: 'standard',
+    flowMode: 'verse_ticker',
+    reciterName: 'Alafasy',
+  };
+  const tickerLayout = precomputeVideoCanvasLayout(tickerMock.ctx, ayahs, tickerOpts);
+  renderVideoCanvasFrame(tickerMock.ctx, tickerLayout, timeline, 2.5, tickerOpts);
+  assert.equal(
+    tickerMock.fillTexts.some((c) => c.text === '2'),
+    false,
+    'verse_ticker must not draw giant ghost numeral behind text'
+  );
+  assert.ok(tickerMock.fillTexts.some((c) => c.text === 'VERSET 2'));
+
+  const medMock = createMockCanvasContext();
+  const medOpts: VideoCanvasRenderOptions = {
+    ...tickerOpts,
+    flowMode: 'meditation_minimal',
+  };
+  const medLayout = precomputeVideoCanvasLayout(medMock.ctx, ayahs, medOpts);
+  renderVideoCanvasFrame(medMock.ctx, medLayout, timeline, 2.5, medOpts);
+  const verticalEqualizerBars = medMock.fillRects.filter((r) => r.w >= 2 && r.w <= 8 && r.h >= 8 && r.h <= 50 && r.y > 1400);
+  assert.equal(verticalEqualizerBars.length, 0, 'meditation_minimal must not draw dancing equalizer bars');
+});
+
 
 
 
