@@ -12,11 +12,16 @@ import {
   extractWaveformPeaksFromChannelData,
   extractWaveformPeaksFromVerseBuffers,
   formatVoiceNoteElapsedTime,
+  isFullAudioIntervalSelection,
   isSupportedVoiceAudioFile,
   isVoiceNotePhotoTheme,
+  normalizeVoiceAudioIntervals,
   normalizeVoiceNoteConfig,
+  parseTimeInputToSeconds,
   resampleWaveformPeaks,
   resolveActiveQuranVoiceVerse,
+  sliceDecodedSequenceByTimeIntervals,
+  suggestNextVoiceAudioInterval,
 } from './voiceNoteUtils';
 import { renderVoiceNoteCanvasFrame } from './voiceNoteCanvasRenderer';
 import {
@@ -321,4 +326,134 @@ test('renderVoiceNoteCanvasFrame renders all wave styles, layouts, fonts, and sy
       }
     }
   }
+});
+
+test('parseTimeInputToSeconds parses raw seconds, M:SS, and H:MM:SS cleanly', () => {
+  assert.equal(parseTimeInputToSeconds('42'), 42);
+  assert.equal(parseTimeInputToSeconds('1:30'), 90);
+  assert.equal(parseTimeInputToSeconds('02:08'), 128);
+  assert.equal(parseTimeInputToSeconds('1:02:05'), 3725);
+  assert.equal(parseTimeInputToSeconds(''), null);
+  assert.equal(parseTimeInputToSeconds('abc'), null);
+  assert.equal(parseTimeInputToSeconds('-5'), null);
+});
+
+test('normalizeVoiceAudioIntervals, isFullAudioIntervalSelection, and suggestNextVoiceAudioInterval enforce valid spans', () => {
+  const full = normalizeVoiceAudioIntervals(undefined, 45);
+  assert.deepEqual(full, [{ id: 'iv_full', startSec: 0, endSec: 45 }]);
+  assert.equal(isFullAudioIntervalSelection(full, 45), true);
+  assert.equal(isFullAudioIntervalSelection([], 45), true);
+
+  const clamped = normalizeVoiceAudioIntervals(
+    [{ id: 'a', startSec: -4, endSec: 60 }, { id: 'b', startSec: 20, endSec: 20.1 }],
+    45
+  );
+  assert.equal(clamped[0].startSec, 0);
+  assert.equal(clamped[0].endSec, 45);
+  assert.ok(clamped[1].endSec - clamped[1].startSec >= 0.5);
+  assert.equal(isFullAudioIntervalSelection(clamped, 45), false);
+
+  const suggested = suggestNextVoiceAudioInterval(
+    [{ id: 's1', startSec: 2, endSec: 12 }],
+    45
+  );
+  assert.equal(suggested.startSec, 12);
+  assert.equal(suggested.endSec, 32);
+});
+
+test('sliceDecodedSequenceByTimeIntervals slices single phone audio across multiple intervals and pace', () => {
+  const fakeBuffer = {
+    sampleRate: 1000,
+    duration: 40,
+    length: 40000,
+    numberOfChannels: 1,
+    getChannelData: () => new Float32Array(40000),
+  } as unknown as AudioBuffer;
+
+  const decoded = [
+    { ayahNum: 1, buffer: fakeBuffer, trimStartSec: 0, effectiveDurationSec: 40 },
+  ];
+
+  const single = sliceDecodedSequenceByTimeIntervals(
+    decoded,
+    undefined,
+    [{ id: 'iv1', startSec: 10, endSec: 25 }],
+    1
+  );
+  assert.equal(single.decodedItems.length, 1);
+  assert.equal(single.decodedItems[0].trimStartSec, 10);
+  assert.equal(single.decodedItems[0].effectiveDurationSec, 15);
+  assert.equal(single.timeline.totalDurationSec, 15);
+
+  const multi = sliceDecodedSequenceByTimeIntervals(
+    decoded,
+    undefined,
+    [
+      { id: 'iv1', startSec: 5, endSec: 13 },
+      { id: 'iv2', startSec: 20, endSec: 28 },
+    ],
+    1.25
+  );
+  assert.equal(multi.decodedItems.length, 2);
+  assert.equal(multi.decodedItems[0].trimStartSec, 5);
+  assert.equal(multi.decodedItems[0].effectiveDurationSec, 8);
+  assert.equal(multi.decodedItems[1].trimStartSec, 20);
+  assert.equal(multi.decodedItems[1].effectiveDurationSec, 8);
+  assert.equal(multi.timeline.segments.length, 2);
+  assert.equal(multi.timeline.totalDurationSec, 12.8);
+});
+
+test('sliceDecodedSequenceByTimeIntervals maps multi-verse Quran buffers and synchronized ayahs across interval boundaries', () => {
+  const makeBuf = (dur: number) =>
+    ({
+      sampleRate: 1000,
+      duration: dur,
+      length: dur * 1000,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(dur * 1000),
+    } as unknown as AudioBuffer);
+
+  const ayahs: StudioAyahItem[] = [
+    { num: 1, ar: 'A1', tr: 'T1', fr: 'F1' },
+    { num: 2, ar: 'A2', tr: 'T2', fr: 'F2' },
+    { num: 3, ar: 'A3', tr: 'T3', fr: 'F3' },
+  ];
+  const decoded = [
+    { ayahNum: 1, buffer: makeBuf(4), trimStartSec: 0, effectiveDurationSec: 4 },
+    { ayahNum: 2, buffer: makeBuf(6), trimStartSec: 0, effectiveDurationSec: 6 },
+    { ayahNum: 3, buffer: makeBuf(5), trimStartSec: 0, effectiveDurationSec: 5 },
+  ];
+
+  // Interval 1: 2s -> 8s (2s of verse 1 + 4s of verse 2)
+  // Interval 2: 11s -> 14s (3s of verse 3)
+  const res = sliceDecodedSequenceByTimeIntervals(
+    decoded,
+    ayahs,
+    [
+      { id: 'q1', startSec: 2, endSec: 8 },
+      { id: 'q2', startSec: 11, endSec: 14 },
+    ],
+    1
+  );
+
+  assert.equal(res.decodedItems.length, 3);
+  assert.equal(res.decodedItems[0].ayahNum, 1);
+  assert.equal(res.decodedItems[0].trimStartSec, 2);
+  assert.equal(res.decodedItems[0].effectiveDurationSec, 2);
+
+  assert.equal(res.decodedItems[1].ayahNum, 2);
+  assert.equal(res.decodedItems[1].trimStartSec, 0);
+  assert.equal(res.decodedItems[1].effectiveDurationSec, 4);
+
+  assert.equal(res.decodedItems[2].ayahNum, 3);
+  assert.equal(res.decodedItems[2].trimStartSec, 1);
+  assert.equal(res.decodedItems[2].effectiveDurationSec, 3);
+
+  assert.deepEqual(
+    res.ayahs.map((a) => a.num),
+    [1, 2, 3]
+  );
+  assert.equal(res.timeline.totalDurationSec, 9);
+  assert.equal(res.timeline.segments[2].startSec, 6);
+  assert.equal(res.timeline.segments[2].endSec, 9);
 });

@@ -173,6 +173,7 @@ import {
 import {
   DEFAULT_VOICE_NOTE_CONFIG,
   ImportedVoiceAudioItem,
+  VoiceAudioInterval,
   VoiceNoteConfig,
   buildVoiceNoteTimeline,
   cloneAudioBufferChannels,
@@ -183,6 +184,7 @@ import {
   isVoiceNotePhotoTheme,
   loadSavedVoiceAudioLibrary,
   normalizeVoiceNoteConfig,
+  sliceDecodedSequenceByTimeIntervals,
 } from '../utils/voiceNoteUtils';
 
 interface MobileVerseVideoStudioProps {
@@ -348,6 +350,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [voiceAudioImportError, setVoiceAudioImportError] = useState<string | null>(null);
   const [voiceQuranPeaks, setVoiceQuranPeaks] = useState<number[]>([]);
   const [isDecodingVoiceQuranPeaks, setIsDecodingVoiceQuranPeaks] = useState<boolean>(false);
+  const [voiceIntervalsByKey, setVoiceIntervalsByKey] = useState<
+    Record<string, VoiceAudioInterval[]>
+  >({});
+  const voiceQuranDecodedRef = useRef<DecodedVerseBuffer[]>([]);
+  const voiceQuranDecodedKeyRef = useRef<string>('');
+  const [voiceQuranRawDurationSec, setVoiceQuranRawDurationSec] = useState<number>(0);
 
   const [quizTitle, setQuizTitle] = useState<string>('Quiz Islam');
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(() =>
@@ -1651,25 +1659,156 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [voiceAudioLibrary, activeVoiceAudioId]
   );
 
-  const voiceNoteTimeline = useMemo(
-    () =>
-      isVoiceNoteQuranSource
-        ? timeline
-        : buildVoiceNoteTimeline(activeVoiceAudio?.durationSec || 12, paceMultiplier),
-    [isVoiceNoteQuranSource, timeline, activeVoiceAudio?.durationSec, paceMultiplier]
+  const activeVoiceIntervalKey = isVoiceNoteQuranSource
+    ? 'quran'
+    : activeVoiceAudio?.id || '__none__';
+
+  const activeVoiceIntervals = useMemo(
+    () => voiceIntervalsByKey[activeVoiceIntervalKey] || [],
+    [voiceIntervalsByKey, activeVoiceIntervalKey]
   );
+
+  const activeVoiceIntervalsSig = useMemo(
+    () => activeVoiceIntervals.map((iv) => `${iv.startSec}-${iv.endSec}`).join(','),
+    [activeVoiceIntervals]
+  );
+
+  const activeVoiceTotalRawSec = useMemo(() => {
+    if (isVoiceNoteQuranSource) {
+      if (voiceQuranRawDurationSec > 0) return voiceQuranRawDurationSec;
+      return Math.max(0, baseTimeline.totalDurationSec * paceMultiplier);
+    }
+    return activeVoiceAudio?.durationSec || 0;
+  }, [
+    isVoiceNoteQuranSource,
+    voiceQuranRawDurationSec,
+    baseTimeline.totalDurationSec,
+    paceMultiplier,
+    activeVoiceAudio?.durationSec,
+  ]);
+
+  const activeVoiceRawPeaks = isVoiceNoteQuranSource
+    ? voiceQuranPeaks
+    : activeVoiceAudio?.peaks || [];
+
+  const voiceNoteSlicedPlan = useMemo(() => {
+    if (!isVoiceNoteMode) return null;
+
+    if (!isVoiceNoteQuranSource) {
+      if (!activeVoiceAudio) return null;
+      const baseDecoded: DecodedVerseBuffer[] = [
+        {
+          ayahNum: 1,
+          buffer: activeVoiceAudio.buffer,
+          trimStartSec: 0,
+          effectiveDurationSec: activeVoiceAudio.durationSec,
+        },
+      ];
+      if (activeVoiceIntervals.length === 0) {
+        const fullTl = buildVoiceNoteTimeline(activeVoiceAudio.durationSec, paceMultiplier);
+        return {
+          decodedItems: baseDecoded,
+          timeline: fullTl,
+          ayahs: [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }],
+          peaks: activeVoiceAudio.peaks,
+        };
+      }
+      const sliced = sliceDecodedSequenceByTimeIntervals(
+        baseDecoded,
+        undefined,
+        activeVoiceIntervals,
+        paceMultiplier
+      );
+      const peaks = extractWaveformPeaksFromVerseBuffers(
+        sliced.decodedItems,
+        sliced.timeline,
+        96
+      );
+      return {
+        decodedItems: sliced.decodedItems,
+        timeline: sliced.timeline,
+        ayahs: sliced.ayahs,
+        peaks,
+      };
+    }
+
+    const quranKey = `${sequenceSignature}__${reciterId}`;
+    if (
+      activeVoiceIntervals.length > 0 &&
+      voiceQuranDecodedRef.current.length > 0 &&
+      voiceQuranDecodedKeyRef.current === quranKey
+    ) {
+      const sliced = sliceDecodedSequenceByTimeIntervals(
+        voiceQuranDecodedRef.current,
+        baseVideoSequence,
+        activeVoiceIntervals,
+        paceMultiplier
+      );
+      if (sliced.decodedItems.length > 0 && sliced.timeline.totalDurationSec > 0) {
+        const peaks = extractWaveformPeaksFromVerseBuffers(
+          sliced.decodedItems,
+          sliced.timeline,
+          96
+        );
+        return {
+          decodedItems: sliced.decodedItems,
+          timeline: sliced.timeline,
+          ayahs: sliced.ayahs,
+          peaks,
+        };
+      }
+    }
+
+    return null;
+  }, [
+    isVoiceNoteMode,
+    isVoiceNoteQuranSource,
+    activeVoiceAudio,
+    activeVoiceIntervals,
+    paceMultiplier,
+    voiceNoteConfig.messageText,
+    sequenceSignature,
+    reciterId,
+    baseVideoSequence,
+    voiceQuranRawDurationSec,
+    voiceQuranPeaks,
+  ]);
+
+  const voiceNoteTimeline = useMemo(() => {
+    if (voiceNoteSlicedPlan && voiceNoteSlicedPlan.timeline.totalDurationSec > 0) {
+      return voiceNoteSlicedPlan.timeline;
+    }
+    return isVoiceNoteQuranSource
+      ? timeline
+      : buildVoiceNoteTimeline(activeVoiceAudio?.durationSec || 12, paceMultiplier);
+  }, [
+    voiceNoteSlicedPlan,
+    isVoiceNoteQuranSource,
+    timeline,
+    activeVoiceAudio?.durationSec,
+    paceMultiplier,
+  ]);
 
   const voiceNoteRenderConfig: VoiceNoteCanvasRenderConfig = useMemo(
     () => ({
       voiceNote: voiceNoteConfig,
-      peaks: isVoiceNoteQuranSource ? voiceQuranPeaks : activeVoiceAudio?.peaks || [],
+      peaks: voiceNoteSlicedPlan
+        ? voiceNoteSlicedPlan.peaks
+        : isVoiceNoteQuranSource
+        ? voiceQuranPeaks
+        : activeVoiceAudio?.peaks || [],
       durationSec: voiceNoteTimeline.totalDurationSec,
       paceMultiplier,
-      quranAyahs: isVoiceNoteQuranSource ? videoSequence : undefined,
+      quranAyahs: isVoiceNoteQuranSource
+        ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
+          ? voiceNoteSlicedPlan.ayahs
+          : videoSequence
+        : undefined,
       surahName: isVoiceNoteQuranSource ? primarySurahMeta.name : undefined,
     }),
     [
       voiceNoteConfig,
+      voiceNoteSlicedPlan,
       isVoiceNoteQuranSource,
       voiceQuranPeaks,
       activeVoiceAudio?.peaks,
@@ -1705,7 +1844,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         voiceNoteConfig.showQuranPhonetics ? '1' : '0',
         voiceNoteConfig.showQuranFrench ? '1' : '0',
         isVoiceNoteQuranSource ? `${sequenceSignature}:${reciterId}` : activeVoiceAudio?.id || 'none',
-        isVoiceNoteQuranSource ? timeline.totalDurationSec : activeVoiceAudio?.durationSec || 0,
+        activeVoiceIntervalsSig,
+        voiceNoteTimeline.totalDurationSec,
         voiceNoteConfig.headerLabel,
         voiceNoteConfig.messageText,
         voiceNoteConfig.transcriptLabel,
@@ -1723,9 +1863,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isVoiceNoteQuranSource,
       sequenceSignature,
       reciterId,
-      timeline.totalDurationSec,
+      activeVoiceIntervalsSig,
+      voiceNoteTimeline.totalDurationSec,
       activeVoiceAudio?.id,
-      activeVoiceAudio?.durationSec,
       voiceNoteConfig,
     ]
   );
@@ -1813,8 +1953,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     () =>
       isVoiceNoteMode
         ? isVoiceNoteQuranSource
-          ? `voice_quran__${sequenceSignature}__${reciterId}__${paceMultiplier}`
-          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}`
+          ? `voice_quran__${sequenceSignature}__${reciterId}__${paceMultiplier}__${activeVoiceIntervalsSig}`
+          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}__${activeVoiceIntervalsSig}`
         : isQuizMode
         ? `quiz__${quizSignature}__${paceMultiplier}`
         : `${sequenceSignature}__${reciterId}__${durationMode}__${targetCustomVideoDurationSec}`,
@@ -1822,6 +1962,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isVoiceNoteMode,
       isVoiceNoteQuranSource,
       activeVoiceAudio?.id,
+      activeVoiceIntervalsSig,
       isQuizMode,
       quizSignature,
       paceMultiplier,
@@ -1888,6 +2029,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     stopSimulationPlayback,
   ]);
 
+  // Clear Quran voice-note decoded buffer cache and intervals when Surah selection or reciter changes
+  useEffect(() => {
+    voiceQuranDecodedRef.current = [];
+    voiceQuranDecodedKeyRef.current = '';
+    setVoiceQuranRawDurationSec(0);
+    setVoiceIntervalsByKey((prev) => {
+      if (!prev.quran) return prev;
+      const next = { ...prev };
+      delete next.quran;
+      return next;
+    });
+  }, [sequenceSignature, reciterId]);
+
   // Pre-decode real Quran waveform peaks when Note Audio uses Quran recitation
   useEffect(() => {
     if (!isOpen || !isVoiceNoteQuranSource || baseVideoSequence.length === 0) return;
@@ -1913,6 +2067,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     )
       .then((decodedBase) => {
         if (!active || ctrl.signal.aborted) return;
+        voiceQuranDecodedRef.current = decodedBase;
+        voiceQuranDecodedKeyRef.current = `${sequenceSignature}__${reciterId}`;
+        const rawTotal = decodedBase.reduce(
+          (sum, d) => sum + (d.effectiveDurationSec > 0 ? d.effectiveDurationSec : 0),
+          0
+        );
+        setVoiceQuranRawDurationSec(rawTotal);
         const baseDurs = decodedBase.map((d) =>
           d.effectiveDurationSec > 0 ? d.effectiveDurationSec : undefined
         );
@@ -1937,6 +2098,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     isVoiceNoteQuranSource,
     primarySelection.surahNumber,
     baseVideoSequence,
+    sequenceSignature,
     reciterId,
     paceMultiplier,
   ]);
@@ -2164,9 +2326,44 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         }
         return next;
       });
+      setVoiceIntervalsByKey((prev) => {
+        if (!prev[id]) return prev;
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
       deleteSavedVoiceAudio(id).catch(() => {});
     },
     [activeVoiceAudioId, stopSimulationPlayback]
+  );
+
+  const handleChangeVoiceIntervals = useCallback(
+    (nextIntervals: VoiceAudioInterval[]) => {
+      stopSimulationPlayback();
+      setSimStatus('idle');
+      setSimTimeSec(0);
+      hasExplicitPlaybackSeekRef.current = false;
+      if (
+        decodedSimKeyRef.current &&
+        decodedSimKeyRef.current.startsWith('voice')
+      ) {
+        decodedBuffersRef.current = [];
+        decodedSimKeyRef.current = '';
+      }
+      setVoiceIntervalsByKey((prev) => {
+        if (nextIntervals.length === 0) {
+          if (!prev[activeVoiceIntervalKey]) return prev;
+          const copy = { ...prev };
+          delete copy[activeVoiceIntervalKey];
+          return copy;
+        }
+        return {
+          ...prev,
+          [activeVoiceIntervalKey]: nextIntervals,
+        };
+      });
+    },
+    [activeVoiceIntervalKey, stopSimulationPlayback]
   );
 
   // =========================================================================
@@ -2364,22 +2561,47 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     }
 
     if (isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio) {
-      const voiceDecoded: DecodedVerseBuffer[] = [
-        {
-          ayahNum: 1,
-          buffer: activeVoiceAudio.buffer,
-          trimStartSec: 0,
-          effectiveDurationSec: activeVoiceAudio.durationSec,
-        },
-      ];
+      const voiceDecoded: DecodedVerseBuffer[] =
+        voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0
+          ? voiceNoteSlicedPlan.decodedItems
+          : [
+              {
+                ayahNum: 1,
+                buffer: activeVoiceAudio.buffer,
+                trimStartSec: 0,
+                effectiveDurationSec: activeVoiceAudio.durationSec,
+              },
+            ];
+      const targetTl =
+        voiceNoteSlicedPlan && voiceNoteSlicedPlan.timeline.totalDurationSec > 0
+          ? voiceNoteSlicedPlan.timeline
+          : voiceNoteTimeline;
       decodedBuffersRef.current = voiceDecoded;
       decodedSimKeyRef.current = currentSimKey;
-      simTimelineRef.current = voiceNoteTimeline;
+      simTimelineRef.current = targetTl;
       beginInlineSimulationFromOffset(
         ctx,
         voiceDecoded,
-        voiceNoteTimeline,
-        Math.min(startOffset, Math.max(0, voiceNoteTimeline.totalDurationSec - 0.1))
+        targetTl,
+        Math.min(startOffset, Math.max(0, targetTl.totalDurationSec - 0.1))
+      );
+      return;
+    }
+
+    if (
+      isVoiceNoteQuranSource &&
+      voiceNoteSlicedPlan &&
+      voiceNoteSlicedPlan.decodedItems.length > 0 &&
+      voiceQuranDecodedKeyRef.current === `${sequenceSignature}__${reciterId}`
+    ) {
+      decodedBuffersRef.current = voiceNoteSlicedPlan.decodedItems;
+      decodedSimKeyRef.current = currentSimKey;
+      simTimelineRef.current = voiceNoteSlicedPlan.timeline;
+      beginInlineSimulationFromOffset(
+        ctx,
+        voiceNoteSlicedPlan.decodedItems,
+        voiceNoteSlicedPlan.timeline,
+        Math.min(startOffset, Math.max(0, voiceNoteSlicedPlan.timeline.totalDurationSec - 0.1))
       );
       return;
     }
@@ -2476,34 +2698,55 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           : 0;
 
       const expanded =
-        detectedBgDurationSec > 0
-          ? extendSequenceToTargetDuration(
+        isVoiceNoteQuranSource || detectedBgDurationSec <= 0
+          ? {
+              sequence: baseVideoSequence,
+              decodedItems: decodedBase,
+              measuredDurationsSec: baseDurations,
+            }
+          : extendSequenceToTargetDuration(
               baseVideoSequence,
               decodedBase,
               baseDurations,
               detectedBgDurationSec,
               paceMultiplier
-            )
-          : {
-              sequence: baseVideoSequence,
-              decodedItems: decodedBase,
-              measuredDurationsSec: baseDurations,
-            };
+            );
 
-      decodedBuffersRef.current = expanded.decodedItems;
-      decodedSimKeyRef.current = currentSimKey;
-
-      const exactTimeline = buildContinuousTimeline(
+      let playDecoded = expanded.decodedItems;
+      let exactTimeline = buildContinuousTimeline(
         expanded.sequence,
         expanded.measuredDurationsSec,
         paceMultiplier
       );
-      simTimelineRef.current = exactTimeline;
+
       if (isVoiceNoteQuranSource) {
+        voiceQuranDecodedRef.current = decodedBase;
+        voiceQuranDecodedKeyRef.current = `${sequenceSignature}__${reciterId}`;
+        const rawTotal = decodedBase.reduce(
+          (sum, d) => sum + (d.effectiveDurationSec > 0 ? d.effectiveDurationSec : 0),
+          0
+        );
+        setVoiceQuranRawDurationSec(rawTotal);
+        if (activeVoiceIntervals.length > 0) {
+          const sliced = sliceDecodedSequenceByTimeIntervals(
+            decodedBase,
+            baseVideoSequence,
+            activeVoiceIntervals,
+            paceMultiplier
+          );
+          if (sliced.decodedItems.length > 0 && sliced.timeline.totalDurationSec > 0) {
+            playDecoded = sliced.decodedItems;
+            exactTimeline = sliced.timeline;
+          }
+        }
         setVoiceQuranPeaks(
-          extractWaveformPeaksFromVerseBuffers(expanded.decodedItems, exactTimeline, 96)
+          extractWaveformPeaksFromVerseBuffers(decodedBase, buildContinuousTimeline(baseVideoSequence, baseDurations, paceMultiplier), 96)
         );
       }
+
+      decodedBuffersRef.current = playDecoded;
+      decodedSimKeyRef.current = currentSimKey;
+      simTimelineRef.current = exactTimeline;
 
       if (document.fonts?.ready) {
         await document.fonts.ready.catch(() => {});
@@ -2512,7 +2755,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
       beginInlineSimulationFromOffset(
         ctx,
-        expanded.decodedItems,
+        playDecoded,
         exactTimeline,
         Math.min(startOffset, Math.max(0, exactTimeline.totalDurationSec - 0.1))
       );
@@ -2749,6 +2992,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       quizNarrator: isQuizMode ? quizNarrator : undefined,
       voiceNoteConfig: isVoiceNoteMode ? voiceNoteRenderConfig : undefined,
       voiceNoteAudioPayload: voiceAudioPayload,
+      voiceNoteIntervals:
+        isVoiceNoteMode && activeVoiceIntervals.length > 0
+          ? activeVoiceIntervals
+          : undefined,
     });
   };
 
@@ -2838,8 +3085,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             ayahs={
               isVoiceNoteMode
                 ? isVoiceNoteQuranSource
-                  ? videoSequence
-                  : [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }]
+                  ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
+                    ? voiceNoteSlicedPlan.ayahs
+                    : videoSequence
+                  : voiceNoteTimeline.segments.map((seg) => ({
+                      num: seg.index + 1,
+                      ar: '',
+                      tr: '',
+                      fr: voiceNoteConfig.messageText,
+                    }))
                 : videoSequence
             }
             timeline={activeTimeline}
@@ -2903,9 +3157,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             segmentCount={
               isVoiceNoteMode
                 ? isVoiceNoteQuranSource
-                  ? videoSequence.length
+                  ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
+                    ? voiceNoteSlicedPlan.ayahs.length
+                    : videoSequence.length
                   : activeVoiceAudio
-                  ? 1
+                  ? voiceNoteTimeline.segments.length
                   : 0
                 : isQuizMode
                 ? quizOrderedSteps.length
@@ -3186,6 +3442,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 onChangeConfig={(patch) =>
                   setVoiceNoteConfig((prev) => ({ ...prev, ...patch }))
                 }
+                activeAudioTotalSec={activeVoiceTotalRawSec}
+                activeRawPeaks={activeVoiceRawPeaks}
+                activeIntervals={activeVoiceIntervals}
+                onChangeIntervals={handleChangeVoiceIntervals}
                 selectedSurahs={selectedSurahs}
                 playlistSummaryLabel={playlistSummaryLabel}
                 isLoadingVerses={isLoadingVerses}

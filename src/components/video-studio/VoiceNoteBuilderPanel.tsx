@@ -1,13 +1,17 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AudioLines,
   BookOpen,
   Check,
   ChevronRight,
+  Clock,
   Headphones,
   Layers,
   Loader2,
   MessageSquareQuote,
+  Plus,
+  RotateCcw,
+  Scissors,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -22,11 +26,76 @@ import { formatStudioBytes } from '../../utils/studioMediaLibrary';
 import {
   ImportedVoiceAudioItem,
   VOICE_NOTE_MESSAGE_PRESETS,
+  VoiceAudioInterval,
   VoiceNoteConfig,
   formatVoiceNoteElapsedTime,
+  isFullAudioIntervalSelection,
+  normalizeVoiceAudioIntervals,
   normalizeVoiceNoteConfig,
+  parseTimeInputToSeconds,
   resampleWaveformPeaks,
+  suggestNextVoiceAudioInterval,
 } from '../../utils/voiceNoteUtils';
+
+interface TimeBoxInputProps {
+  valueSec: number;
+  maxSec: number;
+  minSec: number;
+  ariaLabel: string;
+  testId?: string;
+  onCommitSec: (sec: number) => void;
+}
+
+const TimeBoxInput: React.FC<TimeBoxInputProps> = ({
+  valueSec,
+  maxSec,
+  minSec,
+  ariaLabel,
+  testId,
+  onCommitSec,
+}) => {
+  const [draft, setDraft] = useState(() => formatVoiceNoteElapsedTime(valueSec));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(formatVoiceNoteElapsedTime(valueSec));
+    }
+  }, [valueSec, focused]);
+
+  const commit = () => {
+    const parsed = parseTimeInputToSeconds(draft);
+    if (parsed !== null) {
+      const clamped = Math.max(minSec, Math.min(maxSec, parsed));
+      onCommitSec(Number(clamped.toFixed(2)));
+      setDraft(formatVoiceNoteElapsedTime(clamped));
+    } else {
+      setDraft(formatVoiceNoteElapsedTime(valueSec));
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      data-testid={testId}
+      aria-label={ariaLabel}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className="w-14 h-7 px-1.5 rounded-lg studio-input-inset text-center font-mono text-[11px] font-bold text-[#1F2421] tabular-nums shrink-0"
+    />
+  );
+};
 
 interface VoiceNoteBuilderPanelProps {
   audioLibrary: ImportedVoiceAudioItem[];
@@ -39,6 +108,11 @@ interface VoiceNoteBuilderPanelProps {
   onClearImportError: () => void;
   config: VoiceNoteConfig;
   onChangeConfig: (patch: Partial<VoiceNoteConfig>) => void;
+  // Audio time intervals (for both Phone Audio and Quran)
+  activeAudioTotalSec: number;
+  activeRawPeaks: number[];
+  activeIntervals: VoiceAudioInterval[];
+  onChangeIntervals: (next: VoiceAudioInterval[]) => void;
   // Quran integration props
   selectedSurahs: StudioSurahSelection[];
   playlistSummaryLabel: string;
@@ -63,6 +137,10 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   onClearImportError,
   config,
   onChangeConfig,
+  activeAudioTotalSec,
+  activeRawPeaks,
+  activeIntervals,
+  onChangeIntervals,
   selectedSurahs,
   playlistSummaryLabel,
   isLoadingVerses,
@@ -85,12 +163,38 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
     ? normalizeVerseRange(primarySel.startAyah, primarySel.endAyah, primaryMeta.numberOfAyahs)
     : { startAyah: 1, endAyah: Math.min(5, primaryMeta.numberOfAyahs) };
 
+  const normalizedIntervals = normalizeVoiceAudioIntervals(activeIntervals, activeAudioTotalSec);
+  const isFullSelected = isFullAudioIntervalSelection(normalizedIntervals, activeAudioTotalSec);
+  const selectedTotalSec = normalizedIntervals.reduce(
+    (sum, iv) => sum + Math.max(0, iv.endSec - iv.startSec),
+    0
+  );
+  const overviewBars = resampleWaveformPeaks(activeRawPeaks, 48);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       onImportAudioFile(file);
     }
     e.target.value = '';
+  };
+
+  const updateInterval = (idx: number, startSec: number, endSec: number) => {
+    const next = normalizedIntervals.map((iv, i) =>
+      i === idx
+        ? {
+            ...iv,
+            startSec: Number(Math.max(0, Math.min(activeAudioTotalSec - 0.5, startSec)).toFixed(2)),
+            endSec: Number(
+              Math.max(
+                Math.min(activeAudioTotalSec, startSec + 0.5),
+                Math.min(activeAudioTotalSec, endSec)
+              ).toFixed(2)
+            ),
+          }
+        : iv
+    );
+    onChangeIntervals(next);
   };
 
   return (
@@ -468,6 +572,223 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                 ))}
               </div>
             )}
+          </div>
+        </section>
+      )}
+
+      {/* TIME INTERVAL SELECTOR (for active Phone Audio OR Quran Audio) */}
+      {activeAudioTotalSec > 0.6 && (
+        <section
+          data-testid="voice-note-intervals-panel"
+          className="pt-4 border-t border-[#D4D1C8] space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F2421]">
+              <Scissors className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+              <span>Intervalles à lire dans la vidéo</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-mono font-bold text-[#1B573E] tabular-nums">
+                {formatVoiceNoteElapsedTime(selectedTotalSec)} /{' '}
+                {formatVoiceNoteElapsedTime(activeAudioTotalSec)}
+              </span>
+              {!isFullSelected && (
+                <button
+                  type="button"
+                  data-testid="voice-note-intervals-reset-btn"
+                  onClick={() => onChangeIntervals([])}
+                  title="Tout lire"
+                  className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                  <span>Tout</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Visual Waveform Overview Highlighting Active Time Slices */}
+          <div
+            className="rounded-xl studio-input-inset px-2.5 py-2 flex items-center gap-[2px] h-9"
+            aria-label="Aperçu des passages sélectionnés"
+          >
+            {overviewBars.map((p, idx) => {
+              const barTime = (idx / Math.max(1, overviewBars.length - 1)) * activeAudioTotalSec;
+              const inSlice = normalizedIntervals.some(
+                (iv) => barTime >= iv.startSec && barTime <= iv.endSec
+              );
+              return (
+                <span
+                  key={idx}
+                  className="flex-1 rounded-full transition-colors"
+                  style={{
+                    height: `${Math.max(24, Math.round(p * 100))}%`,
+                    backgroundColor: inSlice ? '#1B573E' : '#C8C5BC',
+                    opacity: inSlice ? 1 : 0.45,
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          {/* Quick Duration Chips */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {[15, 30, 60]
+              .filter((sec) => sec < activeAudioTotalSec - 0.5)
+              .map((sec) => {
+                const first: VoiceAudioInterval = normalizedIntervals[0] || {
+                  id: 'iv_1',
+                  startSec: 0,
+                  endSec: sec,
+                };
+                const active =
+                  normalizedIntervals.length === 1 &&
+                  Math.abs(first.endSec - first.startSec - sec) <= 0.4;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => {
+                      const start = Math.min(first.startSec, Math.max(0, activeAudioTotalSec - sec));
+                      onChangeIntervals([
+                        {
+                          id: first.id || 'iv_1',
+                          startSec: Number(start.toFixed(2)),
+                          endSec: Number(Math.min(activeAudioTotalSec, start + sec).toFixed(2)),
+                        },
+                      ]);
+                    }}
+                    className={`h-7 px-2.5 rounded-full font-semibold cursor-pointer transition-all ${
+                      active ? 'studio-pill-mint' : 'studio-pill-raised'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                );
+              })}
+            <button
+              type="button"
+              onClick={() => onChangeIntervals([])}
+              className={`h-7 px-2.5 rounded-full font-semibold cursor-pointer transition-all ${
+                isFullSelected ? 'studio-pill-mint' : 'studio-pill-raised'
+              }`}
+            >
+              Tout l’audio
+            </button>
+            {activeAudioTotalSec >= 2 && (
+              <button
+                type="button"
+                data-testid="voice-note-add-interval-btn"
+                onClick={() => {
+                  const nextIv = suggestNextVoiceAudioInterval(
+                    normalizedIntervals,
+                    activeAudioTotalSec
+                  );
+                  onChangeIntervals([...normalizedIntervals, nextIv]);
+                }}
+                className="h-7 px-2.5 rounded-full studio-pill-mint font-semibold inline-flex items-center gap-1 cursor-pointer ml-auto"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Ajouter intervalle</span>
+              </button>
+            )}
+          </div>
+
+          {/* Individual Interval Controls */}
+          <div className="space-y-2.5">
+            {normalizedIntervals.map((iv, idx) => {
+              const dur = Math.max(0.5, iv.endSec - iv.startSec);
+              return (
+                <div
+                  key={iv.id}
+                  data-testid={`voice-note-interval-row-${idx}`}
+                  className="rounded-2xl bg-[#F4F2EC] border border-[#CECBC2] p-2.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
+                      <Clock className="w-3 h-3 text-[#1B573E]" />
+                      <span>
+                        {normalizedIntervals.length > 1
+                          ? `Intervalle ${idx + 1}`
+                          : 'Passage sélectionné'}
+                      </span>
+                      <span className="font-mono text-[#1B573E] font-semibold">
+                        ({formatVoiceNoteElapsedTime(dur)})
+                      </span>
+                    </span>
+
+                    {normalizedIntervals.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Supprimer intervalle ${idx + 1}`}
+                        onClick={() =>
+                          onChangeIntervals(normalizedIntervals.filter((_, i) => i !== idx))
+                        }
+                        className="w-6 h-6 rounded-full studio-pill-raised hover:bg-[#EE9B98]/40 text-[#9B3431] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Début */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] font-semibold text-[#565C58] w-10 shrink-0">
+                      Début
+                    </span>
+                    <input
+                      type="range"
+                      data-testid={`voice-note-interval-start-slider-${idx}`}
+                      aria-label={`Début intervalle ${idx + 1}`}
+                      min={0}
+                      max={Math.max(0, Number((iv.endSec - 0.5).toFixed(2)))}
+                      step={0.1}
+                      value={iv.startSec}
+                      onChange={(e) =>
+                        updateInterval(idx, Number(e.target.value), iv.endSec)
+                      }
+                      className="flex-1 min-w-0 studio-range-mint cursor-pointer"
+                    />
+                    <TimeBoxInput
+                      valueSec={iv.startSec}
+                      minSec={0}
+                      maxSec={Math.max(0, iv.endSec - 0.5)}
+                      ariaLabel={`Temps de début intervalle ${idx + 1}`}
+                      testId={`voice-note-interval-start-input-${idx}`}
+                      onCommitSec={(sec) => updateInterval(idx, sec, iv.endSec)}
+                    />
+                  </div>
+
+                  {/* Fin */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] font-semibold text-[#565C58] w-10 shrink-0">
+                      Fin
+                    </span>
+                    <input
+                      type="range"
+                      data-testid={`voice-note-interval-end-slider-${idx}`}
+                      aria-label={`Fin intervalle ${idx + 1}`}
+                      min={Math.min(activeAudioTotalSec, Number((iv.startSec + 0.5).toFixed(2)))}
+                      max={activeAudioTotalSec}
+                      step={0.1}
+                      value={iv.endSec}
+                      onChange={(e) =>
+                        updateInterval(idx, iv.startSec, Number(e.target.value))
+                      }
+                      className="flex-1 min-w-0 studio-range-mint cursor-pointer"
+                    />
+                    <TimeBoxInput
+                      valueSec={iv.endSec}
+                      minSec={Math.min(activeAudioTotalSec, iv.startSec + 0.5)}
+                      maxSec={activeAudioTotalSec}
+                      ariaLabel={`Temps de fin intervalle ${idx + 1}`}
+                      testId={`voice-note-interval-end-input-${idx}`}
+                      onCommitSec={(sec) => updateInterval(idx, iv.startSec, sec)}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}

@@ -62,10 +62,12 @@ import {
   renderVoiceNoteCanvasFrame,
 } from './voiceNoteCanvasRenderer';
 import {
+  VoiceAudioInterval,
   buildVoiceNoteExportFilename,
   buildVoiceNoteTimeline,
   extractWaveformPeaksFromVerseBuffers,
   reconstructAudioBuffer,
+  sliceDecodedSequenceByTimeIntervals,
 } from './voiceNoteUtils';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
@@ -158,6 +160,7 @@ export interface StartBackgroundVideoExportParams {
   quizBgId?: string;
   quizNarrator?: QuizNarratorSettings;
   voiceNoteConfig?: VoiceNoteCanvasRenderConfig;
+  voiceNoteIntervals?: VoiceAudioInterval[];
   voiceNoteAudioPayload?: {
     channels: Float32Array[];
     sampleRate: number;
@@ -1074,9 +1077,9 @@ export async function startBackgroundVideoExport(
             measuredDurationsSec: baseDurations,
           };
 
-    const exportSeq = expanded.sequence;
-    const exportDecoded: DecodedVerseBuffer[] = expanded.decodedItems;
-    const exactTimeline =
+    let exportSeq = expanded.sequence;
+    let exportDecoded: DecodedVerseBuffer[] = expanded.decodedItems;
+    let exactTimeline =
       isVoiceNoteMode && !isVoiceNoteQuranMode
         ? buildVoiceNoteTimeline(
             decodedBase[0]?.effectiveDurationSec ||
@@ -1099,9 +1102,31 @@ export async function startBackgroundVideoExport(
             params.paceMultiplier
           );
 
-    const resolvedVoiceNotePeaks = isVoiceNoteQuranMode
-      ? extractWaveformPeaksFromVerseBuffers(exportDecoded, exactTimeline, 96)
-      : params.voiceNoteConfig?.peaks || [];
+    if (
+      isVoiceNoteMode &&
+      params.voiceNoteIntervals &&
+      params.voiceNoteIntervals.length > 0
+    ) {
+      const sliced = sliceDecodedSequenceByTimeIntervals(
+        exportDecoded,
+        isVoiceNoteQuranMode ? exportSeq : undefined,
+        params.voiceNoteIntervals,
+        params.paceMultiplier
+      );
+      if (sliced.decodedItems.length > 0 && sliced.timeline.totalDurationSec > 0) {
+        exportDecoded = sliced.decodedItems;
+        exactTimeline = sliced.timeline;
+        if (isVoiceNoteQuranMode && sliced.ayahs.length > 0) {
+          exportSeq = sliced.ayahs;
+        }
+      }
+    }
+
+    const resolvedVoiceNotePeaks = isVoiceNoteMode
+      ? isVoiceNoteQuranMode || (params.voiceNoteIntervals && params.voiceNoteIntervals.length > 0)
+        ? extractWaveformPeaksFromVerseBuffers(exportDecoded, exactTimeline, 96)
+        : params.voiceNoteConfig?.peaks || []
+      : [];
 
     const quizRenderConfig: QuizCanvasRenderConfig | null = isQuizMode
       ? {

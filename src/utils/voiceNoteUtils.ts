@@ -441,6 +441,212 @@ export interface ImportedVoiceAudioItem {
   buffer: AudioBuffer;
 }
 
+export interface VoiceAudioInterval {
+  id: string;
+  startSec: number;
+  endSec: number;
+}
+
+export function createVoiceAudioIntervalId(): string {
+  return `iv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Formats seconds cleanly as M:SS or H:MM:SS (e.g. 0:15, 2:08).
+ */
+export function parseTimeInputToSeconds(raw: string): number | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const val = Number(trimmed);
+    return Number.isFinite(val) && val >= 0 ? val : null;
+  }
+  const parts = trimmed.split(':').map((p) => Number(p.trim()));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) {
+    return parts[0] * 60 + parts[1];
+  }
+  if (parts.length === 3) {
+    return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  }
+  return null;
+}
+
+export function normalizeVoiceAudioIntervals(
+  intervals: VoiceAudioInterval[] | undefined,
+  totalAudioSec: number
+): VoiceAudioInterval[] {
+  const safeTotal = Number.isFinite(totalAudioSec) && totalAudioSec > 0 ? totalAudioSec : 0;
+  if (safeTotal <= 0) return [];
+  const minSpan = Math.min(0.5, safeTotal);
+
+  if (!Array.isArray(intervals) || intervals.length === 0) {
+    return [{ id: 'iv_full', startSec: 0, endSec: Number(safeTotal.toFixed(2)) }];
+  }
+
+  const out: VoiceAudioInterval[] = [];
+  for (let i = 0; i < intervals.length; i++) {
+    const raw = intervals[i];
+    if (!raw) continue;
+    let s = Number.isFinite(raw.startSec) ? Math.max(0, Math.min(safeTotal - minSpan, raw.startSec)) : 0;
+    let e = Number.isFinite(raw.endSec) ? Math.max(s + minSpan, Math.min(safeTotal, raw.endSec)) : safeTotal;
+    if (e - s < minSpan) {
+      e = Math.min(safeTotal, s + minSpan);
+      s = Math.max(0, e - minSpan);
+    }
+    out.push({
+      id: raw.id || `iv_${i + 1}`,
+      startSec: Number(s.toFixed(2)),
+      endSec: Number(e.toFixed(2)),
+    });
+  }
+
+  return out.length > 0
+    ? out
+    : [{ id: 'iv_full', startSec: 0, endSec: Number(safeTotal.toFixed(2)) }];
+}
+
+export function isFullAudioIntervalSelection(
+  intervals: VoiceAudioInterval[] | undefined,
+  totalAudioSec: number
+): boolean {
+  if (!intervals || intervals.length === 0) return true;
+  if (intervals.length > 1) return false;
+  const iv = intervals[0];
+  return iv.startSec <= 0.15 && Math.abs(iv.endSec - totalAudioSec) <= 0.25;
+}
+
+export function suggestNextVoiceAudioInterval(
+  existing: VoiceAudioInterval[],
+  totalAudioSec: number
+): VoiceAudioInterval {
+  const safeTotal = Math.max(0.5, totalAudioSec || 1);
+  const norm = normalizeVoiceAudioIntervals(existing, safeTotal);
+  const lastEnd = norm.length > 0 ? norm[norm.length - 1].endSec : 0;
+  if (lastEnd + 1 < safeTotal) {
+    const startSec = Number(lastEnd.toFixed(2));
+    const endSec = Number(Math.min(safeTotal, startSec + Math.min(20, safeTotal - startSec)).toFixed(2));
+    return { id: createVoiceAudioIntervalId(), startSec, endSec };
+  }
+  const span = Math.min(15, safeTotal * 0.5);
+  return {
+    id: createVoiceAudioIntervalId(),
+    startSec: 0,
+    endSec: Number(Math.max(0.5, span).toFixed(2)),
+  };
+}
+
+export interface SlicedSequenceResult {
+  decodedItems: Array<{
+    ayahNum: number;
+    buffer: AudioBuffer | null;
+    trimStartSec: number;
+    effectiveDurationSec: number;
+  }>;
+  timeline: ContinuousTimeline;
+  ayahs: StudioAyahItem[];
+}
+
+/**
+ * Slices a sequence of audio buffers (single phone audio OR multi-verse Quran recitation)
+ * according to one or more user-selected raw time intervals [startSec, endSec].
+ */
+export function sliceDecodedSequenceByTimeIntervals(
+  decoded: Array<{
+    ayahNum: number;
+    buffer: AudioBuffer | null;
+    trimStartSec: number;
+    effectiveDurationSec: number;
+  }>,
+  baseAyahs: StudioAyahItem[] | undefined,
+  intervals: VoiceAudioInterval[] | undefined,
+  paceMultiplier: number = 1
+): SlicedSequenceResult {
+  const safeRate = Math.max(0.5, Math.min(2.0, paceMultiplier || 1));
+  if (!decoded || decoded.length === 0) {
+    return {
+      decodedItems: [],
+      timeline: { segments: [], totalDurationSec: 0 },
+      ayahs: [],
+    };
+  }
+
+  // Compute raw cumulative spans for each buffer item
+  const rawSpans: Array<{ start: number; end: number; dur: number }> = [];
+  let rawCursor = 0;
+  for (let i = 0; i < decoded.length; i++) {
+    const d = decoded[i];
+    const dur =
+      d.effectiveDurationSec > 0
+        ? d.effectiveDurationSec
+        : d.buffer?.duration && d.buffer.duration > 0
+        ? d.buffer.duration
+        : 4;
+    rawSpans.push({ start: rawCursor, end: rawCursor + dur, dur });
+    rawCursor += dur;
+  }
+
+  const totalRawSec = rawCursor;
+  const activeIntervals = normalizeVoiceAudioIntervals(intervals, totalRawSec);
+
+  const outDecoded: SlicedSequenceResult['decodedItems'] = [];
+  const outSegments: ContinuousTimeline['segments'] = [];
+  const outAyahs: StudioAyahItem[] = [];
+  let timelineCursorSec = 0;
+
+  for (const iv of activeIntervals) {
+    for (let i = 0; i < decoded.length; i++) {
+      const span = rawSpans[i];
+      const overlapStart = Math.max(iv.startSec, span.start);
+      const overlapEnd = Math.min(iv.endSec, span.end);
+      const overlapDur = overlapEnd - overlapStart;
+
+      if (overlapDur <= 0.05) continue;
+
+      const localOffset = overlapStart - span.start;
+      const src = decoded[i];
+      const segDur = Number((overlapDur / safeRate).toFixed(3));
+
+      outDecoded.push({
+        ayahNum: src.ayahNum,
+        buffer: src.buffer,
+        trimStartSec: Number(((src.trimStartSec || 0) + localOffset).toFixed(3)),
+        effectiveDurationSec: Number(overlapDur.toFixed(3)),
+      });
+
+      outSegments.push({
+        index: outSegments.length,
+        ayahNum: src.ayahNum,
+        startSec: Number(timelineCursorSec.toFixed(3)),
+        endSec: Number((timelineCursorSec + segDur).toFixed(3)),
+        durationSec: segDur,
+      });
+
+      if (baseAyahs && baseAyahs[i]) {
+        outAyahs.push(baseAyahs[i]);
+      } else {
+        outAyahs.push({
+          num: src.ayahNum || outSegments.length,
+          ar: '',
+          tr: '',
+          fr: '',
+        });
+      }
+
+      timelineCursorSec += segDur;
+    }
+  }
+
+  return {
+    decodedItems: outDecoded,
+    timeline: {
+      segments: outSegments,
+      totalDurationSec: Number(timelineCursorSec.toFixed(3)),
+    },
+    ayahs: outAyahs,
+  };
+}
+
 export function normalizeVoiceNoteConfig(
   raw?: Partial<VoiceNoteConfig> | null
 ): VoiceNoteConfig {
