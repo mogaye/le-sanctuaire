@@ -8,8 +8,12 @@ import {
   wrapTextLines,
 } from './mobileVideoStudioUtils';
 import {
+  BackgroundMotionTransform,
+  QuranBackgroundAnimationId,
   QuranSlideshowTimingMode,
   QuranTransitionSelectionMode,
+  computeBackgroundAnimationTransform,
+  normalizeQuranBackgroundAnimationId,
   renderQuranImageTransition,
   resolveSlideshowFrameState,
 } from './quranImageTransitions';
@@ -33,6 +37,7 @@ export interface VideoCanvasRenderOptions {
   bgSharpness?: number;
   bgContrast?: number;
   bgImageMotion?: boolean;
+  bgMotionStyle?: QuranBackgroundAnimationId;
   bgMotionTimeSec?: number;
   textShadowBoost?: boolean;
   arabicTextColor?: string | null;
@@ -1797,6 +1802,48 @@ function getSharpenedImageSource(
   }
 }
 
+function composeFilterWithBrightness(baseFilter: string, brightnessFactor: number): string {
+  const cleanBase = baseFilter && baseFilter !== 'none' ? baseFilter.trim() : '';
+  if (Math.abs(brightnessFactor - 1) <= 0.004) {
+    return cleanBase || 'none';
+  }
+  const extra = `brightness(${brightnessFactor.toFixed(3)})`;
+  return cleanBase ? `${cleanBase} ${extra}` : extra;
+}
+
+function drawMotionTransformedBackground(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  naturalWidth: number,
+  naturalHeight: number,
+  width: number,
+  height: number,
+  baseFilter: string,
+  motion: BackgroundMotionTransform
+): void {
+  const rect = computeCoverDrawRect(naturalWidth, naturalHeight, width, height);
+  const zoomedW = rect.w * motion.scale;
+  const zoomedH = rect.h * motion.scale;
+  const zoomedX = rect.x - (zoomedW - rect.w) / 2 + motion.offsetXNorm * width;
+  const zoomedY = rect.y - (zoomedH - rect.h) / 2 + motion.offsetYNorm * height;
+  const combinedFilter = composeFilterWithBrightness(baseFilter, motion.brightnessFactor);
+
+  ctx.save();
+  if ('filter' in ctx) {
+    ctx.filter = combinedFilter;
+  }
+  if (Math.abs(motion.rotationRad) > 0.0002) {
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate(motion.rotationRad);
+    ctx.translate(-width / 2, -height / 2);
+  }
+  ctx.drawImage(source, zoomedX, zoomedY, zoomedW, zoomedH);
+  if ('filter' in ctx) {
+    ctx.filter = 'none';
+  }
+  ctx.restore();
+}
+
 export function renderVideoBackgroundLayer(
   ctx: CanvasRenderingContext2D,
   currentSec: number,
@@ -1818,6 +1865,7 @@ export function renderVideoBackgroundLayer(
     | 'bgContrast'
     | 'bgSharpness'
     | 'bgImageMotion'
+    | 'bgMotionStyle'
     | 'bgMotionTimeSec'
     | 'bgBlackBackdrop'
     | 'bgVeilOpacity'
@@ -1857,6 +1905,9 @@ export function renderVideoBackgroundLayer(
       Boolean(img && img.width > 0 && img.height > 0)
   );
   const singleFallbackImg = opts.bgImage || (validSlides.length === 1 ? validSlides[0] : null);
+  const motionEnabled = Boolean(opts.bgImageMotion);
+  const motionStyle = normalizeQuranBackgroundAnimationId(opts.bgMotionStyle);
+  const blurBleed = bgFilter.blurPx > 0.2 ? 1.04 : 1;
   let hasDrawnVisualBg = false;
 
   if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
@@ -1900,10 +1951,14 @@ export function renderVideoBackgroundLayer(
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
         ? opts.bgMotionTimeSec
         : currentSec;
-    const blurBleed = bgFilter.blurPx > 0.2 ? 1.04 : 1;
-    const fromMotionScale =
-      computeGentleBackgroundMotionScale(motionTimeSec, Boolean(opts.bgImageMotion)) *
-      blurBleed;
+
+    const fromMotion = computeBackgroundAnimationTransform({
+      timeSec: motionTimeSec,
+      enabled: motionEnabled,
+      style: motionStyle,
+      slotIndex: slideState.currentSlotIndex,
+      blurBleed,
+    });
 
     if (
       slideState.nextIndex !== null &&
@@ -1915,9 +1970,13 @@ export function renderVideoBackgroundLayer(
         bgFilter.sharpenAmount > 0.04
           ? getSharpenedImageSource(toImg, bgFilter.sharpenAmount)
           : toImg;
-      const toMotionScale =
-        computeGentleBackgroundMotionScale(motionTimeSec + 3.5, Boolean(opts.bgImageMotion)) *
-        blurBleed;
+      const toMotion = computeBackgroundAnimationTransform({
+        timeSec: motionTimeSec,
+        enabled: motionEnabled,
+        style: motionStyle,
+        slotIndex: slideState.nextSlotIndex,
+        blurBleed,
+      });
 
       renderQuranImageTransition({
         ctx,
@@ -1929,21 +1988,25 @@ export function renderVideoBackgroundLayer(
         toSource,
         toNaturalWidth: toImg.width,
         toNaturalHeight: toImg.height,
-        fromScale: fromMotionScale,
-        toScale: toMotionScale,
+        fromScale: fromMotion.scale,
+        toScale: toMotion.scale,
+        fromMotion,
+        toMotion,
         baseFilter: bgFilter.cssFilter,
         progress: slideState.transitionProgress,
         transitionId: slideState.transitionId,
       });
     } else {
-      const rect = computeCoverDrawRect(fromImg.width, fromImg.height, width, height);
-      const zoomedW = rect.w * fromMotionScale;
-      const zoomedH = rect.h * fromMotionScale;
-      const zoomedX = rect.x - (zoomedW - rect.w) / 2;
-      const zoomedY = rect.y - (zoomedH - rect.h) / 2;
-      applyBgFilter();
-      ctx.drawImage(fromSource, zoomedX, zoomedY, zoomedW, zoomedH);
-      resetBgFilter();
+      drawMotionTransformedBackground(
+        ctx,
+        fromSource,
+        fromImg.width,
+        fromImg.height,
+        width,
+        height,
+        bgFilter.cssFilter,
+        fromMotion
+      );
     }
     hasDrawnVisualBg = true;
   } else if (singleFallbackImg) {
@@ -1951,23 +2014,27 @@ export function renderVideoBackgroundLayer(
       bgFilter.sharpenAmount > 0.04
         ? getSharpenedImageSource(singleFallbackImg, bgFilter.sharpenAmount)
         : singleFallbackImg;
-    const rect = computeCoverDrawRect(singleFallbackImg.width, singleFallbackImg.height, width, height);
     const motionTimeSec =
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
         ? opts.bgMotionTimeSec
         : currentSec;
-    const motionScale = computeGentleBackgroundMotionScale(
-      motionTimeSec,
-      Boolean(opts.bgImageMotion)
+    const singleMotion = computeBackgroundAnimationTransform({
+      timeSec: motionTimeSec,
+      enabled: motionEnabled,
+      style: motionStyle,
+      slotIndex: 0,
+      blurBleed,
+    });
+    drawMotionTransformedBackground(
+      ctx,
+      imgSource,
+      singleFallbackImg.width,
+      singleFallbackImg.height,
+      width,
+      height,
+      bgFilter.cssFilter,
+      singleMotion
     );
-    const kbZoom = motionScale * (bgFilter.blurPx > 0.2 ? 1.04 : 1);
-    const zoomedW = rect.w * kbZoom;
-    const zoomedH = rect.h * kbZoom;
-    const zoomedX = rect.x - (zoomedW - rect.w) / 2;
-    const zoomedY = rect.y - (zoomedH - rect.h) / 2;
-    applyBgFilter();
-    ctx.drawImage(imgSource, zoomedX, zoomedY, zoomedW, zoomedH);
-    resetBgFilter();
     hasDrawnVisualBg = true;
   }
 

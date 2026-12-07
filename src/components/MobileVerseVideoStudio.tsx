@@ -121,14 +121,17 @@ import {
   renderVideoCanvasFrame,
 } from '../utils/canvasVideoRenderer';
 import {
+  QURAN_BACKGROUND_ANIMATIONS,
   QURAN_IMAGE_TRANSITIONS,
   QURAN_TRANSITION_CATEGORIES,
+  QuranBackgroundAnimationId,
   QuranSlideshowTimingMode,
   QuranTransitionCategory,
   QuranTransitionSelectionMode,
   clampSlideshowIntervalSec,
   clampSlideshowTransitionDurationSec,
   getQuranTransitionLabel,
+  normalizeQuranBackgroundAnimationId,
   normalizeQuranTransitionSelection,
 } from '../utils/quranImageTransitions';
 import {
@@ -421,6 +424,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const prefs = loadStudioBgPreferences();
     return Boolean(prefs.bgImageMotion);
   });
+  const [bgMotionStyle, setBgMotionStyle] = useState<QuranBackgroundAnimationId>(() =>
+    normalizeQuranBackgroundAnimationId(loadStudioBgPreferences().bgMotionStyle)
+  );
   const [bgSlideshowEnabled, setBgSlideshowEnabled] = useState<boolean>(() => {
     const prefs = loadStudioBgPreferences();
     return Boolean(prefs.bgSlideshowEnabled);
@@ -614,6 +620,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgSharpness,
       bgContrast,
       bgImageMotion,
+      bgMotionStyle,
       videoFormatId,
       videoQualityId,
       flowMode,
@@ -642,6 +649,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     bgSharpness,
     bgContrast,
     bgImageMotion,
+    bgMotionStyle,
     videoFormatId,
     videoQualityId,
     flowMode,
@@ -1712,6 +1720,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         bgSharpness,
         bgContrast,
         bgImageMotion ? '1' : '0',
+        bgMotionStyle,
         showArabic,
         useTajweed,
         showPhonetics,
@@ -1745,6 +1754,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgSharpness,
       bgContrast,
       bgImageMotion,
+      bgMotionStyle,
       showArabic,
       useTajweed,
       showPhonetics,
@@ -1885,6 +1895,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         bgSlideshowTransitionMode,
         bgSlideshowTransitionDurationSec,
         bgSlideshowTimeline: currentTl,
+        bgImageMotion,
+        bgMotionStyle,
         bgVideo: simMediaRef.current.bgVideo,
       };
       if (isQuizModeRef.current) {
@@ -1905,6 +1917,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgSlideshowIntervalSec,
       bgSlideshowTransitionMode,
       bgSlideshowTransitionDurationSec,
+      bgImageMotion,
+      bgMotionStyle,
     ]
   );
 
@@ -2342,6 +2356,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgSharpness,
       bgContrast,
       bgImageMotion,
+      bgMotionStyle,
       textShadowBoost,
       arabicTextColor,
       phoneticsTextColor,
@@ -2477,6 +2492,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             bgSharpness={bgSharpness}
             bgContrast={bgContrast}
             bgImageMotion={bgImageMotion}
+            bgMotionStyle={bgMotionStyle}
             textShadowBoost={textShadowBoost}
             arabicTextColor={arabicTextColor}
             phoneticsTextColor={phoneticsTextColor}
@@ -3179,7 +3195,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     </div>
                   </div>
                 </div>
-                {/* FOND & SURFACE (Quiz Mode: procedural animated Islamic backgrounds only; Coran Mode: photo/4K/video/solid library + Multi-images & 40 transitions) */}
+                {/* FOND & SURFACE (Quiz Mode: procedural animated Islamic backgrounds; Coran Mode: image selection first, then multi-image sequence, transitions & background animations below) */}
                 <section
                   data-testid="studio-bg-section"
                   className="pt-4 border-t border-[#D4D1C8] space-y-4"
@@ -3224,28 +3240,21 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                           aria-pressed={bgSlideshowEnabled}
                           onClick={() => {
                             setBgSlideshowEnabled(true);
-                            if (bgSlideshowIds.length === 0) {
-                              const starter: string[] = [];
-                              if (imageBackgroundLookup.has(bgId)) {
-                                starter.push(bgId);
-                              }
-                              for (const b of STUDIO_4K_BACKGROUNDS) {
-                                if (starter.length >= 4) break;
-                                if (!starter.includes(b.id)) starter.push(b.id);
-                              }
-                              if (starter.length > 0) {
-                                setBgSlideshowIds(starter);
-                              }
+                            if (
+                              bgSlideshowIds.length === 0 &&
+                              imageBackgroundLookup.has(bgId)
+                            ) {
+                              setBgSlideshowIds([bgId]);
                             }
                           }}
-                          className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
+                          className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1 ${
                             bgSlideshowEnabled
                               ? 'studio-pill-mint'
                               : 'text-[#4F5551] hover:text-[#1F2421]'
                           }`}
                         >
                           <Layers className="w-3 h-3 shrink-0" />
-                          <span>Multi-images ({resolvedSlideshowItems.length})</span>
+                          <span>Multi-images</span>
                         </button>
                       </div>
                     )}
@@ -3258,424 +3267,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     />
                   ) : (
                     <>
-                      {/* MULTI-IMAGES DIAPORAMA & 40 TRANSITIONS FLUIDES */}
-                      {bgSlideshowEnabled && (
-                        <div
-                          data-testid="studio-slideshow-panel"
-                          className="rounded-2xl studio-input-inset p-3 space-y-3.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-[#1F2421]">
-                                Séquence d&apos;images ({resolvedSlideshowItems.length})
-                              </div>
-                              <div className="text-[10.5px] text-[#565C58]">
-                                Touchez les fonds ci-dessous ou importez plusieurs photos
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                data-testid="studio-slideshow-import-btn"
-                                disabled={isSavingMedia}
-                                onClick={() => mediaFileInputRef.current?.click()}
-                                className="h-7 px-2.5 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                              >
-                                <Upload className="w-3 h-3 shrink-0" />
-                                <span>Importer photos</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="studio-slideshow-add-visible-btn"
-                                onClick={() => {
-                                  const visibleImageIds = visibleBackgroundCards
-                                    .filter((c) => c.kind === 'image')
-                                    .map((c) => c.id);
-                                  if (visibleImageIds.length === 0) return;
-                                  setBgSlideshowIds((prev) => {
-                                    const next = [...prev];
-                                    for (const id of visibleImageIds) {
-                                      if (!next.includes(id)) next.push(id);
-                                    }
-                                    return next;
-                                  });
-                                }}
-                                className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                              >
-                                <Plus className="w-3 h-3 shrink-0" />
-                                <span>+ Tous visibles</span>
-                              </button>
-                              {resolvedSlideshowItems.length >= 2 && (
-                                <button
-                                  type="button"
-                                  data-testid="studio-slideshow-shuffle-btn"
-                                  aria-label="Mélanger l'ordre des images"
-                                  title="Mélanger l'ordre"
-                                  onClick={() => {
-                                    setBgSlideshowIds((prev) => {
-                                      const copy = [...prev];
-                                      for (let i = copy.length - 1; i > 0; i--) {
-                                        const j = Math.floor(Math.random() * (i + 1));
-                                        [copy[i], copy[j]] = [copy[j], copy[i]];
-                                      }
-                                      return copy;
-                                    });
-                                  }}
-                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#4F5551] hover:text-[#1F2421] flex items-center justify-center cursor-pointer"
-                                >
-                                  <Shuffle className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {resolvedSlideshowItems.length > 0 && (
-                                <button
-                                  type="button"
-                                  data-testid="studio-slideshow-clear-btn"
-                                  aria-label="Vider la séquence d'images"
-                                  title="Tout retirer"
-                                  onClick={() => setBgSlideshowIds([])}
-                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#9B3431] hover:bg-[#EE9B98]/40 flex items-center justify-center cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Ordered Images Strip */}
-                          {resolvedSlideshowItems.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-[#C7C3B8] py-4 px-3 text-center text-[11px] text-[#565C58]">
-                              Aucune image dans la séquence. Touchez des images ci-dessous ou importez vos photos.
-                            </div>
-                          ) : (
-                            <div
-                              data-testid="studio-slideshow-sequence"
-                              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-                            >
-                              {resolvedSlideshowItems.map((item, idx) => (
-                                <div
-                                  key={`${item.id}-${idx}`}
-                                  className="shrink-0 w-[68px] rounded-xl bg-white/80 ring-1 ring-[#C6C3BA] p-1 space-y-1 shadow-sm"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (simStatus === 'playing') return;
-                                      const total = Math.max(1, activeTimeline.totalDurationSec);
-                                      const n = resolvedSlideshowItems.length;
-                                      const targetSec =
-                                        bgSlideshowTimingMode === 'interval'
-                                          ? Math.min(total - 0.1, idx * bgSlideshowIntervalSec + 0.1)
-                                          : Math.min(total - 0.1, (idx / Math.max(1, n)) * total + 0.05);
-                                      handleSeekSimulation(Math.max(0, targetSec), { explicit: false });
-                                    }}
-                                    title={`Voir image #${idx + 1} (${item.name})`}
-                                    className="relative w-full aspect-[4/5] rounded-lg overflow-hidden block cursor-pointer"
-                                  >
-                                    <img
-                                      src={item.thumbUrl || item.url}
-                                      alt={item.name}
-                                      className="w-full h-full object-cover"
-                                    />
-                                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-[#13251D]/85 text-white text-[9.5px] font-mono font-bold tabular-nums">
-                                      #{idx + 1}
-                                    </span>
-                                  </button>
-                                  <div className="flex items-center justify-between gap-0.5">
-                                    <button
-                                      type="button"
-                                      disabled={idx === 0}
-                                      aria-label={`Déplacer image ${idx + 1} à gauche`}
-                                      onClick={() => {
-                                        setBgSlideshowIds((prev) => {
-                                          if (idx <= 0 || idx >= prev.length) return prev;
-                                          const copy = [...prev];
-                                          [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
-                                          return copy;
-                                        });
-                                      }}
-                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
-                                    >
-                                      <ChevronLeft className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-label={`Retirer image ${idx + 1}`}
-                                      onClick={() => {
-                                        setBgSlideshowIds((prev) =>
-                                          prev.filter((_, i) => i !== idx)
-                                        );
-                                      }}
-                                      className="w-5 h-5 rounded-full hover:bg-[#EE9B98]/50 text-[#9B3431] flex items-center justify-center cursor-pointer"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={idx === resolvedSlideshowItems.length - 1}
-                                      aria-label={`Déplacer image ${idx + 1} à droite`}
-                                      onClick={() => {
-                                        setBgSlideshowIds((prev) => {
-                                          if (idx < 0 || idx >= prev.length - 1) return prev;
-                                          const copy = [...prev];
-                                          [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
-                                          return copy;
-                                        });
-                                      }}
-                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
-                                    >
-                                      <ChevronRight className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Cadence des images */}
-                          <div className="space-y-1.5 pt-2 border-t border-[#D4D1C8]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-[#565C58] inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-[#1B573E]" />
-                                <span>Rythme des images</span>
-                              </span>
-                              <span className="text-[10.5px] font-mono font-semibold text-[#1B573E] tabular-nums">
-                                {bgSlideshowTimingMode === 'even' && resolvedSlideshowItems.length > 0
-                                  ? `~${(
-                                      activeTimeline.totalDurationSec /
-                                      Math.max(1, resolvedSlideshowItems.length)
-                                    ).toFixed(1)}s / image`
-                                  : bgSlideshowTimingMode === 'per_verse'
-                                  ? '1 changement / verset'
-                                  : `Toutes les ${bgSlideshowIntervalSec}s`}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
-                              {[
-                                { id: 'even' as const, label: 'Uniforme' },
-                                { id: 'per_verse' as const, label: 'Par verset' },
-                                { id: 'interval' as const, label: 'Intervalle' },
-                              ].map((modeOpt) => (
-                                <button
-                                  key={modeOpt.id}
-                                  type="button"
-                                  data-testid={`studio-slideshow-timing-${modeOpt.id}`}
-                                  onClick={() => setBgSlideshowTimingMode(modeOpt.id)}
-                                  className={`h-7 rounded-full cursor-pointer transition-all truncate ${
-                                    bgSlideshowTimingMode === modeOpt.id
-                                      ? 'studio-pill-mint'
-                                      : 'text-[#4F5551] hover:text-[#1F2421]'
-                                  }`}
-                                >
-                                  {modeOpt.label}
-                                </button>
-                              ))}
-                            </div>
-
-                            {bgSlideshowTimingMode === 'interval' && (
-                              <label className="grid grid-cols-[90px_1fr_38px] items-center gap-2 pt-1 cursor-pointer">
-                                <span className="text-[11px] font-semibold text-[#4F5551]">
-                                  Par image
-                                </span>
-                                <input
-                                  type="range"
-                                  data-testid="studio-slideshow-interval-slider"
-                                  min={2}
-                                  max={30}
-                                  step={0.5}
-                                  value={bgSlideshowIntervalSec}
-                                  onChange={(e) =>
-                                    setBgSlideshowIntervalSec(
-                                      clampSlideshowIntervalSec(Number(e.target.value))
-                                    )
-                                  }
-                                  className="w-full studio-range-mint cursor-pointer"
-                                />
-                                <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                                  {bgSlideshowIntervalSec}s
-                                </span>
-                              </label>
-                            )}
-                          </div>
-
-                          {/* 40 Smooth & Gentle Transitions */}
-                          <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1">
-                                <Sparkles className="w-3 h-3 text-[#1B573E]" />
-                                <span>40 Transitions fluides &amp; douces</span>
-                              </span>
-                              <span className="text-[10.5px] font-semibold text-[#1B573E] truncate max-w-[50%]">
-                                {getQuranTransitionLabel(bgSlideshowTransitionMode)}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
-                              <button
-                                type="button"
-                                data-testid="studio-transition-mode-auto-cycle"
-                                onClick={() => setBgSlideshowTransitionMode('auto_cycle')}
-                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
-                                  bgSlideshowTransitionMode === 'auto_cycle'
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                Cycle (40)
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="studio-transition-mode-auto-random"
-                                onClick={() => setBgSlideshowTransitionMode('auto_random')}
-                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
-                                  bgSlideshowTransitionMode === 'auto_random'
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                Aléatoire
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="studio-transition-mode-fixed"
-                                onClick={() => {
-                                  if (
-                                    bgSlideshowTransitionMode === 'auto_cycle' ||
-                                    bgSlideshowTransitionMode === 'auto_random'
-                                  ) {
-                                    setBgSlideshowTransitionMode('silk_crossfade');
-                                  }
-                                }}
-                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
-                                  bgSlideshowTransitionMode !== 'auto_cycle' &&
-                                  bgSlideshowTransitionMode !== 'auto_random'
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                Choisir (1/40)
-                              </button>
-                            </div>
-
-                            <label className="grid grid-cols-[106px_1fr_38px] items-center gap-2 cursor-pointer">
-                              <span className="text-[11px] font-semibold text-[#4F5551]">
-                                Douceur (durée)
-                              </span>
-                              <input
-                                type="range"
-                                data-testid="studio-slideshow-transition-duration-slider"
-                                min={0.4}
-                                max={4.0}
-                                step={0.1}
-                                value={bgSlideshowTransitionDurationSec}
-                                onChange={(e) =>
-                                  setBgSlideshowTransitionDurationSec(
-                                    clampSlideshowTransitionDurationSec(Number(e.target.value))
-                                  )
-                                }
-                                className="w-full studio-range-mint cursor-pointer"
-                              />
-                              <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                                {bgSlideshowTransitionDurationSec.toFixed(1)}s
-                              </span>
-                            </label>
-
-                            {/* Category filter chips for the 40 transitions */}
-                            <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-semibold">
-                              {QURAN_TRANSITION_CATEGORIES.map((cat) => (
-                                <button
-                                  key={cat.id}
-                                  type="button"
-                                  onClick={() => setTransitionCategoryFilter(cat.id)}
-                                  className={`h-6 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
-                                    transitionCategoryFilter === cat.id
-                                      ? 'studio-pill-mint'
-                                      : 'studio-pill-raised text-[#4F5551]'
-                                  }`}
-                                >
-                                  {cat.label}
-                                </button>
-                              ))}
-                            </div>
-
-                            {/* 40 Smooth Transitions Grid */}
-                            <div
-                              data-testid="studio-transitions-grid"
-                              className="grid grid-cols-2 gap-1.5 max-h-[190px] overflow-y-auto no-scrollbar pr-0.5"
-                            >
-                              {QURAN_IMAGE_TRANSITIONS.filter(
-                                (tr) =>
-                                  transitionCategoryFilter === 'all' ||
-                                  tr.category === transitionCategoryFilter
-                              ).map((tr) => {
-                                const selected = bgSlideshowTransitionMode === tr.id;
-                                const trIndex = QURAN_IMAGE_TRANSITIONS.findIndex(
-                                  (t) => t.id === tr.id
-                                );
-                                return (
-                                  <button
-                                    key={tr.id}
-                                    type="button"
-                                    data-testid={`studio-transition-item-${tr.id}`}
-                                    aria-pressed={selected}
-                                    onClick={() => {
-                                      setBgSlideshowTransitionMode(tr.id);
-                                      if (
-                                        simStatus !== 'playing' &&
-                                        resolvedSlideshowItems.length >= 2
-                                      ) {
-                                        const total = Math.max(
-                                          1,
-                                          activeTimeline.totalDurationSec
-                                        );
-                                        const cutEnd =
-                                          bgSlideshowTimingMode === 'per_verse' &&
-                                          activeTimeline.segments.length >= 2
-                                            ? activeTimeline.segments[0].endSec
-                                            : bgSlideshowTimingMode === 'interval'
-                                            ? Math.min(total, bgSlideshowIntervalSec)
-                                            : total / resolvedSlideshowItems.length;
-                                        const effDur = Math.min(
-                                          bgSlideshowTransitionDurationSec,
-                                          cutEnd * 0.45
-                                        );
-                                        const previewMidSec = Math.max(
-                                          0,
-                                          cutEnd - effDur * 0.5
-                                        );
-                                        handleSeekSimulation(previewMidSec, { explicit: false });
-                                      }
-                                    }}
-                                    className={`px-2.5 py-2 rounded-xl text-left cursor-pointer transition-all ${
-                                      selected
-                                        ? 'studio-pill-mint'
-                                        : 'bg-white/75 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="text-[11px] font-bold truncate">
-                                        {trIndex + 1}. {tr.label}
-                                      </span>
-                                      {selected && (
-                                        <Check className="w-3 h-3 stroke-[2.75] shrink-0 text-[#13251D]" />
-                                      )}
-                                    </div>
-                                    <div className="text-[9.5px] opacity-75 truncate mt-0.5">
-                                      {tr.description}
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
+                      {/* STEP 1: Filter Bar + Direct Upload */}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
                           {[
                             { id: 'all' as const, label: 'Tous' },
-                            { id: 'custom' as const, label: `Médias (${customMedia.length})`, testId: 'studio-bg-filter-custom' },
+                            {
+                              id: 'custom' as const,
+                              label: 'Mes images',
+                              testId: 'studio-bg-filter-custom',
+                            },
                             { id: 'noir' as const, label: 'Noir' },
                             { id: 'blanc' as const, label: 'Blanc' },
                             { id: '4k' as const, label: '4K' },
@@ -3710,6 +3311,48 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                           )}
                         </button>
                       </div>
+
+                      {/* Multi-images quick bar directly above the image gallery */}
+                      {bgSlideshowEnabled && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl studio-input-inset px-3 py-2">
+                          <span className="text-[11px] font-semibold text-[#4F5551]">
+                            Touchez vos images ci-dessous pour les sélectionner
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid="studio-slideshow-import-btn"
+                              disabled={isSavingMedia}
+                              onClick={() => mediaFileInputRef.current?.click()}
+                              className="h-7 px-2.5 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                            >
+                              <Upload className="w-3 h-3 shrink-0" />
+                              <span>Importer</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="studio-slideshow-add-visible-btn"
+                              onClick={() => {
+                                const visibleImageIds = visibleBackgroundCards
+                                  .filter((c) => c.kind === 'image')
+                                  .map((c) => c.id);
+                                if (visibleImageIds.length === 0) return;
+                                setBgSlideshowIds((prev) => {
+                                  const next = [...prev];
+                                  for (const id of visibleImageIds) {
+                                    if (!next.includes(id)) next.push(id);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                            >
+                              <Plus className="w-3 h-3 shrink-0" />
+                              <span>Tout sélectionner</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Tactile Soft-3D Color Circles (Single-background mode) */}
                       {!bgSlideshowEnabled && (
@@ -3773,6 +3416,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                         </div>
                       )}
 
+                      {/* STEP 2: IMAGE & MEDIA GALLERY (select single OR multi-images directly here) */}
                       {bgFilter === 'custom' && customMedia.length === 0 ? (
                         <button
                           type="button"
@@ -3823,6 +3467,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                                 role="button"
                                 tabIndex={0}
                                 aria-label={bg.name}
+                                aria-pressed={active}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
@@ -3856,7 +3501,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                                   />
                                 )}
 
-                                <div className="relative z-10 p-1.5 flex items-start justify-between">
+                                <div className="relative z-10 p-1.5 flex items-start justify-between gap-1">
                                   {bg.kind === 'video' ? (
                                     <span className="px-1.5 py-0.5 rounded-full bg-white/90 text-[#13251D] text-[10px] font-bold inline-flex items-center gap-0.5 tabular-nums shadow-sm">
                                       <Video className="w-2.5 h-2.5" />
@@ -3864,13 +3509,45 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                                         ? formatTimeMMSS(bg.durationSec)
                                         : ''}
                                     </span>
-                                  ) : bgSlideshowEnabled && slidePos >= 0 ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#82C4A9] text-[#11221A] text-[10px] font-mono font-bold tabular-nums shadow-sm">
-                                      #{slidePos + 1}
+                                  ) : bgSlideshowEnabled ? (
+                                    <span
+                                      className={`w-6 h-6 rounded-full flex items-center justify-center shadow-sm transition-all ${
+                                        slidePos >= 0
+                                          ? 'bg-[#82C4A9] text-[#11221A]'
+                                          : 'bg-white/80 text-[#4F5551]'
+                                      }`}
+                                    >
+                                      {slidePos >= 0 ? (
+                                        <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+                                      ) : (
+                                        <Plus className="w-3.5 h-3.5" />
+                                      )}
                                     </span>
                                   ) : (
-                                    <span />
+                                    <button
+                                      type="button"
+                                      data-testid={`studio-bg-multi-toggle-${bg.id}`}
+                                      aria-label={`Ajouter ${bg.name} en sélection multiple`}
+                                      title="Sélectionner plusieurs images"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        setBgSlideshowEnabled(true);
+                                        setBgSlideshowIds((prev) => {
+                                          const base =
+                                            prev.length > 0
+                                              ? [...prev]
+                                              : imageBackgroundLookup.has(bgId) && bgId !== bg.id
+                                              ? [bgId]
+                                              : [];
+                                          return base.includes(bg.id) ? base : [...base, bg.id];
+                                        });
+                                      }}
+                                      className="w-6 h-6 rounded-full bg-white/85 hover:bg-[#9CE2C5] text-[#13251D] flex items-center justify-center cursor-pointer shadow-sm transition-colors"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
                                   )}
+
                                   {bg.isCustom && (
                                     <button
                                       type="button"
@@ -3891,7 +3568,531 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                         </div>
                       )}
 
-                      {/* Image / Video Background Adjustments (0 - 100) */}
+                      {/* STEP 3: SETTINGS BELOW IMAGE SELECTION (Multi-image Sequence, Transitions & Animations) */}
+                      {bgSlideshowEnabled && (
+                        <div
+                          data-testid="studio-slideshow-panel"
+                          className="rounded-2xl studio-input-inset p-3 space-y-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#1F2421]">
+                                Ordre des images sélectionnées
+                              </div>
+                              <div className="text-[10.5px] text-[#565C58]">
+                                Touchez une vignette pour prévisualiser ou réorganisez l&apos;ordre
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {resolvedSlideshowItems.length >= 2 && (
+                                <button
+                                  type="button"
+                                  data-testid="studio-slideshow-shuffle-btn"
+                                  aria-label="Mélanger l'ordre des images"
+                                  title="Mélanger l'ordre"
+                                  onClick={() => {
+                                    setBgSlideshowIds((prev) => {
+                                      const copy = [...prev];
+                                      for (let i = copy.length - 1; i > 0; i--) {
+                                        const j = Math.floor(Math.random() * (i + 1));
+                                        [copy[i], copy[j]] = [copy[j], copy[i]];
+                                      }
+                                      return copy;
+                                    });
+                                  }}
+                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#4F5551] hover:text-[#1F2421] flex items-center justify-center cursor-pointer"
+                                >
+                                  <Shuffle className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {resolvedSlideshowItems.length > 0 && (
+                                <button
+                                  type="button"
+                                  data-testid="studio-slideshow-clear-btn"
+                                  aria-label="Vider la séquence d'images"
+                                  title="Tout retirer"
+                                  onClick={() => setBgSlideshowIds([])}
+                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#9B3431] hover:bg-[#EE9B98]/40 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Ordered Images Strip */}
+                          {resolvedSlideshowItems.length === 0 ? (
+                            <div className="rounded-xl border border-dashed border-[#C7C3B8] py-4 px-3 text-center text-[11px] text-[#565C58]">
+                              Sélectionnez deux images ou plus dans la galerie ci-dessus.
+                            </div>
+                          ) : (
+                            <div
+                              data-testid="studio-slideshow-sequence"
+                              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+                            >
+                              {resolvedSlideshowItems.map((item, idx) => (
+                                <div
+                                  key={`${item.id}-${idx}`}
+                                  className="shrink-0 w-[68px] rounded-xl bg-white/80 ring-1 ring-[#C6C3BA] p-1 space-y-1 shadow-sm"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (simStatus === 'playing') return;
+                                      const total = Math.max(1, activeTimeline.totalDurationSec);
+                                      const n = resolvedSlideshowItems.length;
+                                      const targetSec =
+                                        bgSlideshowTimingMode === 'interval'
+                                          ? Math.min(total - 0.1, idx * bgSlideshowIntervalSec + 0.1)
+                                          : Math.min(total - 0.1, (idx / Math.max(1, n)) * total + 0.05);
+                                      handleSeekSimulation(Math.max(0, targetSec), { explicit: false });
+                                    }}
+                                    title={item.name}
+                                    className="relative w-full aspect-[4/5] rounded-lg overflow-hidden block cursor-pointer"
+                                  >
+                                    <img
+                                      src={item.thumbUrl || item.url}
+                                      alt={item.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </button>
+                                  <div className="flex items-center justify-between gap-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0}
+                                      aria-label="Déplacer l'image à gauche"
+                                      onClick={() => {
+                                        setBgSlideshowIds((prev) => {
+                                          if (idx <= 0 || idx >= prev.length) return prev;
+                                          const copy = [...prev];
+                                          [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                          return copy;
+                                        });
+                                      }}
+                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                                    >
+                                      <ChevronLeft className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label="Retirer l'image"
+                                      onClick={() => {
+                                        setBgSlideshowIds((prev) =>
+                                          prev.filter((_, i) => i !== idx)
+                                        );
+                                      }}
+                                      className="w-5 h-5 rounded-full hover:bg-[#EE9B98]/50 text-[#9B3431] flex items-center justify-center cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === resolvedSlideshowItems.length - 1}
+                                      aria-label="Déplacer l'image à droite"
+                                      onClick={() => {
+                                        setBgSlideshowIds((prev) => {
+                                          if (idx < 0 || idx >= prev.length - 1) return prev;
+                                          const copy = [...prev];
+                                          [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                                          return copy;
+                                        });
+                                      }}
+                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                                    >
+                                      <ChevronRight className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Cadence des images */}
+                          <div className="space-y-1.5 pt-2 border-t border-[#D4D1C8]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#565C58] inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3 text-[#1B573E]" />
+                                <span>Rythme des images</span>
+                              </span>
+                              <span className="text-[10.5px] font-mono font-semibold text-[#1B573E] tabular-nums">
+                                {bgSlideshowTimingMode === 'even' && resolvedSlideshowItems.length > 0
+                                  ? `~${(
+                                      activeTimeline.totalDurationSec /
+                                      Math.max(1, resolvedSlideshowItems.length)
+                                    ).toFixed(1)}s / image`
+                                  : bgSlideshowTimingMode === 'per_verse'
+                                  ? 'Par verset'
+                                  : `${bgSlideshowIntervalSec}s`}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                              {[
+                                { id: 'even' as const, label: 'Uniforme' },
+                                { id: 'per_verse' as const, label: 'Par verset' },
+                                { id: 'interval' as const, label: 'Intervalle' },
+                              ].map((modeOpt) => (
+                                <button
+                                  key={modeOpt.id}
+                                  type="button"
+                                  data-testid={`studio-slideshow-timing-${modeOpt.id}`}
+                                  onClick={() => setBgSlideshowTimingMode(modeOpt.id)}
+                                  className={`h-7 rounded-full cursor-pointer transition-all truncate ${
+                                    bgSlideshowTimingMode === modeOpt.id
+                                      ? 'studio-pill-mint'
+                                      : 'text-[#4F5551] hover:text-[#1F2421]'
+                                  }`}
+                                >
+                                  {modeOpt.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {bgSlideshowTimingMode === 'interval' && (
+                              <label className="grid grid-cols-[90px_1fr_38px] items-center gap-2 pt-1 cursor-pointer">
+                                <span className="text-[11px] font-semibold text-[#4F5551]">
+                                  Par image
+                                </span>
+                                <input
+                                  type="range"
+                                  data-testid="studio-slideshow-interval-slider"
+                                  min={2}
+                                  max={30}
+                                  step={0.5}
+                                  value={bgSlideshowIntervalSec}
+                                  onChange={(e) =>
+                                    setBgSlideshowIntervalSec(
+                                      clampSlideshowIntervalSec(Number(e.target.value))
+                                    )
+                                  }
+                                  className="w-full studio-range-mint cursor-pointer"
+                                />
+                                <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                                  {bgSlideshowIntervalSec}s
+                                </span>
+                              </label>
+                            )}
+                          </div>
+
+                          {/* Smooth & Gentle Transitions (No Numbers in UI) */}
+                          <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1">
+                                <Sparkles className="w-3 h-3 text-[#1B573E]" />
+                                <span>Transitions fluides &amp; douces</span>
+                              </span>
+                              <span className="text-[10.5px] font-semibold text-[#1B573E] truncate max-w-[50%]">
+                                {getQuranTransitionLabel(bgSlideshowTransitionMode)}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                              <button
+                                type="button"
+                                data-testid="studio-transition-mode-auto-cycle"
+                                onClick={() => setBgSlideshowTransitionMode('auto_cycle')}
+                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                                  bgSlideshowTransitionMode === 'auto_cycle'
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                Cycle fluide
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="studio-transition-mode-auto-random"
+                                onClick={() => setBgSlideshowTransitionMode('auto_random')}
+                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                                  bgSlideshowTransitionMode === 'auto_random'
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                Aléatoire
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="studio-transition-mode-fixed"
+                                onClick={() => {
+                                  if (
+                                    bgSlideshowTransitionMode === 'auto_cycle' ||
+                                    bgSlideshowTransitionMode === 'auto_random'
+                                  ) {
+                                    setBgSlideshowTransitionMode('silk_crossfade');
+                                  }
+                                }}
+                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                                  bgSlideshowTransitionMode !== 'auto_cycle' &&
+                                  bgSlideshowTransitionMode !== 'auto_random'
+                                    ? 'studio-pill-mint'
+                                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                                }`}
+                              >
+                                Au choix
+                              </button>
+                            </div>
+
+                            <label className="grid grid-cols-[106px_1fr_38px] items-center gap-2 cursor-pointer">
+                              <span className="text-[11px] font-semibold text-[#4F5551]">
+                                Douceur
+                              </span>
+                              <input
+                                type="range"
+                                data-testid="studio-slideshow-transition-duration-slider"
+                                min={0.4}
+                                max={4.0}
+                                step={0.1}
+                                value={bgSlideshowTransitionDurationSec}
+                                onChange={(e) =>
+                                  setBgSlideshowTransitionDurationSec(
+                                    clampSlideshowTransitionDurationSec(Number(e.target.value))
+                                  )
+                                }
+                                className="w-full studio-range-mint cursor-pointer"
+                              />
+                              <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                                {bgSlideshowTransitionDurationSec.toFixed(1)}s
+                              </span>
+                            </label>
+
+                            {/* Category filter chips */}
+                            <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-semibold">
+                              {QURAN_TRANSITION_CATEGORIES.map((cat) => (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  onClick={() => setTransitionCategoryFilter(cat.id)}
+                                  className={`h-6 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                                    transitionCategoryFilter === cat.id
+                                      ? 'studio-pill-mint'
+                                      : 'studio-pill-raised text-[#4F5551]'
+                                  }`}
+                                >
+                                  {cat.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Transitions Grid */}
+                            <div
+                              data-testid="studio-transitions-grid"
+                              className="grid grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto no-scrollbar pr-0.5"
+                            >
+                              {QURAN_IMAGE_TRANSITIONS.filter(
+                                (tr) =>
+                                  transitionCategoryFilter === 'all' ||
+                                  tr.category === transitionCategoryFilter
+                              ).map((tr) => {
+                                const selected = bgSlideshowTransitionMode === tr.id;
+                                return (
+                                  <button
+                                    key={tr.id}
+                                    type="button"
+                                    data-testid={`studio-transition-item-${tr.id}`}
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setBgSlideshowTransitionMode(tr.id);
+                                      if (
+                                        simStatus !== 'playing' &&
+                                        resolvedSlideshowItems.length >= 2
+                                      ) {
+                                        const total = Math.max(
+                                          1,
+                                          activeTimeline.totalDurationSec
+                                        );
+                                        const cutEnd =
+                                          bgSlideshowTimingMode === 'per_verse' &&
+                                          activeTimeline.segments.length >= 2
+                                            ? activeTimeline.segments[0].endSec
+                                            : bgSlideshowTimingMode === 'interval'
+                                            ? Math.min(total, bgSlideshowIntervalSec)
+                                            : total / resolvedSlideshowItems.length;
+                                        const effDur = Math.min(
+                                          bgSlideshowTransitionDurationSec,
+                                          cutEnd * 0.45
+                                        );
+                                        const previewMidSec = Math.max(
+                                          0,
+                                          cutEnd - effDur * 0.5
+                                        );
+                                        handleSeekSimulation(previewMidSec, { explicit: false });
+                                      }
+                                    }}
+                                    className={`px-2.5 py-2 rounded-xl text-left cursor-pointer transition-all ${
+                                      selected
+                                        ? 'studio-pill-mint'
+                                        : 'bg-white/75 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-[11px] font-bold truncate">
+                                        {tr.label}
+                                      </span>
+                                      {selected && (
+                                        <Check className="w-3 h-3 stroke-[2.75] shrink-0 text-[#13251D]" />
+                                      )}
+                                    </div>
+                                    <div className="text-[9.5px] opacity-75 truncate mt-0.5">
+                                      {tr.description}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Background Animations (Zoom respirant + 10 continuous motion styles, no numbers) */}
+                      {activeMediaKind === 'image' && (
+                        <div
+                          data-testid="studio-bg-animations-panel"
+                          className="pt-3 border-t border-[#D4D1C8] space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
+                              <Sparkles className="w-3.5 h-3.5 text-[#1B573E]" />
+                              <span>Animations du fond</span>
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={bgImageMotion}
+                              data-testid="studio-bg-motion-checkbox"
+                              onClick={() => setBgImageMotion((prev) => !prev)}
+                              className={`h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+                                bgImageMotion
+                                  ? 'studio-pill-mint'
+                                  : 'studio-pill-raised text-[#4F5551]'
+                              }`}
+                            >
+                              {bgImageMotion && (
+                                <Check className="w-3 h-3 stroke-[2.75] text-[#13251D]" />
+                              )}
+                              <span>{bgImageMotion ? 'Activée' : 'Désactivée'}</span>
+                            </button>
+                          </div>
+
+                          <div
+                            data-testid="studio-bg-animations-grid"
+                            className="grid grid-cols-2 gap-1.5 max-h-[225px] overflow-y-auto no-scrollbar pr-0.5"
+                          >
+                            {QURAN_BACKGROUND_ANIMATIONS.map((anim) => {
+                              const isCurrentStyle = bgMotionStyle === anim.id;
+                              const isHighlighted = bgImageMotion && isCurrentStyle;
+                              return (
+                                <button
+                                  key={anim.id}
+                                  type="button"
+                                  data-testid={`studio-bg-anim-${anim.id}`}
+                                  aria-pressed={isHighlighted}
+                                  onClick={() => {
+                                    setBgMotionStyle(anim.id);
+                                    if (!bgImageMotion) {
+                                      setBgImageMotion(true);
+                                    }
+                                  }}
+                                  className={`p-2 rounded-2xl text-left cursor-pointer transition-all flex items-start gap-2 ${
+                                    isHighlighted
+                                      ? 'studio-pill-mint'
+                                      : isCurrentStyle
+                                      ? 'bg-white/90 ring-2 ring-[#82C4A9]/65 text-[#1F2421]'
+                                      : 'bg-white/75 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
+                                  }`}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-7 h-7 rounded-xl shrink-0 flex items-center justify-center ${
+                                      isHighlighted
+                                        ? 'bg-[#13251D]/12 text-[#13251D]'
+                                        : 'bg-[#EAE8E1] text-[#1B573E]'
+                                    }`}
+                                  >
+                                    {anim.id === 'zoom_breath' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <circle cx="12" cy="12" r="4" />
+                                        <path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'ken_burns_slow_in' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <rect x="4" y="4" width="16" height="16" rx="3" opacity="0.45" />
+                                        <rect x="8" y="8" width="8" height="8" rx="2" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'ken_burns_slow_out' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <rect x="7" y="7" width="10" height="10" rx="2" opacity="0.45" />
+                                        <rect x="4" y="4" width="16" height="16" rx="3" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'horizon_drift' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M4 12h16M16 8l4 4-4 4M8 8l-4 4 4 4" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'celestial_rise' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M12 19V5M7 10l5-5 5 5" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'floating_cloud' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M4 14c3-5 6 5 8 0s5 5 8 0" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'pendulum_sway' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M5 17c4 3 10 3 14 0" />
+                                        <path d="M12 5v9" />
+                                        <circle cx="12" cy="15.5" r="2" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'diagonal_voyage' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M6 18L18 6M11 6h7v7" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'lantern_pulse' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <circle cx="12" cy="12" r="3.5" />
+                                        <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'orbit_cinema' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <ellipse cx="12" cy="12" rx="8" ry="4.5" transform="rotate(-24 12 12)" />
+                                        <circle cx="17.5" cy="8.5" r="1.5" />
+                                      </svg>
+                                    )}
+                                    {anim.id === 'mirage_shimmer' && (
+                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M4 9c2.5-2.5 5.5 2.5 8 0s5.5 2.5 8 0M4 15c2.5-2.5 5.5 2.5 8 0s5.5 2.5 8 0" />
+                                      </svg>
+                                    )}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-[11px] font-bold leading-tight truncate">
+                                        {anim.label}
+                                      </span>
+                                      {isHighlighted && (
+                                        <Check className="w-3 h-3 stroke-[2.75] shrink-0 text-[#13251D]" />
+                                      )}
+                                    </div>
+                                    <div className="text-[9.5px] opacity-75 leading-snug line-clamp-2 mt-0.5">
+                                      {anim.description}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Image / Video Background Adjustments */}
                       {activeMediaKind !== 'solid' && (
                         <div
                           data-testid="studio-bg-adjustments-panel"
@@ -3899,7 +4100,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-bold text-[#1F2421]">
-                              Réglages du fond (0–100)
+                              Réglages du fond
                             </span>
                             {(bgBrightness !== 50 || bgSharpness !== 50 || bgContrast !== 50) && (
                               <button
@@ -3962,38 +4163,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                               </label>
                             ))}
                           </div>
-
-                          {activeMediaKind === 'image' && (
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={bgImageMotion}
-                              data-testid="studio-bg-motion-checkbox"
-                              onClick={() => setBgImageMotion((prev) => !prev)}
-                              className={`w-full mt-1 px-3 py-2.5 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all ${
-                                bgImageMotion ? 'studio-pill-mint' : 'studio-pill-raised'
-                              }`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all ${
-                                  bgImageMotion
-                                    ? 'bg-[#1B573E] text-white shadow-sm'
-                                    : 'bg-white/85 border border-[#B8B5AC] text-transparent'
-                                }`}
-                              >
-                                <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11.5px] font-bold text-[#1F2421] leading-tight">
-                                  Mouvement doux (zoom / dézoom)
-                                </div>
-                                <div className="text-[10px] text-[#565C58] leading-tight mt-0.5">
-                                  Légers va-et-vient lents sur l&apos;image jusqu&apos;à la fin de la vidéo
-                                </div>
-                              </div>
-                            </button>
-                          )}
                         </div>
                       )}
                     </>

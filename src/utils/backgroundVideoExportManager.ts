@@ -23,6 +23,7 @@ import {
   renderVideoCanvasFrame,
 } from './canvasVideoRenderer';
 import {
+  QuranBackgroundAnimationId,
   QuranSlideshowTimingMode,
   QuranTransitionSelectionMode,
 } from './quranImageTransitions';
@@ -116,6 +117,7 @@ export interface StartBackgroundVideoExportParams {
   bgSharpness: number;
   bgContrast: number;
   bgImageMotion: boolean;
+  bgMotionStyle?: QuranBackgroundAnimationId;
   textShadowBoost: boolean;
   arabicTextColor: string | null;
   phoneticsTextColor: string | null;
@@ -1086,6 +1088,7 @@ export async function startBackgroundVideoExport(
       bgSharpness: params.bgSharpness,
       bgContrast: params.bgContrast,
       bgImageMotion: params.bgImageMotion,
+      bgMotionStyle: params.bgMotionStyle,
       textShadowBoost: params.textShadowBoost,
       arabicTextColor: params.arabicTextColor,
       phoneticsTextColor: params.phoneticsTextColor,

@@ -62,6 +62,7 @@ export const STUDIO_TEXT_COLOR_SWATCHES: Array<{ label: string; hex: string }> =
 
 import type { QuizNarratorSettings } from './quizNarration';
 import type {
+  QuranBackgroundAnimationId,
   QuranSlideshowTimingMode,
   QuranTransitionSelectionMode,
 } from './quranImageTransitions';
@@ -89,6 +90,7 @@ export interface StudioBgPreferences {
   bgSharpness?: number;
   bgContrast?: number;
   bgImageMotion?: boolean;
+  bgMotionStyle?: QuranBackgroundAnimationId;
   videoFormatId?: string;
   videoQualityId?: string;
   flowMode?: string;

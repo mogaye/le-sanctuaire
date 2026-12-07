@@ -947,6 +947,62 @@ test('renderVideoCanvasFrame switches smoothly across many slideshow images with
   assert.deepEqual(atEnd, [slides[9]]);
 });
 
+test('background animation remains continuous across transition cut boundary without scale or position snap', () => {
+  const ayahs = [
+    { num: 1, ar: 'بِسْمِ ٱللَّهِ', tr: 'Bismillah', fr: 'Au nom d Allah' },
+    { num: 2, ar: 'ٱلْحَمْدُ لِلَّهِ', tr: 'Alhamdulillah', fr: 'Louange a Allah' },
+  ];
+  const timeline = buildContinuousTimeline(ayahs, [4.0, 4.0], 1); // 8.0s total -> cut at 4.0s
+  const slides: any[] = [
+    { id: 's0', width: 1080, height: 1920 },
+    { id: 's1', width: 1080, height: 1920 },
+  ];
+
+  const captureSlideDrawRect = (atSec: number, targetImg: any) => {
+    const calls: Array<{ img: any; x: number; y: number; w: number; h: number }> = [];
+    const { ctx } = createMockCanvasContext();
+    (ctx as any).drawImage = (img: any, x: number, y: number, w: number, h: number) => {
+      calls.push({ img, x, y, w, h });
+    };
+    const opts: VideoCanvasRenderOptions = {
+      width: 1080,
+      height: 1920,
+      surahName: 'Al-Fatiha',
+      surahNumber: 1,
+      startAyah: 1,
+      endAyah: 2,
+      isLightSurface: false,
+      bgImage: slides[0],
+      bgSlideshowImages: slides,
+      bgSlideshowTimingMode: 'even',
+      bgSlideshowTransitionMode: 'ken_burns_in',
+      bgSlideshowTransitionDurationSec: 1.0,
+      bgImageMotion: true,
+      bgMotionStyle: 'diagonal_voyage',
+      showArabic: true,
+      useTajweed: false,
+      showPhonetics: true,
+      showFrench: true,
+      showSurahHeader: false,
+      textScale: 'standard',
+      flowMode: 'teleprompter',
+      reciterName: 'Alafasy',
+    };
+    const layout = precomputeVideoCanvasLayout(ctx, ayahs, opts);
+    renderVideoCanvasFrame(ctx, layout, timeline, atSec, opts);
+    return calls.find((c) => c.img === targetImg) || null;
+  };
+
+  // Frame 1ms before cut ends vs frame 1ms after cut finishes -> zero snap!
+  const justBeforeCutEnd = captureSlideDrawRect(3.998, slides[1]);
+  const justAfterCutEnd = captureSlideDrawRect(4.002, slides[1]);
+  assert.ok(justBeforeCutEnd && justAfterCutEnd);
+  assert.ok(Math.abs(justBeforeCutEnd.w - justAfterCutEnd.w) < 2);
+  assert.ok(Math.abs(justBeforeCutEnd.h - justAfterCutEnd.h) < 2);
+  assert.ok(Math.abs(justBeforeCutEnd.x - justAfterCutEnd.x) < 2);
+  assert.ok(Math.abs(justBeforeCutEnd.y - justAfterCutEnd.y) < 2);
+});
+
 
 
 

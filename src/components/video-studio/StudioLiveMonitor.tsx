@@ -36,6 +36,7 @@ import {
   renderVideoCanvasFrame,
 } from '../../utils/canvasVideoRenderer';
 import {
+  QuranBackgroundAnimationId,
   QuranSlideshowTimingMode,
   QuranTransitionSelectionMode,
 } from '../../utils/quranImageTransitions';
@@ -88,6 +89,7 @@ interface StudioLiveMonitorProps {
   bgSharpness: number;
   bgContrast: number;
   bgImageMotion: boolean;
+  bgMotionStyle?: QuranBackgroundAnimationId;
   textShadowBoost: boolean;
   arabicTextColor: string | null;
   phoneticsTextColor: string | null;
@@ -169,6 +171,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   bgSharpness,
   bgContrast,
   bgImageMotion,
+  bgMotionStyle = 'zoom_breath',
   textShadowBoost,
   arabicTextColor,
   phoneticsTextColor,
@@ -427,6 +430,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       bgSharpness,
       bgContrast,
       bgImageMotion,
+      bgMotionStyle,
       textShadowBoost,
       arabicTextColor,
       phoneticsTextColor,
@@ -467,6 +471,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       bgSharpness,
       bgContrast,
       bgImageMotion,
+      bgMotionStyle,
       textShadowBoost,
       arabicTextColor,
       phoneticsTextColor,
