@@ -113,6 +113,16 @@ export interface StudioBgPreferences {
   flowMode?: string;
   customLogoDataUrl?: string | null;
   customLogoName?: string | null;
+  voiceNoteConfig?: {
+    headerLabel: string;
+    messageText: string;
+    transcriptLabel: string;
+    footerLabel: string;
+    themeId: string;
+    accentColor: string;
+    showSpeedBadge: boolean;
+    showTranscriptLabel: boolean;
+  };
 }
 
 export function computeOptimizedImageDimensions(

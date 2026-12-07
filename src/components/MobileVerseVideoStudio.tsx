@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   Shuffle,
   Clock,
+  AudioLines,
 } from 'lucide-react';
 import {
   QuizQuestionItem,
@@ -159,10 +160,27 @@ import {
   clampBackgroundAdjustment,
 } from '../utils/studioMediaLibrary';
 import { StudioTemplateGrid } from './video-studio/StudioTemplateGrid';
+import { VoiceNoteBuilderPanel } from './video-studio/VoiceNoteBuilderPanel';
+import { VoiceNoteDesignPanel } from './video-studio/VoiceNoteDesignPanel';
 import {
   StudioDirectDownloadState,
   StudioLiveMonitor,
 } from './video-studio/StudioLiveMonitor';
+import {
+  VoiceNoteCanvasRenderConfig,
+  renderVoiceNoteCanvasFrame,
+} from '../utils/voiceNoteCanvasRenderer';
+import {
+  DEFAULT_VOICE_NOTE_CONFIG,
+  ImportedVoiceAudioItem,
+  VoiceNoteConfig,
+  buildVoiceNoteTimeline,
+  cloneAudioBufferChannels,
+  deleteSavedVoiceAudio,
+  importAndSaveVoiceAudioFile,
+  isSupportedVoiceAudioFile,
+  loadSavedVoiceAudioLibrary,
+} from '../utils/voiceNoteUtils';
 
 interface MobileVerseVideoStudioProps {
   isOpen: boolean;
@@ -297,8 +315,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   }, [planRules.id, userEmail]);
 
   const baseAspectFormat = useMemo(
-    () => getVideoFormatPreset(videoFormatId, !isPcMode),
-    [videoFormatId, isPcMode]
+    () => getVideoFormatPreset(videoFormatId, false),
+    [videoFormatId]
   );
 
   const activeFormat = useMemo(
@@ -309,6 +327,23 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [activeTab, setActiveTab] = useState<StudioTab>('verses_audio');
   const [contentMode, setContentMode] = useState<StudioContentMode>('quran');
   const isQuizMode = contentMode === 'quiz';
+  const isVoiceNoteMode = contentMode === 'voice_note';
+
+  const [voiceNoteConfig, setVoiceNoteConfig] = useState<VoiceNoteConfig>(() => {
+    const prefs = loadStudioBgPreferences();
+    if (prefs.voiceNoteConfig && typeof prefs.voiceNoteConfig === 'object') {
+      return {
+        ...DEFAULT_VOICE_NOTE_CONFIG,
+        ...prefs.voiceNoteConfig,
+        themeId: (prefs.voiceNoteConfig.themeId as VoiceNoteConfig['themeId']) || DEFAULT_VOICE_NOTE_CONFIG.themeId,
+      };
+    }
+    return DEFAULT_VOICE_NOTE_CONFIG;
+  });
+  const [voiceAudioLibrary, setVoiceAudioLibrary] = useState<ImportedVoiceAudioItem[]>([]);
+  const [activeVoiceAudioId, setActiveVoiceAudioId] = useState<string | null>(null);
+  const [isImportingVoiceAudio, setIsImportingVoiceAudio] = useState<boolean>(false);
+  const [voiceAudioImportError, setVoiceAudioImportError] = useState<string | null>(null);
 
   const [quizTitle, setQuizTitle] = useState<string>('Quiz Islam');
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(() =>
@@ -616,6 +651,24 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     };
   }, [isOpen]);
 
+  // Load saved imported voice audios when studio opens
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    loadSavedVoiceAudioLibrary()
+      .then((items) => {
+        if (!active || items.length === 0) return;
+        setVoiceAudioLibrary(items);
+        setActiveVoiceAudioId((prev) =>
+          prev && items.some((a) => a.id === prev) ? prev : items[0].id
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
   // Persist user preferences
   useEffect(() => {
     saveStudioBgPreferences({
@@ -651,6 +704,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       flowMode,
       customLogoDataUrl: customLogoUrl,
       customLogoName,
+      voiceNoteConfig,
     });
   }, [
     bgId,
@@ -684,6 +738,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     flowMode,
     customLogoUrl,
     customLogoName,
+    voiceNoteConfig,
   ]);
 
   // Initialize selection strictly on closed -> open transition
@@ -1368,14 +1423,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   }, [bgSlideshowIds, imageBackgroundLookup]);
 
   const isSlideshowActive =
-    !isQuizMode && bgSlideshowEnabled && resolvedSlideshowItems.length > 0;
+    !isQuizMode &&
+    (!isVoiceNoteMode || voiceNoteConfig.themeId === 'transparent_glass') &&
+    bgSlideshowEnabled &&
+    resolvedSlideshowItems.length > 0;
 
   const activeSlideshowUrls = useMemo(
     () => (isSlideshowActive ? resolvedSlideshowItems.map((it) => it.url) : []),
     [isSlideshowActive, resolvedSlideshowItems]
   );
 
-  const activeMediaKind: 'video' | 'image' | 'solid' = isQuizMode
+  const isVoiceNoteSolidTheme =
+    isVoiceNoteMode && voiceNoteConfig.themeId !== 'transparent_glass';
+
+  const activeMediaKind: 'video' | 'image' | 'solid' = isQuizMode || isVoiceNoteSolidTheme
     ? 'solid'
     : isSlideshowActive
     ? 'image'
@@ -1384,7 +1445,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     : activeVerticalBg || active4kBg
     ? 'image'
     : 'solid';
-  const activeMediaUrl: string | null = isQuizMode
+  const activeMediaUrl: string | null = isQuizMode || isVoiceNoteSolidTheme
     ? null
     : isSlideshowActive
     ? resolvedSlideshowItems[0]?.url || null
@@ -1578,7 +1639,67 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [quizQuestions, quizThinkSec, quizRevealSec, paceMultiplier, quizOrderedSteps]
   );
 
-  const activeTimeline = isQuizMode ? quizTimeline : timeline;
+  const activeVoiceAudio = useMemo(
+    () =>
+      voiceAudioLibrary.find((a) => a.id === activeVoiceAudioId) ||
+      voiceAudioLibrary[0] ||
+      null,
+    [voiceAudioLibrary, activeVoiceAudioId]
+  );
+
+  const voiceNoteTimeline = useMemo(
+    () => buildVoiceNoteTimeline(activeVoiceAudio?.durationSec || 12, paceMultiplier),
+    [activeVoiceAudio?.durationSec, paceMultiplier]
+  );
+
+  const voiceNoteRenderConfig: VoiceNoteCanvasRenderConfig = useMemo(
+    () => ({
+      voiceNote: voiceNoteConfig,
+      peaks: activeVoiceAudio?.peaks || [],
+      durationSec: voiceNoteTimeline.totalDurationSec,
+      paceMultiplier,
+    }),
+    [voiceNoteConfig, activeVoiceAudio?.peaks, voiceNoteTimeline.totalDurationSec, paceMultiplier]
+  );
+
+  const voiceNoteRenderConfigRef = useRef<VoiceNoteCanvasRenderConfig>(voiceNoteRenderConfig);
+  voiceNoteRenderConfigRef.current = voiceNoteRenderConfig;
+  const isVoiceNoteModeRef = useRef<boolean>(isVoiceNoteMode);
+  isVoiceNoteModeRef.current = isVoiceNoteMode;
+
+  const voiceNoteCustomRenderFrame = useMemo(() => {
+    if (!isVoiceNoteMode) return undefined;
+    return (
+      ctx: CanvasRenderingContext2D,
+      tSec: number,
+      opts: VideoCanvasRenderOptions
+    ) => {
+      renderVoiceNoteCanvasFrame(ctx, voiceNoteRenderConfig, voiceNoteTimeline, tSec, opts);
+    };
+  }, [isVoiceNoteMode, voiceNoteRenderConfig, voiceNoteTimeline]);
+
+  const voiceNoteSignature = useMemo(
+    () =>
+      [
+        activeVoiceAudio?.id || 'none',
+        activeVoiceAudio?.durationSec || 0,
+        voiceNoteConfig.headerLabel,
+        voiceNoteConfig.messageText,
+        voiceNoteConfig.transcriptLabel,
+        voiceNoteConfig.footerLabel,
+        voiceNoteConfig.themeId,
+        voiceNoteConfig.accentColor,
+        voiceNoteConfig.showSpeedBadge ? '1' : '0',
+        voiceNoteConfig.showTranscriptLabel ? '1' : '0',
+      ].join('~'),
+    [activeVoiceAudio?.id, activeVoiceAudio?.durationSec, voiceNoteConfig]
+  );
+
+  const activeTimeline = isVoiceNoteMode
+    ? voiceNoteTimeline
+    : isQuizMode
+    ? quizTimeline
+    : timeline;
   simTimelineRef.current = activeTimeline;
 
   const quizRenderConfig: QuizCanvasRenderConfig = useMemo(
@@ -1655,10 +1776,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const currentSimKey = useMemo(
     () =>
-      isQuizMode
+      isVoiceNoteMode
+        ? `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}`
+        : isQuizMode
         ? `quiz__${quizSignature}__${paceMultiplier}`
         : `${sequenceSignature}__${reciterId}__${durationMode}__${targetCustomVideoDurationSec}`,
     [
+      isVoiceNoteMode,
+      activeVoiceAudio?.id,
       isQuizMode,
       quizSignature,
       paceMultiplier,
@@ -1728,6 +1853,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     () =>
       [
         currentSimKey,
+        contentMode,
+        voiceNoteSignature,
         videoFormatId,
         videoQualityId,
         bgId,
@@ -1908,6 +2035,47 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setCustomLogoName(null);
   };
 
+  const handleImportVoiceAudioFile = useCallback(async (file: File) => {
+    if (!isSupportedVoiceAudioFile(file.name, file.type)) {
+      setVoiceAudioImportError('Format audio non reconnu. Utilisez MP3, M4A, WAV, AAC ou OGG.');
+      return;
+    }
+    setIsImportingVoiceAudio(true);
+    setVoiceAudioImportError(null);
+    stopSimulationPlayback();
+    setSimStatus('idle');
+    setSimTimeSec(0);
+    hasExplicitPlaybackSeekRef.current = false;
+    try {
+      const imported = await importAndSaveVoiceAudioFile(file, audioCtxRef.current);
+      setVoiceAudioLibrary((prev) => [imported, ...prev.filter((it) => it.id !== imported.id)]);
+      setActiveVoiceAudioId(imported.id);
+    } catch (err: any) {
+      setVoiceAudioImportError(
+        err?.message || 'Impossible de décoder ce fichier audio sur cet appareil.'
+      );
+    } finally {
+      setIsImportingVoiceAudio(false);
+    }
+  }, [stopSimulationPlayback]);
+
+  const handleRemoveVoiceAudioId = useCallback(
+    (id: string) => {
+      stopSimulationPlayback();
+      setSimStatus('idle');
+      setSimTimeSec(0);
+      setVoiceAudioLibrary((prev) => {
+        const next = prev.filter((it) => it.id !== id);
+        if (activeVoiceAudioId === id) {
+          setActiveVoiceAudioId(next[0]?.id || null);
+        }
+        return next;
+      });
+      deleteSavedVoiceAudio(id).catch(() => {});
+    },
+    [activeVoiceAudioId, stopSimulationPlayback]
+  );
+
   // =========================================================================
   // INLINE SIMULATION ENGINE (plays directly inside StudioLiveMonitor)
   // =========================================================================
@@ -1936,7 +2104,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         bgMotionStyle,
         bgVideo: simMediaRef.current.bgVideo,
       };
-      if (isQuizModeRef.current) {
+      if (isVoiceNoteModeRef.current) {
+        renderVoiceNoteCanvasFrame(
+          ctx2d,
+          voiceNoteRenderConfigRef.current,
+          currentTl,
+          atSec,
+          frameOpts
+        );
+      } else if (isQuizModeRef.current) {
         renderQuizCanvasFrame(
           ctx2d,
           quizRenderConfigRef.current,
@@ -2050,7 +2226,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const handleToggleSimulationPlay = async () => {
     if (
-      (isQuizMode ? quizQuestions.length === 0 : baseVideoSequence.length === 0) ||
+      (isVoiceNoteMode
+        ? !activeVoiceAudio
+        : isQuizMode
+        ? quizQuestions.length === 0
+        : baseVideoSequence.length === 0) ||
       downloadStatus === 'preparing'
     ) {
       return;
@@ -2086,6 +2266,27 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (startOffset === 0 && simTimeSec !== 0) {
       setSimTimeSec(0);
       drawSimFrameAt(0);
+    }
+
+    if (isVoiceNoteMode && activeVoiceAudio) {
+      const voiceDecoded: DecodedVerseBuffer[] = [
+        {
+          ayahNum: 1,
+          buffer: activeVoiceAudio.buffer,
+          trimStartSec: 0,
+          effectiveDurationSec: activeVoiceAudio.durationSec,
+        },
+      ];
+      decodedBuffersRef.current = voiceDecoded;
+      decodedSimKeyRef.current = currentSimKey;
+      simTimelineRef.current = voiceNoteTimeline;
+      beginInlineSimulationFromOffset(
+        ctx,
+        voiceDecoded,
+        voiceNoteTimeline,
+        Math.min(startOffset, Math.max(0, voiceNoteTimeline.totalDurationSec - 0.1))
+      );
+      return;
     }
 
     if (decodedSimKeyRef.current === currentSimKey && decodedBuffersRef.current.length > 0) {
@@ -2327,7 +2528,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const startDirectDownload = async () => {
     if (
-      (isQuizMode ? quizQuestions.length === 0 : baseVideoSequence.length === 0) ||
+      (isVoiceNoteMode
+        ? !activeVoiceAudio
+        : isQuizMode
+        ? quizQuestions.length === 0
+        : baseVideoSequence.length === 0) ||
       downloadStatus === 'preparing'
     ) {
       return;
@@ -2338,7 +2543,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       email: userEmail,
       planId: planRules.id,
       videosUsedThisMonth: effectiveVideosUsed,
-      verseCount: isQuizMode ? quizQuestions.length : totalSelectedVerses,
+      verseCount: isVoiceNoteMode ? 1 : isQuizMode ? quizQuestions.length : totalSelectedVerses,
       qualityId: videoQualityId as any,
       hasCustomLogo: Boolean(effectiveCustomLogo),
     });
@@ -2359,9 +2564,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     }
 
     const activeQualityPreset = VIDEO_QUALITY_PRESETS.find((q) => q.id === videoQualityId);
+    const voiceAudioPayload =
+      isVoiceNoteMode && activeVoiceAudio
+        ? {
+            ...cloneAudioBufferChannels(activeVoiceAudio.buffer),
+            fileName: activeVoiceAudio.name,
+          }
+        : undefined;
+
     await startBackgroundVideoExport({
       configSignature,
-      summaryLabel: isQuizMode
+      summaryLabel: isVoiceNoteMode
+        ? `Note Audio — ${activeVoiceAudio?.name || 'Message'}`
+        : isQuizMode
         ? `${quizTitle.trim() || 'Quiz Islam'} (${quizQuestions.length} Q)`
         : playlistSummaryLabel,
       qualityLabel: activeQualityPreset?.shortLabel || videoQualityId.toUpperCase(),
@@ -2423,6 +2638,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       quizDesign: isQuizMode ? activeQuizDesign : undefined,
       quizBgId: isQuizMode ? quizBgId : undefined,
       quizNarrator: isQuizMode ? quizNarrator : undefined,
+      voiceNoteConfig: isVoiceNoteMode ? voiceNoteRenderConfig : undefined,
+      voiceNoteAudioPayload: voiceAudioPayload,
     });
   };
 
@@ -2509,9 +2726,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onSelectFormat={(id) => setVideoFormatId(id)}
             qualityId={videoQualityId}
             onSelectQuality={(id) => setVideoQualityId(id)}
-            ayahs={videoSequence}
+            ayahs={
+              isVoiceNoteMode
+                ? [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }]
+                : videoSequence
+            }
             timeline={activeTimeline}
-            surahName={isQuizMode ? quizTitle || 'Quiz Islam' : primarySurahMeta.name}
+            surahName={
+              isVoiceNoteMode
+                ? activeVoiceAudio?.name || 'Note Audio'
+                : isQuizMode
+                ? quizTitle || 'Quiz Islam'
+                : primarySurahMeta.name
+            }
             surahNumber={primarySurahMeta.number}
             startAyah={primaryNormalizedRange.startAyah}
             endAyah={primaryNormalizedRange.endAyah}
@@ -2551,10 +2778,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             flowMode={flowMode}
             simStatus={simStatus}
             simTimeSec={simTimeSec}
-            isLoadingVerses={isQuizMode ? false : isLoadingVerses}
-            customRenderFrame={quizCustomRenderFrame}
+            isLoadingVerses={isQuizMode || isVoiceNoteMode ? false : isLoadingVerses}
+            customRenderFrame={
+              isVoiceNoteMode ? voiceNoteCustomRenderFrame : quizCustomRenderFrame
+            }
             animateBackgroundWhenIdle={isQuizMode}
-            segmentCount={isQuizMode ? quizOrderedSteps.length : videoSequence.length}
+            segmentCount={
+              isVoiceNoteMode
+                ? activeVoiceAudio
+                  ? 1
+                  : 0
+                : isQuizMode
+                ? quizOrderedSteps.length
+                : videoSequence.length
+            }
             onTogglePlay={handleToggleSimulationPlay}
             onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
             onJumpToSegmentIndex={(idx) =>
@@ -2605,18 +2842,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             <div
               role="group"
               aria-label="Type de vidéo"
-              className="grid grid-cols-2 items-center gap-1 p-1 rounded-full studio-well-inset"
+              className="grid grid-cols-3 items-center gap-1 p-1 rounded-full studio-well-inset"
             >
               <button
                 type="button"
                 data-testid="studio-mode-quran"
-                aria-pressed={!isQuizMode}
+                aria-pressed={contentMode === 'quran'}
                 onClick={() => {
                   setContentMode('quran');
                   setPlanRestrictionNotice(null);
                 }}
-                className={`min-h-[34px] px-3 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  !isQuizMode
+                className={`min-h-[34px] px-2 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  contentMode === 'quran'
                     ? 'studio-pill-mint'
                     : 'text-[#4F5551] hover:text-[#1F2421]'
                 }`}
@@ -2633,7 +2870,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   setContentMode('quiz');
                   setPlanRestrictionNotice(null);
                 }}
-                className={`min-h-[34px] px-3 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] px-2 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   isQuizMode
                     ? 'studio-pill-mint'
                     : 'text-[#4F5551] hover:text-[#1F2421]'
@@ -2641,6 +2878,24 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               >
                 <HelpCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>Quiz Islam</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="studio-mode-voice-note"
+                aria-pressed={isVoiceNoteMode}
+                onClick={() => {
+                  setContentMode('voice_note');
+                  setPlanRestrictionNotice(null);
+                }}
+                className={`min-h-[34px] px-2 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  isVoiceNoteMode
+                    ? 'studio-pill-mint'
+                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                <AudioLines className="w-3.5 h-3.5 shrink-0" />
+                <span>Note Audio</span>
               </button>
             </div>
 
@@ -2652,13 +2907,21 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 {
                   id: 'verses_audio' as const,
                   testId: 'jump-verses-audio',
-                  label: isQuizMode ? 'Questions Quiz' : 'Sourate & Récitateur',
-                  icon: isQuizMode ? HelpCircle : BookOpen,
+                  label: isVoiceNoteMode
+                    ? 'Audio & Message'
+                    : isQuizMode
+                    ? 'Questions Quiz'
+                    : 'Sourate & Récitateur',
+                  icon: isVoiceNoteMode ? AudioLines : isQuizMode ? HelpCircle : BookOpen,
                 },
                 {
                   id: 'style_bg' as const,
                   testId: 'jump-style-bg',
-                  label: isQuizMode ? 'Style & Fond' : 'Modèle & Fond',
+                  label: isVoiceNoteMode
+                    ? 'Design & Fond'
+                    : isQuizMode
+                    ? 'Style & Fond'
+                    : 'Modèle & Fond',
                   icon: Sparkles,
                 },
               ].map((tab) => {
@@ -2783,7 +3046,30 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               </div>
             )}
 
-            {/* TAB 1: QUIZ BUILDER OR SOURATES/RÉCITATEUR */}
+            {/* TAB 1: VOICE NOTE BUILDER, QUIZ BUILDER, OR SOURATES/RÉCITATEUR */}
+            {activeTab === 'verses_audio' && isVoiceNoteMode && (
+              <VoiceNoteBuilderPanel
+                audioLibrary={voiceAudioLibrary}
+                activeAudioId={activeVoiceAudio?.id || null}
+                isImportingAudio={isImportingVoiceAudio}
+                audioImportError={voiceAudioImportError}
+                onImportAudioFile={handleImportVoiceAudioFile}
+                onSelectAudioId={(id) => {
+                  stopSimulationPlayback();
+                  setSimStatus('idle');
+                  setSimTimeSec(0);
+                  hasExplicitPlaybackSeekRef.current = false;
+                  setActiveVoiceAudioId(id);
+                }}
+                onRemoveAudioId={handleRemoveVoiceAudioId}
+                onClearImportError={() => setVoiceAudioImportError(null)}
+                config={voiceNoteConfig}
+                onChangeConfig={(patch) =>
+                  setVoiceNoteConfig((prev) => ({ ...prev, ...patch }))
+                }
+              />
+            )}
+
             {activeTab === 'verses_audio' && isQuizMode && (
               <QuizBuilderPanel
                 quizTitle={quizTitle}
@@ -2820,7 +3106,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               />
             )}
 
-            {activeTab === 'verses_audio' && !isQuizMode && (
+            {activeTab === 'verses_audio' && !isQuizMode && !isVoiceNoteMode && (
               <div className="space-y-5">
                 <div className="flex items-center justify-between gap-2">
                   <button
@@ -3122,7 +3408,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             {/* TAB 2: MODÈLE DE LECTURE & FOND */}
             {activeTab === 'style_bg' && (
               <div className="space-y-5">
-                {!isQuizMode && (
+                {isVoiceNoteMode && (
+                  <VoiceNoteDesignPanel
+                    config={voiceNoteConfig}
+                    onChangeConfig={(patch) =>
+                      setVoiceNoteConfig((prev) => ({ ...prev, ...patch }))
+                    }
+                  />
+                )}
+
+                {!isQuizMode && !isVoiceNoteMode && (
                   <>
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -3240,7 +3535,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     </div>
                   </div>
                 </div>
-                {/* FOND & SURFACE (Quiz Mode: procedural animated Islamic backgrounds; Coran Mode: image selection first, then multi-image sequence, transitions & background animations below) */}
+                {/* FOND & SURFACE (hidden in solid Voice Note themes so nothing gets mixed) */}
+                {(!isVoiceNoteMode || voiceNoteConfig.themeId === 'transparent_glass') && (
                 <section
                   data-testid="studio-bg-section"
                   className="pt-4 border-t border-[#D4D1C8] space-y-4"
@@ -4312,7 +4608,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* Row 1: Polarity + Contre-fond noir + Ombre */}
+                  {/* Row 1: Polarity + Contre-fond noir + Ombre (Coran / Quiz uniquement) */}
+                  {!isVoiceNoteMode && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <div className="text-[11px] font-semibold text-[#565C58]">Texte</div>
@@ -4380,6 +4677,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                       </div>
                     </div>
                   </div>
+                  )}
 
                   {/* Row 2: Assombrissement / Voile (0 -> 100%) */}
                   {(!isQuizMode || bgBlackBackdrop) && (
@@ -4425,6 +4723,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   )}
 
                   {/* Row 3: Custom Text Colors (Target + 10 Swatches BEFORE Color Wheel Circle) */}
+                  {!isVoiceNoteMode && (
                   <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-[#565C58]">
@@ -4541,9 +4840,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                       </label>
                     </div>
                   </div>
+                  )}
 
                   {/* Row 4: Luminous Text Contours ("Contours lumineux") */}
-                  {!isQuizMode && (
+                  {!isQuizMode && !isVoiceNoteMode && (
                     <div
                       data-testid="studio-text-glow-contour-panel"
                       className="space-y-2.5 pt-2.5 border-t border-[#D4D1C8]"
@@ -4713,6 +5013,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   )}
                 </div>
                 </section>
+                )}
               </div>
             )}
           </div>

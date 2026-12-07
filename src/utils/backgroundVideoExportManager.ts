@@ -57,6 +57,15 @@ import {
   normalizeQuizNarratorSettings,
   prepareNarratedQuizAudioAndTimeline,
 } from './quizNarration';
+import {
+  VoiceNoteCanvasRenderConfig,
+  renderVoiceNoteCanvasFrame,
+} from './voiceNoteCanvasRenderer';
+import {
+  buildVoiceNoteExportFilename,
+  buildVoiceNoteTimeline,
+  reconstructAudioBuffer,
+} from './voiceNoteUtils';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -147,6 +156,13 @@ export interface StartBackgroundVideoExportParams {
   quizDesign?: QuizVisualDesign;
   quizBgId?: string;
   quizNarrator?: QuizNarratorSettings;
+  voiceNoteConfig?: VoiceNoteCanvasRenderConfig;
+  voiceNoteAudioPayload?: {
+    channels: Float32Array[];
+    sampleRate: number;
+    durationSec: number;
+    fileName: string;
+  };
 }
 
 function isRunningInIframe(): boolean {
@@ -813,11 +829,14 @@ export async function startBackgroundVideoExport(
   initBackgroundExportLifecycle();
 
   const isQuizMode = params.contentMode === 'quiz';
+  const isVoiceNoteMode = params.contentMode === 'voice_note';
   const normalizedQuizQuestions = isQuizMode
     ? (params.quizQuestions || []).map((q, idx) => normalizeQuizQuestion(q, idx))
     : [];
   const hasExportableContent = isQuizMode
     ? normalizedQuizQuestions.length > 0
+    : isVoiceNoteMode
+    ? Boolean(params.voiceNoteAudioPayload && params.voiceNoteConfig)
     : params.baseVideoSequence.length > 0;
 
   if (!hasExportableContent || snapshot.status === 'preparing') {
@@ -950,6 +969,23 @@ export async function startBackgroundVideoExport(
 
     const audioPromise: Promise<DecodedVerseBuffer[]> = isQuizMode && quizPlanPromise
       ? quizPlanPromise.then((plan) => plan.decodedBuffers)
+      : isVoiceNoteMode && params.voiceNoteAudioPayload
+      ? Promise.resolve().then(() => {
+          const buf = reconstructAudioBuffer(
+            ctx,
+            params.voiceNoteAudioPayload!.channels,
+            params.voiceNoteAudioPayload!.sampleRate
+          );
+          return [
+            {
+              ayahNum: 1,
+              buffer: buf,
+              trimStartSec: 0,
+              effectiveDurationSec:
+                buf.duration || params.voiceNoteAudioPayload!.durationSec || 1,
+            },
+          ];
+        })
       : decodeVerseAudioSequence(
           ctx,
           params.primarySurahMeta.number,
@@ -984,7 +1020,7 @@ export async function startBackgroundVideoExport(
       return;
     }
 
-    if (!isQuizMode) {
+    if (!isQuizMode && !isVoiceNoteMode) {
       const okAudioCount = decodedBase.filter((d) => d.buffer !== null).length;
       if (okAudioCount === 0) {
         throw new Error('Audio indisponible pour ces versets.');
@@ -996,9 +1032,10 @@ export async function startBackgroundVideoExport(
     );
 
     const detectedBgDurationSec =
-      !isQuizMode && params.targetCustomVideoDurationSec > 0
+      !isQuizMode && !isVoiceNoteMode && params.targetCustomVideoDurationSec > 0
         ? params.targetCustomVideoDurationSec
         : !isQuizMode &&
+          !isVoiceNoteMode &&
           params.durationMode === 'match_video' &&
           bgVideo &&
           Number.isFinite(bgVideo.duration) &&
@@ -1006,7 +1043,7 @@ export async function startBackgroundVideoExport(
         ? bgVideo.duration
         : 0;
 
-    const expanded = isQuizMode
+    const expanded = isQuizMode || isVoiceNoteMode
       ? {
           sequence: params.baseVideoSequence,
           decodedItems: decodedBase,
@@ -1029,7 +1066,14 @@ export async function startBackgroundVideoExport(
     const exportSeq = expanded.sequence;
     const exportDecoded: DecodedVerseBuffer[] = expanded.decodedItems;
     const exactTimeline =
-      isQuizMode && quizPlan
+      isVoiceNoteMode
+        ? buildVoiceNoteTimeline(
+            decodedBase[0]?.effectiveDurationSec ||
+              params.voiceNoteAudioPayload?.durationSec ||
+              12,
+            params.paceMultiplier
+          )
+        : isQuizMode && quizPlan
         ? quizPlan.timeline
         : isQuizMode
         ? buildQuizTimeline(
@@ -1121,8 +1165,26 @@ export async function startBackgroundVideoExport(
     };
 
     const layout = precomputeVideoCanvasLayout(canvasCtx, exportSeq, renderOpts);
-    const quizRenderFrameFn =
-      isQuizMode && quizRenderConfig
+    const customRenderFrameFn =
+      isVoiceNoteMode && params.voiceNoteConfig
+        ? (
+            targetCtx: CanvasRenderingContext2D,
+            tSec: number,
+            effectiveOpts: VideoCanvasRenderOptions
+          ) => {
+            renderVoiceNoteCanvasFrame(
+              targetCtx,
+              {
+                ...params.voiceNoteConfig!,
+                durationSec: exactTimeline.totalDurationSec,
+                paceMultiplier: params.paceMultiplier,
+              },
+              exactTimeline,
+              tSec,
+              effectiveOpts
+            );
+          }
+        : isQuizMode && quizRenderConfig
         ? (
             targetCtx: CanvasRenderingContext2D,
             tSec: number,
@@ -1138,8 +1200,8 @@ export async function startBackgroundVideoExport(
           }
         : undefined;
 
-    if (quizRenderFrameFn) {
-      quizRenderFrameFn(canvasCtx, 0, renderOpts);
+    if (customRenderFrameFn) {
+      customRenderFrameFn(canvasCtx, 0, renderOpts);
     } else {
       renderVideoCanvasFrame(canvasCtx, layout, exactTimeline, 0, renderOpts);
     }
@@ -1152,7 +1214,7 @@ export async function startBackgroundVideoExport(
       canvas,
       canvasCtx,
       layout,
-      ayahs: isQuizMode ? undefined : exportSeq,
+      ayahs: isQuizMode || isVoiceNoteMode ? undefined : exportSeq,
       timeline: exactTimeline,
       renderOpts,
       audioCtx: ctx,
@@ -1160,7 +1222,7 @@ export async function startBackgroundVideoExport(
       paceMultiplier: params.paceMultiplier,
       monitorAudioDuringExport: false,
       abortSignal: abortCtrl.signal,
-      renderFrameFn: quizRenderFrameFn,
+      renderFrameFn: customRenderFrameFn,
       onProgress: (pct, _elapsedSec, statusText) => {
         if (abortCtrl.signal.aborted) return;
         const clamped = Math.max(22, Math.min(99, Math.round(pct)));
@@ -1189,7 +1251,14 @@ export async function startBackgroundVideoExport(
       exportResult.height
     );
     const objectUrl = URL.createObjectURL(exportResult.blob);
-    const nextFilename = isQuizMode
+    const nextFilename = isVoiceNoteMode
+      ? buildVoiceNoteExportFilename({
+          title: params.voiceNoteAudioPayload?.fileName || params.summaryLabel,
+          aspectLabel: params.aspectLabel,
+          extension: exportResult.extension,
+          qualityId: actualQualityId,
+        })
+      : isQuizMode
       ? buildQuizExportFilename({
           title: params.quizTitle,
           questionCount: normalizedQuizQuestions.length,
@@ -1265,6 +1334,8 @@ export async function startBackgroundVideoExport(
     if (params.userEmail) {
       const verseCount = isQuizMode
         ? normalizedQuizQuestions.length
+        : isVoiceNoteMode
+        ? 1
         : params.baseVideoSequence.filter((v) => !v.isBismillah).length || params.baseVideoSequence.length;
       const totalDur = Math.round(exactTimeline.totalDurationSec || 0);
       void recordCreatedVideo({

@@ -821,7 +821,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       }
     >
       <div className="flex items-center gap-2 flex-wrap min-w-0">
-        {isPcMode && !isFullscreenSim && (
+        {!isFullscreenSim && (
           <div
             data-testid="studio-format-selector"
             role="group"
@@ -844,7 +844,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
                   title={`Format ${fmt.aspect}`}
                   disabled={isPreparingDownload}
                   onClick={() => onSelectFormat(fmt.id)}
-                  className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap disabled:opacity-45 ${
+                  className={`h-7 px-2 sm:px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap disabled:opacity-45 ${
                     active ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
                   }`}
                 >

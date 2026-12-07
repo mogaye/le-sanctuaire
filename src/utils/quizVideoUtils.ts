@@ -13,7 +13,7 @@ import {
   buildTimelineFromQuizSteps,
 } from './quizNarration';
 
-export type StudioContentMode = 'quran' | 'quiz';
+export type StudioContentMode = 'quran' | 'quiz' | 'voice_note';
 
 export type SimulationPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended';
 
