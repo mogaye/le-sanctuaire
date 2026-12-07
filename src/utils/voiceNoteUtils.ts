@@ -1153,6 +1153,238 @@ export function resampleWaveformPeaks(peaks: number[], targetCount: number): num
   return out;
 }
 
+export interface VoiceNoteLiveAudioEnvelope {
+  fps: number;
+  totalDurationSec: number;
+  frameCount: number;
+  energy: Float32Array;
+  onset: Float32Array;
+  bands: Float32Array;
+}
+
+export interface SampledLiveAudioFrame {
+  energy: number;
+  onset: number;
+  bands: [number, number, number, number, number, number];
+}
+
+const LIVE_BAND_COUNT = 6;
+const LIVE_TARGET_FREQS_HZ = [105, 240, 520, 1100, 2300, 4600];
+
+function normalizeFloatArrayWithPercentiles(
+  raw: Float32Array,
+  lowPct: number = 0.08,
+  highPct: number = 0.97,
+  gamma: number = 1.15
+): Float32Array {
+  const n = raw.length;
+  const out = new Float32Array(n);
+  if (n === 0) return out;
+
+  let maxVal = 0;
+  for (let i = 0; i < n; i++) {
+    if (raw[i] > maxVal) maxVal = raw[i];
+  }
+  if (maxVal <= 1e-6) return out;
+
+  const sorted = Array.from(raw).sort((a, b) => a - b);
+  const pLow = sorted[Math.min(n - 1, Math.floor(n * lowPct))] ?? 0;
+  const pHigh = Math.max(sorted[Math.min(n - 1, Math.floor(n * highPct))] ?? maxVal, maxVal * 0.88);
+  const hasRange = pHigh - pLow > maxVal * 0.08;
+  const floorVal = hasRange ? pLow * 0.9 : 0;
+  const ceilVal = Math.max(floorVal + 1e-5, hasRange ? pHigh : maxVal);
+
+  for (let i = 0; i < n; i++) {
+    const rel = Math.max(0, Math.min(1, (raw[i] - floorVal) / (ceilVal - floorVal)));
+    out[i] = Math.pow(rel, gamma);
+  }
+  return out;
+}
+
+/**
+ * Extracts a deterministic ~40fps raw audio envelope (instantaneous energy, transient onset,
+ * and 6 Goertzel frequency bands) aligned directly with `timeline` and `paceMultiplier`
+ * so live playback and MP4 export react frame-for-frame to real sound.
+ */
+export function extractLiveAudioEnvelopeFromVerseBuffers(
+  decodedItems: Array<{
+    buffer: AudioBuffer | null;
+    trimStartSec?: number;
+    effectiveDurationSec?: number;
+  }>,
+  timeline: ContinuousTimeline,
+  paceMultiplier: number = 1,
+  fps: number = 40
+): VoiceNoteLiveAudioEnvelope {
+  const safeFps = Math.max(20, Math.min(60, Math.round(fps) || 40));
+  const totalDurationSec = Math.max(0.2, timeline?.totalDurationSec || 12);
+  const frameCount = Math.max(4, Math.min(24000, Math.ceil(totalDurationSec * safeFps) + 1));
+  const safePace = Math.max(0.5, Math.min(2.0, paceMultiplier || 1));
+
+  const rawEnergy = new Float32Array(frameCount);
+  const rawBands = new Float32Array(frameCount * LIVE_BAND_COUNT);
+  const segs = timeline?.segments || [];
+
+  if (decodedItems && decodedItems.length > 0 && segs.length > 0) {
+    // Pre-cache channel0 arrays to avoid repeated getChannelData overhead
+    const chCache = decodedItems.map((d) =>
+      d?.buffer && d.buffer.length > 0 ? d.buffer.getChannelData(0) : null
+    );
+    const srCache = decodedItems.map((d) => d?.buffer?.sampleRate || 44100);
+
+    const winN = 192;
+    const hann = new Float32Array(winN);
+    for (let k = 0; k < winN; k++) {
+      hann[k] = 0.5 * (1 - Math.cos((2 * Math.PI * k) / (winN - 1)));
+    }
+    const sampleBuf = new Float32Array(winN);
+
+    let segIdx = 0;
+    for (let f = 0; f < frameCount; f++) {
+      const tSec = Math.min(totalDurationSec - 0.0001, f / safeFps);
+      while (segIdx < segs.length - 1 && tSec >= segs[segIdx].endSec) {
+        segIdx++;
+      }
+      const seg = segs[segIdx];
+      const item = decodedItems[Math.min(segIdx, decodedItems.length - 1)];
+      const ch = chCache[Math.min(segIdx, chCache.length - 1)];
+      const sr = srCache[Math.min(segIdx, srCache.length - 1)];
+      if (!seg || !item?.buffer || !ch || ch.length === 0) continue;
+
+      const localTimelineSec = Math.max(0, tSec - seg.startSec);
+      const bufferSec = (item.trimStartSec || 0) + localTimelineSec * safePace;
+      const centerSample = Math.floor(bufferSec * sr);
+
+      // Span ~32ms window across winN samples so bass frequencies stay resolvable at low cost
+      const spanSamples = Math.max(winN, Math.floor(sr * 0.032));
+      const stride = Math.max(1, Math.floor(spanSamples / winN));
+      const startSample = Math.max(0, Math.min(ch.length - 1, centerSample - Math.floor((winN * stride) / 2)));
+      const effectiveSr = sr / stride;
+
+      let sumSq = 0;
+      let peak = 0;
+      for (let k = 0; k < winN; k++) {
+        const idx = startSample + k * stride;
+        const raw = idx < ch.length ? ch[idx] : 0;
+        const abs = Math.abs(raw);
+        sumSq += raw * raw;
+        if (abs > peak) peak = abs;
+        sampleBuf[k] = raw * hann[k];
+      }
+
+      const rms = Math.sqrt(sumSq / winN);
+      rawEnergy[f] = rms * 0.65 + peak * 0.35;
+
+      // 6 Goertzel frequency bands on the windowed PCM slice
+      const nyquistSafe = effectiveSr * 0.44;
+      for (let b = 0; b < LIVE_BAND_COUNT; b++) {
+        const targetHz = Math.min(nyquistSafe, LIVE_TARGET_FREQS_HZ[b]);
+        const omega = (2 * Math.PI * targetHz) / Math.max(100, effectiveSr);
+        const coeff = 2 * Math.cos(omega);
+        let q0 = 0;
+        let q1 = 0;
+        let q2 = 0;
+        for (let k = 0; k < winN; k++) {
+          q0 = coeff * q1 - q2 + sampleBuf[k];
+          q2 = q1;
+          q1 = q0;
+        }
+        const magSq = Math.max(0, q1 * q1 + q2 * q2 - q1 * q2 * coeff);
+        rawBands[f * LIVE_BAND_COUNT + b] = Math.sqrt(magSq) / (winN * 0.5);
+      }
+    }
+  }
+
+  const normEnergy = normalizeFloatArrayWithPercentiles(rawEnergy, 0.08, 0.97, 1.12);
+
+  // Normalize each band relative to its own dynamic range + track energy floor
+  const normBands = new Float32Array(frameCount * LIVE_BAND_COUNT);
+  const bandSlice = new Float32Array(frameCount);
+  for (let b = 0; b < LIVE_BAND_COUNT; b++) {
+    for (let f = 0; f < frameCount; f++) {
+      bandSlice[f] = rawBands[f * LIVE_BAND_COUNT + b];
+    }
+    const normSlice = normalizeFloatArrayWithPercentiles(bandSlice, 0.08, 0.96, 1.05);
+    for (let f = 0; f < frameCount; f++) {
+      normBands[f * LIVE_BAND_COUNT + b] = normSlice[f];
+    }
+  }
+
+  // Apply fast-attack, smooth-decay envelope + compute transient onset spikes
+  const energy = new Float32Array(frameCount);
+  const onset = new Float32Array(frameCount);
+  const bands = new Float32Array(frameCount * LIVE_BAND_COUNT);
+
+  let prevE = 0;
+  const prevB = new Float32Array(LIVE_BAND_COUNT);
+  for (let f = 0; f < frameCount; f++) {
+    const rawE = normEnergy[f];
+    const smoothE = rawE >= prevE ? prevE + (rawE - prevE) * 0.88 : prevE * 0.68 + rawE * 0.32;
+    energy[f] = Math.max(0, Math.min(1, smoothE));
+
+    const prevRawE = f > 0 ? normEnergy[f - 1] : 0;
+    const rawJump = Math.max(0, rawE - prevRawE);
+    const prevOnset = f > 0 ? onset[f - 1] : 0;
+    onset[f] = Math.max(0, Math.min(1, Math.max(rawJump * 2.4, prevOnset * 0.58)));
+    prevE = smoothE;
+
+    for (let b = 0; b < LIVE_BAND_COUNT; b++) {
+      const idx = f * LIVE_BAND_COUNT + b;
+      const rawB = normBands[idx];
+      const smoothB = rawB >= prevB[b] ? prevB[b] + (rawB - prevB[b]) * 0.85 : prevB[b] * 0.65 + rawB * 0.35;
+      bands[idx] = Math.max(0, Math.min(1, smoothB));
+      prevB[b] = smoothB;
+    }
+  }
+
+  return {
+    fps: safeFps,
+    totalDurationSec,
+    frameCount,
+    energy,
+    onset,
+    bands,
+  };
+}
+
+export function extractLiveAudioEnvelopeFromAudioBuffer(
+  buffer: AudioBuffer | null | undefined,
+  paceMultiplier: number = 1,
+  fps: number = 40
+): VoiceNoteLiveAudioEnvelope | null {
+  if (!buffer || buffer.length === 0) return null;
+  const dur = buffer.duration > 0 ? buffer.duration : 12;
+  const timeline = buildVoiceNoteTimeline(dur, paceMultiplier);
+  return extractLiveAudioEnvelopeFromVerseBuffers(
+    [{ buffer, trimStartSec: 0, effectiveDurationSec: dur }],
+    timeline,
+    paceMultiplier,
+    fps
+  );
+}
+
+export function sampleLiveAudioEnvelope(
+  envelope: VoiceNoteLiveAudioEnvelope | null | undefined,
+  currentSec: number
+): SampledLiveAudioFrame | null {
+  if (!envelope || envelope.frameCount <= 0) return null;
+  const clamped = Math.max(0, Math.min(envelope.totalDurationSec, currentSec));
+  const fPos = Math.max(0, Math.min(envelope.frameCount - 1, clamped * envelope.fps));
+  const f0 = Math.floor(fPos);
+  const f1 = Math.min(envelope.frameCount - 1, f0 + 1);
+  const frac = fPos - f0;
+
+  const energy = envelope.energy[f0] * (1 - frac) + envelope.energy[f1] * frac;
+  const onset = envelope.onset[f0] * (1 - frac) + envelope.onset[f1] * frac;
+  const bands: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
+  const off0 = f0 * LIVE_BAND_COUNT;
+  const off1 = f1 * LIVE_BAND_COUNT;
+  for (let b = 0; b < LIVE_BAND_COUNT; b++) {
+    bands[b] = envelope.bands[off0 + b] * (1 - frac) + envelope.bands[off1 + b] * frac;
+  }
+  return { energy, onset, bands };
+}
+
 export function buildVoiceNoteTimeline(
   durationSec: number,
   paceMultiplier: number = 1

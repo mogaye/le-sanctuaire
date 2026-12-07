@@ -9,6 +9,7 @@ import {
   VOICE_NOTE_WAVE_STYLES,
   buildVoiceNoteExportFilename,
   buildVoiceNoteTimeline,
+  extractLiveAudioEnvelopeFromVerseBuffers,
   extractWaveformPeaksFromChannelData,
   extractWaveformPeaksFromVerseBuffers,
   formatVoiceNoteElapsedTime,
@@ -21,6 +22,7 @@ import {
   resampleWaveformPeaks,
   resolveActiveQuranVoiceVerse,
   resolvePagedTextFrame,
+  sampleLiveAudioEnvelope,
   sliceDecodedSequenceByTimeIntervals,
   splitLongTextIntoTimedPages,
   suggestNextVoiceAudioInterval,
@@ -756,3 +758,163 @@ test('unlimited-length video text splits cleanly into timed pages and renders un
     'Coran mode should render optional unlimited custom overlay text cleanly'
   );
 });
+
+test('extractLiveAudioEnvelopeFromVerseBuffers tracks raw sound transients and 6 spectral bands in real time', () => {
+  const sr = 8000;
+  const dur = 6;
+  const samples = new Float32Array(sr * dur);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / sr;
+    if (t >= 2.0 && t < 4.0) {
+      // Strong multi-tone vocal burst in the middle
+      samples[i] =
+        0.55 * Math.sin(2 * Math.PI * 220 * t) +
+        0.35 * Math.sin(2 * Math.PI * 1100 * t);
+    } else {
+      // Very quiet pause
+      samples[i] = 0.01 * Math.sin(2 * Math.PI * 100 * t);
+    }
+  }
+  const fakeBuffer = {
+    sampleRate: sr,
+    duration: dur,
+    length: samples.length,
+    numberOfChannels: 1,
+    getChannelData: () => samples,
+  } as unknown as AudioBuffer;
+
+  const tl = buildVoiceNoteTimeline(dur, 1);
+  const envelope = extractLiveAudioEnvelopeFromVerseBuffers(
+    [{ buffer: fakeBuffer, trimStartSec: 0, effectiveDurationSec: dur }],
+    tl,
+    1,
+    40
+  );
+
+  assert.ok(envelope.frameCount >= 200);
+  const quietFrame = sampleLiveAudioEnvelope(envelope, 0.8);
+  const burstFrame = sampleLiveAudioEnvelope(envelope, 2.5);
+  const endQuietFrame = sampleLiveAudioEnvelope(envelope, 5.4);
+  assert.ok(quietFrame && burstFrame && endQuietFrame);
+  assert.ok(
+    burstFrame.energy > quietFrame.energy * 3 && burstFrame.energy > 0.65,
+    `Loud burst energy (${burstFrame.energy}) should surge cleanly above quiet pause (${quietFrame.energy})`
+  );
+  assert.ok(
+    endQuietFrame.energy < burstFrame.energy * 0.4,
+    `Trailing pause (${endQuietFrame.energy}) should drop back down cleanly`
+  );
+  assert.ok(
+    burstFrame.bands.some((b) => b > 0.5),
+    'Spectral bands should light up during active sound'
+  );
+});
+
+test('renderVoiceNoteCanvasFrame reacts live to raw sound envelope (bars surge during loud noise and settle in silence)', () => {
+  const sr = 8000;
+  const dur = 6;
+  const samples = new Float32Array(sr * dur);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / sr;
+    if (t >= 2.2 && t < 3.8) {
+      samples[i] =
+        0.5 * Math.sin(2 * Math.PI * 240 * t) +
+        0.4 * Math.sin(2 * Math.PI * 1800 * t);
+    } else {
+      samples[i] = 0.015 * Math.sin(2 * Math.PI * 120 * t);
+    }
+  }
+  const fakeBuffer = {
+    sampleRate: sr,
+    duration: dur,
+    length: samples.length,
+    numberOfChannels: 1,
+    getChannelData: () => samples,
+  } as unknown as AudioBuffer;
+
+  const tl = buildVoiceNoteTimeline(dur, 1);
+  const envelope = extractLiveAudioEnvelopeFromVerseBuffers(
+    [{ buffer: fakeBuffer, trimStartSec: 0, effectiveDurationSec: dur }],
+    tl,
+    1,
+    40
+  );
+  const peaks = extractWaveformPeaksFromChannelData(samples, 64);
+
+  const measureMeanBarHeight = (atSec: number) => {
+    const heights: number[] = [];
+    const { ctx } = createMockVoiceNoteCanvasContext();
+    const origQuadratic = ctx.quadraticCurveTo;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let inBar = false;
+    let lastX = 0;
+
+    ctx.moveTo = (x: number, y: number) => {
+      inBar = true;
+      lastX = x;
+      minY = y;
+      maxY = y;
+    };
+    ctx.lineTo = (_x: number, y: number) => {
+      if (!inBar) return;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    };
+    ctx.quadraticCurveTo = (cx: number, cy: number, x: number, y: number) => {
+      if (inBar) {
+        minY = Math.min(minY, cy, y);
+        maxY = Math.max(maxY, cy, y);
+      }
+      origQuadratic(cx, cy, x, y);
+    };
+    ctx.closePath = () => {
+      if (inBar && lastX > 150) {
+        const h = maxY - minY;
+        if (h > 2 && h < 140) heights.push(h);
+      }
+      inBar = false;
+    };
+
+    renderVoiceNoteCanvasFrame(
+      ctx,
+      {
+        voiceNote: { ...DEFAULT_VOICE_NOTE_CONFIG, waveStyle: 'bars' },
+        peaks,
+        durationSec: dur,
+        paceMultiplier: 1,
+        liveEnvelope: envelope,
+      },
+      tl,
+      atSec,
+      {
+        width: 1080,
+        height: 1920,
+        surahName: 'Note Audio',
+        surahNumber: 1,
+        startAyah: 1,
+        endAyah: 1,
+        isLightSurface: false,
+        bgImage: null,
+        showArabic: false,
+        useTajweed: false,
+        showPhonetics: false,
+        showFrench: false,
+        showSurahHeader: false,
+        textScale: 'standard',
+        flowMode: 'teleprompter',
+        reciterName: '',
+        showWatermark: true,
+      }
+    );
+    return heights.reduce((a, b) => a + b, 0) / Math.max(1, heights.length);
+  };
+
+  const quietMean = measureMeanBarHeight(0.8);
+  const loudMean = measureMeanBarHeight(3.0);
+  assert.ok(
+    loudMean > quietMean * 1.45,
+    `Active loud sound (${loudMean.toFixed(1)}px) should visibly animate bars higher than quiet pause (${quietMean.toFixed(1)}px)`
+  );
+});
+

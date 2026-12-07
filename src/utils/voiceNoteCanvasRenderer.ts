@@ -13,6 +13,7 @@ import {
   DEFAULT_VOICE_NOTE_CONFIG,
   VoiceNoteConfig,
   VoiceNoteFontStyle,
+  VoiceNoteLiveAudioEnvelope,
   VoiceNoteThemePreset,
   formatVoiceNoteElapsedTime,
   getVoiceNoteThemePreset,
@@ -20,6 +21,7 @@ import {
   resampleWaveformPeaks,
   resolveActiveQuranVoiceVerse,
   resolvePagedTextFrame,
+  sampleLiveAudioEnvelope,
   splitLongTextIntoTimedPages,
   wrapUnlimitedVideoTextLines,
 } from './voiceNoteUtils';
@@ -31,6 +33,7 @@ export interface VoiceNoteCanvasRenderConfig {
   paceMultiplier: number;
   quranAyahs?: StudioAyahItem[];
   surahName?: string;
+  liveEnvelope?: VoiceNoteLiveAudioEnvelope | null;
 }
 
 function drawRoundedRectPath(
@@ -781,32 +784,77 @@ export function renderVoiceNoteCanvasFrame(
   const activeFrac = Math.max(0, Math.min(1, playheadFloat - activeIdx));
   const isActivelyMoving = clampedTimeSec > 0.01 && clampedTimeSec < totalDurSec - 0.01;
 
-  // Instantaneous sound energy sampled at exact playhead position
+  // Sample real millisecond-accurate raw audio envelope (6 spectral bands + transient onset)
+  const liveSample = sampleLiveAudioEnvelope(config.liveEnvelope, clampedTimeSec);
   const loPeak = resampledPeaks[Math.min(barCount - 1, Math.max(0, activeIdx))] ?? 0.3;
   const hiPeak = resampledPeaks[Math.min(barCount - 1, Math.max(0, activeIdx + 1))] ?? loPeak;
   const instantEnergy = Math.max(0, Math.min(1, loPeak * (1 - activeFrac) + hiPeak * activeFrac));
+  const liveEnergy = liveSample ? liveSample.energy : instantEnergy;
+  const liveOnset = liveSample ? liveSample.onset : 0;
 
-  const minBarH = Math.max(3, Math.round(3.5 * scaleFactor));
-  const maxBarH = Math.round((isDense ? 48 : 44) * scaleFactor);
+  const minBarH = Math.max(2, Math.round(2.5 * scaleFactor));
+  const maxBarH = Math.round((isDense ? 58 : 54) * scaleFactor);
+  const crestRadius = Math.max(8, barCount * 0.22);
+
+  const computeLiveBarRatio = (barIndex: number, basePeak: number): number => {
+    const sculpted = Math.pow(basePeak, 1.32) * 0.7;
+    if (!isActivelyMoving) {
+      return sculpted;
+    }
+
+    const dist = Math.abs(barIndex - playheadFloat);
+    const prox = dist < crestRadius ? 1 - dist / crestRadius : 0;
+    const crestBell = prox > 0 ? 0.5 * (1 - Math.cos(Math.PI * prox)) : 0;
+
+    if (liveSample) {
+      // Spread frequency bands cleanly across neighboring bars so the equalizer dances organically
+      const bandIdx = (barIndex * 5 + Math.floor(barIndex / 3)) % 6;
+      const bandVal = liveSample.bands[bandIdx];
+      const bandDrive = bandVal * 0.62 + liveEnergy * 0.38;
+      // Propagate an acoustic ripple outward from the active playhead synchronized to sound energy
+      const wavePhase = Math.sin(clampedTimeSec * 14 - dist * 0.65);
+      const acousticRipple =
+        Math.max(0, wavePhase) * (0.18 * liveEnergy + 0.2 * liveOnset) * (0.35 + 0.65 * prox);
+
+      // Played bars stay vibrantly alive dancing to the raw spectral energy & transient spikes;
+      // during true silence (liveEnergy ~ 0), bars drop down smoothly to calm minimal points.
+      const playedRatio =
+        sculpted * (0.28 + 0.72 * bandDrive + 0.32 * liveOnset) +
+        (0.03 + 0.54 * liveEnergy * bandDrive + 0.28 * liveOnset) * (0.35 + 0.65 * basePeak);
+      const unplayedRatio =
+        sculpted * (0.48 + 0.55 * liveEnergy + 0.28 * liveOnset * bandDrive) +
+        acousticRipple;
+
+      // Smoothly crossfade across playhead so there is never an abrupt seam
+      const playedWeight = Math.max(0, Math.min(1, 1 - (barIndex - playheadFloat + 1.2) / 2.4));
+      const baseAnimated = unplayedRatio * (1 - playedWeight) + playedRatio * playedWeight;
+      const crestBoost = crestBell * (0.52 * bandDrive + 0.38 * liveEnergy + 0.42 * liveOnset);
+      return Math.max(0.02, Math.min(1, baseAnimated + crestBoost));
+    }
+
+    // Fallback when only static peaks are provided (e.g. unit tests without AudioBuffer)
+    const fallbackBand = Math.max(
+      0.1,
+      Math.min(1, 0.75 + 0.25 * Math.sin(clampedTimeSec * 11 + barIndex * 1.1))
+    );
+    const crestBoost = crestBell * (0.42 * instantEnergy) * (0.35 + 0.65 * basePeak);
+    const playedMotion =
+      barIndex <= playheadFloat
+        ? sculpted * (0.78 + 0.34 * instantEnergy * fallbackBand)
+        : sculpted;
+    return Math.max(0.02, Math.min(1, playedMotion + crestBoost));
+  };
 
   if (isMirrorLine) {
-    // Fluid symmetrical ribbon waveform with smooth quadratic curves & sound-reactive swell
+    // Fluid symmetrical ribbon waveform with smooth quadratic curves & raw-sound multi-band swell
     const points: Array<{ x: number; amp: number }> = [];
     for (let i = 0; i < barCount; i++) {
       const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
       const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
-      let liveScale = 1;
-      if (isActivelyMoving) {
-        const dist = Math.abs(i - playheadFloat);
-        if (dist < 6) {
-          const prox = 1 - dist / 6;
-          const bell = 0.5 * (1 - Math.cos(Math.PI * prox));
-          liveScale = 1 + bell * (0.28 * instantEnergy - 0.06 + 0.1 * instantEnergy * Math.sin(clampedTimeSec * 10 + i * 0.7));
-        }
-      }
+      const liveRatio = computeLiveBarRatio(i, basePeak);
       const amp = Math.min(
-        maxBarH * 0.62,
-        Math.max(minBarH * 0.55, maxBarH * 0.52 * Math.pow(basePeak, 1.15) * liveScale)
+        maxBarH * 0.64,
+        Math.max(minBarH * 0.6, maxBarH * 0.56 * liveRatio)
       );
       points.push({ x: px, amp });
     }
@@ -818,7 +866,7 @@ export function renderVoiceNoteCanvasFrame(
       ctx.clip();
       if (useGlow) {
         ctx.shadowColor = accentColor;
-        ctx.shadowBlur = Math.round(12 * resScale);
+        ctx.shadowBlur = Math.round((10 + 10 * liveEnergy) * resScale);
       }
       ctx.beginPath();
       ctx.moveTo(points[0].x, rowCenterY - points[0].amp);
@@ -849,28 +897,13 @@ export function renderVoiceNoteCanvasFrame(
     drawMirrorCurve(waveStartX + totalWaveUsedW + 8, theme.unplayedWaveColor, false);
     const playX = waveStartX + progress * totalWaveUsedW;
     if (progress > 0) {
-      drawMirrorCurve(playX, accentColor, Boolean(theme.neonGlow));
+      drawMirrorCurve(playX, accentColor, Boolean(theme.neonGlow) || (isActivelyMoving && liveEnergy > 0.25));
     }
   } else {
     for (let i = 0; i < barCount; i++) {
       const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
-      // Keep ~20% headroom on baseline peaks so active sound can surge upward without clipping flat
-      const sculptedPeak = Math.pow(basePeak, 1.15) * 0.8;
-      let liveScale = 1;
-      if (isActivelyMoving) {
-        const dist = Math.abs(i - playheadFloat);
-        if (dist < 6.5) {
-          const prox = 1 - dist / 6.5;
-          const bell = 0.5 * (1 - Math.cos(Math.PI * prox));
-          liveScale =
-            1 +
-            bell *
-              (0.32 * instantEnergy -
-                0.08 +
-                0.14 * instantEnergy * Math.sin(clampedTimeSec * 12 + i * 0.9));
-        }
-      }
-      const rawBarH = (minBarH + (maxBarH - minBarH) * sculptedPeak) * liveScale;
+      const liveRatio = computeLiveBarRatio(i, basePeak);
+      const rawBarH = minBarH + (maxBarH - minBarH) * liveRatio;
       const barH = Math.min(maxBarH, Math.max(minBarH, Math.round(rawBarH)));
       const bx = waveStartX + i * stepPx;
       const by = Math.round(rowCenterY - barH / 2);
@@ -878,11 +911,15 @@ export function renderVoiceNoteCanvasFrame(
 
       const isPlayed = i < activeIdx || (progress >= 0.999 && i <= barCount - 1);
       const isActiveBar = i === activeIdx && progress > 0;
+      const distFromHead = Math.abs(i - playheadFloat);
 
       ctx.save();
       if (theme.neonGlow && (isPlayed || isActiveBar)) {
         ctx.shadowColor = accentColor;
-        ctx.shadowBlur = Math.round(10 * resScale);
+        ctx.shadowBlur = Math.round((8 + 8 * liveEnergy) * resScale);
+      } else if (isActivelyMoving && distFromHead < 4 && (liveEnergy > 0.25 || liveOnset > 0.2)) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = Math.round((4 + 8 * Math.max(liveEnergy, liveOnset)) * resScale);
       } else if (needsBackdropShadow && !isPlayed) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.25)';
         ctx.shadowBlur = Math.round(4 * resScale);

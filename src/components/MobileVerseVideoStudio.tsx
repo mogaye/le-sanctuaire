@@ -176,11 +176,14 @@ import {
   ImportedVoiceAudioItem,
   VoiceAudioInterval,
   VoiceNoteConfig,
+  VoiceNoteLiveAudioEnvelope,
   VoiceNoteLongTextMode,
   VoiceNoteTextDiscretion,
   buildVoiceNoteTimeline,
   cloneAudioBufferChannels,
   deleteSavedVoiceAudio,
+  extractLiveAudioEnvelopeFromAudioBuffer,
+  extractLiveAudioEnvelopeFromVerseBuffers,
   extractWaveformPeaksFromVerseBuffers,
   importAndSaveVoiceAudioFile,
   isSupportedVoiceAudioFile,
@@ -1757,6 +1760,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           timeline: fullTl,
           ayahs: [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }],
           peaks: activeVoiceAudio.peaks,
+          liveEnvelope: extractLiveAudioEnvelopeFromAudioBuffer(
+            activeVoiceAudio.buffer,
+            paceMultiplier,
+            40
+          ),
         };
       }
       const sliced = sliceDecodedSequenceByTimeIntervals(
@@ -1770,11 +1778,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         sliced.timeline,
         160
       );
+      const liveEnvelope = extractLiveAudioEnvelopeFromVerseBuffers(
+        sliced.decodedItems,
+        sliced.timeline,
+        paceMultiplier,
+        40
+      );
       return {
         decodedItems: sliced.decodedItems,
         timeline: sliced.timeline,
         ayahs: sliced.ayahs,
         peaks,
+        liveEnvelope,
       };
     }
 
@@ -1796,11 +1811,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           sliced.timeline,
           160
         );
+        const liveEnvelope = extractLiveAudioEnvelopeFromVerseBuffers(
+          sliced.decodedItems,
+          sliced.timeline,
+          paceMultiplier,
+          40
+        );
         return {
           decodedItems: sliced.decodedItems,
           timeline: sliced.timeline,
           ayahs: sliced.ayahs,
           peaks,
+          liveEnvelope,
         };
       }
     }
@@ -1835,6 +1857,32 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     paceMultiplier,
   ]);
 
+  const voiceQuranLiveEnvelope: VoiceNoteLiveAudioEnvelope | null = useMemo(() => {
+    if (!isVoiceNoteMode || !isVoiceNoteQuranSource || voiceNoteSlicedPlan) return null;
+    const quranKey = `${sequenceSignature}__${reciterId}`;
+    if (
+      voiceQuranDecodedRef.current.length === 0 ||
+      voiceQuranDecodedKeyRef.current !== quranKey
+    ) {
+      return null;
+    }
+    return extractLiveAudioEnvelopeFromVerseBuffers(
+      voiceQuranDecodedRef.current,
+      voiceNoteTimeline,
+      paceMultiplier,
+      40
+    );
+  }, [
+    isVoiceNoteMode,
+    isVoiceNoteQuranSource,
+    voiceNoteSlicedPlan,
+    sequenceSignature,
+    reciterId,
+    voiceQuranPeaks,
+    voiceNoteTimeline,
+    paceMultiplier,
+  ]);
+
   const voiceNoteRenderConfig: VoiceNoteCanvasRenderConfig = useMemo(
     () => ({
       voiceNote: voiceNoteConfig,
@@ -1851,12 +1899,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           : videoSequence
         : undefined,
       surahName: isVoiceNoteQuranSource ? primarySurahMeta.name : undefined,
+      liveEnvelope: voiceNoteSlicedPlan
+        ? voiceNoteSlicedPlan.liveEnvelope
+        : voiceQuranLiveEnvelope,
     }),
     [
       voiceNoteConfig,
       voiceNoteSlicedPlan,
       isVoiceNoteQuranSource,
       voiceQuranPeaks,
+      voiceQuranLiveEnvelope,
       activeVoiceAudio?.peaks,
       voiceNoteTimeline.totalDurationSec,
       paceMultiplier,
@@ -2577,7 +2629,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           playbackHandleRef.current = null;
           return;
         }
-        if (nowMs - lastCanvasDrawMs >= 30) {
+        if (nowMs - lastCanvasDrawMs >= 15) {
           lastCanvasDrawMs = nowMs;
           drawSimFrameAt(elapsed);
         }

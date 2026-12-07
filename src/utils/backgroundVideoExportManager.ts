@@ -67,6 +67,7 @@ import {
   VoiceNoteTextDiscretion,
   buildVoiceNoteExportFilename,
   buildVoiceNoteTimeline,
+  extractLiveAudioEnvelopeFromVerseBuffers,
   extractWaveformPeaksFromVerseBuffers,
   reconstructAudioBuffer,
   sliceDecodedSequenceByTimeIntervals,
@@ -1134,6 +1135,15 @@ export async function startBackgroundVideoExport(
         : params.voiceNoteConfig?.peaks || []
       : [];
 
+    const resolvedVoiceNoteEnvelope = isVoiceNoteMode
+      ? extractLiveAudioEnvelopeFromVerseBuffers(
+          exportDecoded,
+          exactTimeline,
+          params.paceMultiplier,
+          40
+        )
+      : null;
+
     const quizRenderConfig: QuizCanvasRenderConfig | null = isQuizMode
       ? {
           questions: normalizedQuizQuestions,
@@ -1233,6 +1243,7 @@ export async function startBackgroundVideoExport(
                 surahName: isVoiceNoteQuranMode
                   ? params.primarySurahMeta.name
                   : params.voiceNoteConfig?.surahName,
+                liveEnvelope: resolvedVoiceNoteEnvelope ?? params.voiceNoteConfig?.liveEnvelope,
               },
               exactTimeline,
               tSec,
