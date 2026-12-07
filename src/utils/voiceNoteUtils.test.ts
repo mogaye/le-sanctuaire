@@ -2,23 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_VOICE_NOTE_CONFIG,
+  VOICE_NOTE_CARD_STYLES,
+  VOICE_NOTE_FONT_STYLES,
+  VOICE_NOTE_LAYOUT_STYLES,
   VOICE_NOTE_THEMES,
+  VOICE_NOTE_WAVE_STYLES,
   buildVoiceNoteExportFilename,
   buildVoiceNoteTimeline,
   extractWaveformPeaksFromChannelData,
+  extractWaveformPeaksFromVerseBuffers,
   formatVoiceNoteElapsedTime,
   isSupportedVoiceAudioFile,
+  isVoiceNotePhotoTheme,
+  normalizeVoiceNoteConfig,
   resampleWaveformPeaks,
+  resolveActiveQuranVoiceVerse,
 } from './voiceNoteUtils';
 import { renderVoiceNoteCanvasFrame } from './voiceNoteCanvasRenderer';
 import {
   MANDATORY_WATERMARK_BRAND,
   VideoCanvasRenderOptions,
 } from './canvasVideoRenderer';
+import { buildContinuousTimeline, StudioAyahItem } from './mobileVideoStudioUtils';
 
 function createMockVoiceNoteCanvasContext() {
   const fillTexts: Array<{ text: string; x: number; y: number; fillStyle: string }> = [];
   const fillRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+  let strokeCount = 0;
 
   const ctx: any = {
     font: '',
@@ -27,6 +37,7 @@ function createMockVoiceNoteCanvasContext() {
     lineWidth: 1,
     textAlign: 'left',
     textBaseline: 'alphabetic',
+    direction: 'ltr',
     globalAlpha: 1,
     shadowColor: '',
     shadowBlur: 0,
@@ -50,7 +61,9 @@ function createMockVoiceNoteCanvasContext() {
     moveTo: () => {},
     lineTo: () => {},
     quadraticCurveTo: () => {},
-    stroke: () => {},
+    stroke: () => {
+      strokeCount++;
+    },
     fill: () => {},
     clip: () => {},
     save: () => {},
@@ -58,7 +71,12 @@ function createMockVoiceNoteCanvasContext() {
     drawImage: () => {},
   };
 
-  return { ctx: ctx as CanvasRenderingContext2D, fillTexts, fillRects };
+  return {
+    ctx: ctx as CanvasRenderingContext2D,
+    fillTexts,
+    fillRects,
+    getStrokeCount: () => strokeCount,
+  };
 }
 
 test('extractWaveformPeaksFromChannelData produces normalized peaks matching dynamic energy', () => {
@@ -78,6 +96,33 @@ test('extractWaveformPeaksFromChannelData produces normalized peaks matching dyn
   const lastQuarterAvg = peaks.slice(30, 40).reduce((a, b) => a + b, 0) / 10;
   assert.ok(lastQuarterAvg > firstQuarterAvg, 'Louder region should yield taller waveform peaks');
   assert.ok(peaks.every((p) => p >= 0.14 && p <= 1.0));
+});
+
+test('extractWaveformPeaksFromVerseBuffers extracts unified waveform across multi-verse audio buffers', () => {
+  const makeFakeBuf = (amp: number) =>
+    ({
+      sampleRate: 1000,
+      duration: 2,
+      length: 2000,
+      numberOfChannels: 1,
+      getChannelData: () => Float32Array.from({ length: 2000 }, (_, i) => amp * Math.sin(i * 0.3)),
+    } as unknown as AudioBuffer);
+
+  const ayahs: StudioAyahItem[] = [
+    { num: 1, ar: 'A1', tr: 'T1', fr: 'F1' },
+    { num: 2, ar: 'A2', tr: 'T2', fr: 'F2' },
+  ];
+  const tl = buildContinuousTimeline(ayahs, [2, 2], 1);
+  const peaks = extractWaveformPeaksFromVerseBuffers(
+    [
+      { buffer: makeFakeBuf(0.2), trimStartSec: 0, effectiveDurationSec: 2 },
+      { buffer: makeFakeBuf(0.8), trimStartSec: 0, effectiveDurationSec: 2 },
+    ],
+    tl,
+    40
+  );
+  assert.equal(peaks.length, 40);
+  assert.ok(peaks.every((p) => p >= 0.12 && p <= 1));
 });
 
 test('resampleWaveformPeaks cleanly resizes peak arrays to target bar count', () => {
@@ -125,7 +170,17 @@ test('isSupportedVoiceAudioFile accepts phone voice note mime types and extensio
   assert.equal(isSupportedVoiceAudioFile('document.pdf', 'application/pdf'), false);
 });
 
-test('renderVoiceNoteCanvasFrame renders cleanly across Portrait (9:16), Landscape (16:9), and Square (1:1)', () => {
+test('normalizeVoiceNoteConfig defaults to borderless (sans contour) across photo themes', () => {
+  const cfg = normalizeVoiceNoteConfig({ themeId: 'transparent_glass' });
+  assert.equal(cfg.cardStyle, 'none');
+  assert.equal(isVoiceNotePhotoTheme('sur_photo_clair'), true);
+  assert.equal(isVoiceNotePhotoTheme('sur_photo_noir'), true);
+  assert.equal(isVoiceNotePhotoTheme('transparent_glass'), true);
+  assert.equal(isVoiceNotePhotoTheme('chat_light'), false);
+});
+
+test('renderVoiceNoteCanvasFrame draws borderless (zero contour strokes) across all 14 themes and 3 aspect ratios', () => {
+  assert.ok(VOICE_NOTE_THEMES.length >= 14);
   const timeline = buildVoiceNoteTimeline(39, 1);
   const formats = [
     { width: 1080, height: 1920 }, // 9:16 portrait
@@ -135,7 +190,7 @@ test('renderVoiceNoteCanvasFrame renders cleanly across Portrait (9:16), Landsca
 
   for (const theme of VOICE_NOTE_THEMES) {
     for (const fmt of formats) {
-      const { ctx, fillTexts } = createMockVoiceNoteCanvasContext();
+      const { ctx, fillTexts, getStrokeCount } = createMockVoiceNoteCanvasContext();
       const opts: VideoCanvasRenderOptions = {
         width: fmt.width,
         height: fmt.height,
@@ -162,6 +217,7 @@ test('renderVoiceNoteCanvasFrame renders cleanly across Portrait (9:16), Landsca
           voiceNote: {
             ...DEFAULT_VOICE_NOTE_CONFIG,
             themeId: theme.id,
+            cardStyle: 'none',
             footerLabel: '@lesanctuaire',
           },
           peaks: [0.3, 0.7, 0.9, 0.5, 0.8, 0.4, 0.6, 0.75],
@@ -173,6 +229,7 @@ test('renderVoiceNoteCanvasFrame renders cleanly across Portrait (9:16), Landsca
         opts
       );
 
+      assert.equal(getStrokeCount(), 0, `Theme ${theme.id} should never draw a box contour stroke`);
       assert.ok(fillTexts.some((t) => t.text === 'TODAY'), 'Header TODAY should be rendered');
       assert.ok(fillTexts.some((t) => t.text === '0:12'), 'Elapsed timer 0:12 should be rendered');
       assert.ok(fillTexts.some((t) => t.text === '1x'), 'Speed badge 1x should be rendered');
@@ -184,6 +241,84 @@ test('renderVoiceNoteCanvasFrame renders cleanly across Portrait (9:16), Landsca
         fillTexts.some((t) => t.text === MANDATORY_WATERMARK_BRAND),
         'Watermark brand should be rendered'
       );
+    }
+  }
+});
+
+test('renderVoiceNoteCanvasFrame renders all wave styles, layouts, fonts, and synchronized Quran verses', () => {
+  const ayahs: StudioAyahItem[] = [
+    {
+      num: 1,
+      ar: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+      tr: 'Bismillaahir Rahmaanir Raheem',
+      fr: 'Au nom d Allah, le Tout Misericordieux.',
+    },
+    {
+      num: 2,
+      ar: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَالَمِينَ',
+      tr: 'Alhamdu lillaahi Rabbil aalameen',
+      fr: 'Louange a Allah, Seigneur de l univers.',
+    },
+  ];
+  const quranTl = buildContinuousTimeline(ayahs, [4.5, 4.5], 1);
+  assert.equal(resolveActiveQuranVoiceVerse(ayahs, quranTl, 5.2).ayah?.num, 2);
+
+  for (const waveStyle of VOICE_NOTE_WAVE_STYLES.map((w) => w.id)) {
+    for (const layoutStyle of VOICE_NOTE_LAYOUT_STYLES.map((l) => l.id)) {
+      for (const fontStyle of VOICE_NOTE_FONT_STYLES.map((f) => f.id)) {
+        for (const cardStyle of VOICE_NOTE_CARD_STYLES.map((c) => c.id)) {
+          const { ctx, fillTexts } = createMockVoiceNoteCanvasContext();
+          renderVoiceNoteCanvasFrame(
+            ctx,
+            {
+              voiceNote: {
+                ...DEFAULT_VOICE_NOTE_CONFIG,
+                audioSource: 'quran',
+                quranDisplayMode: 'verses',
+                waveStyle,
+                layoutStyle,
+                fontStyle,
+                cardStyle,
+              },
+              peaks: [0.35, 0.8, 0.55, 0.9, 0.45, 0.7],
+              durationSec: quranTl.totalDurationSec,
+              paceMultiplier: 1,
+              quranAyahs: ayahs,
+              surahName: 'Al-Fatiha',
+            },
+            quranTl,
+            5.2,
+            {
+              width: 1080,
+              height: 1920,
+              surahName: 'Al-Fatiha',
+              surahNumber: 1,
+              startAyah: 1,
+              endAyah: 2,
+              isLightSurface: false,
+              bgImage: null,
+              showArabic: true,
+              useTajweed: false,
+              showPhonetics: true,
+              showFrench: true,
+              showSurahHeader: true,
+              textScale: 'standard',
+              flowMode: 'teleprompter',
+              reciterName: 'Alafasy',
+              showWatermark: true,
+            }
+          );
+
+          assert.ok(
+            fillTexts.some((t) => t.text.includes('AL-FATIHA') && t.text.includes('VERSET 2')),
+            'Quran header should synchronize to current verse 2'
+          );
+          assert.ok(
+            fillTexts.some((t) => t.text.includes('Alhamdu')),
+            'Synchronized Quran phonetic text should render for verse 2'
+          );
+        }
+      }
     }
   }
 });

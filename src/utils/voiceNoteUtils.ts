@@ -1,17 +1,36 @@
-import { ContinuousTimeline, VideoQualityId } from './mobileVideoStudioUtils';
+import { ContinuousTimeline, StudioAyahItem, VideoQualityId } from './mobileVideoStudioUtils';
 
 export type VoiceNoteThemeId =
+  | 'sur_photo_clair'
+  | 'sur_photo_noir'
+  | 'transparent_glass'
   | 'chat_light'
   | 'chat_dark'
   | 'sanctuary_ivory'
   | 'midnight_gold'
-  | 'transparent_glass';
+  | 'emerald_mosque'
+  | 'dawn_rose'
+  | 'desert_dune'
+  | 'aurora_plum'
+  | 'ocean_twilight'
+  | 'neon_pulse'
+  | 'royal_calligraphy';
+
+export type VoiceNoteCardStyle = 'none' | 'frosted' | 'soft_card';
+export type VoiceNoteWaveStyle = 'bars' | 'dense_eq' | 'dots' | 'mirror_line' | 'blocks';
+export type VoiceNoteFontStyle = 'modern' | 'serif' | 'rounded';
+export type VoiceNoteLayoutStyle = 'classic' | 'centered_minimal' | 'compact_bottom' | 'editorial_hero';
+export type VoiceNoteAudioSource = 'phone' | 'quran';
+export type VoiceNoteQuranDisplayMode = 'verses' | 'custom_message';
 
 export interface VoiceNoteThemePreset {
   id: VoiceNoteThemeId;
   name: string;
   subtitle: string;
+  isPhotoBackdrop?: boolean;
   bgColor: string;
+  bgGradientTo?: string;
+  radialGlowColor?: string;
   headerColor: string;
   messageColor: string;
   defaultAccentColor: string;
@@ -21,16 +40,74 @@ export interface VoiceNoteThemePreset {
   timerColor: string;
   transcriptColor: string;
   footerColor: string;
-  cardBgColor?: string;
-  cardBorderColor?: string;
+  frostedBgColor: string;
+  softCardBgColor: string;
+  neonGlow?: boolean;
   isDark: boolean;
 }
 
 export const VOICE_NOTE_THEMES: VoiceNoteThemePreset[] = [
   {
+    id: 'sur_photo_clair',
+    name: 'Sur Photo • Blanc Pur',
+    subtitle: 'Texte & onde flottants directement sur photo/vidéo, sans contour',
+    isPhotoBackdrop: true,
+    bgColor: '#0F172A',
+    headerColor: 'rgba(255, 255, 255, 0.78)',
+    messageColor: '#FFFFFF',
+    defaultAccentColor: '#FACC15',
+    unplayedWaveColor: 'rgba(255, 255, 255, 0.36)',
+    speedPillBg: 'rgba(15, 23, 42, 0.45)',
+    speedPillText: '#FFFFFF',
+    timerColor: 'rgba(255, 255, 255, 0.92)',
+    transcriptColor: 'rgba(255, 255, 255, 0.86)',
+    footerColor: 'rgba(255, 255, 255, 0.75)',
+    frostedBgColor: 'rgba(12, 18, 30, 0.42)',
+    softCardBgColor: 'rgba(15, 23, 42, 0.84)',
+    isDark: true,
+  },
+  {
+    id: 'sur_photo_noir',
+    name: 'Sur Photo • Encre Noire',
+    subtitle: 'Texte noir épuré sur fonds clairs ou ivoire, sans contour',
+    isPhotoBackdrop: true,
+    bgColor: '#F8FAFC',
+    headerColor: 'rgba(17, 24, 39, 0.62)',
+    messageColor: '#111827',
+    defaultAccentColor: '#D97706',
+    unplayedWaveColor: 'rgba(17, 24, 39, 0.24)',
+    speedPillBg: 'rgba(255, 255, 255, 0.68)',
+    speedPillText: '#111827',
+    timerColor: '#1F2937',
+    transcriptColor: '#1F2937',
+    footerColor: 'rgba(17, 24, 39, 0.65)',
+    frostedBgColor: 'rgba(255, 255, 255, 0.46)',
+    softCardBgColor: 'rgba(255, 255, 255, 0.92)',
+    isDark: false,
+  },
+  {
+    id: 'transparent_glass',
+    name: 'Sur Photo • Or & Lumière',
+    subtitle: 'Libre sans cadre blanc sur vos photos & vidéos',
+    isPhotoBackdrop: true,
+    bgColor: '#111827',
+    headerColor: 'rgba(253, 230, 138, 0.86)',
+    messageColor: '#FFFBEB',
+    defaultAccentColor: '#F59E0B',
+    unplayedWaveColor: 'rgba(255, 255, 255, 0.34)',
+    speedPillBg: 'rgba(17, 24, 39, 0.48)',
+    speedPillText: '#FEF3C7',
+    timerColor: '#FEF3C7',
+    transcriptColor: 'rgba(255, 255, 255, 0.85)',
+    footerColor: 'rgba(253, 230, 138, 0.78)',
+    frostedBgColor: 'rgba(15, 23, 42, 0.44)',
+    softCardBgColor: 'rgba(17, 24, 39, 0.86)',
+    isDark: true,
+  },
+  {
     id: 'chat_light',
     name: 'Message Clair',
-    subtitle: 'Fond blanc pur & onde dorée (style note vocale)',
+    subtitle: 'Fond blanc pur & onde dorée style note vocale',
     bgColor: '#FFFFFF',
     headerColor: '#8E8E93',
     messageColor: '#111827',
@@ -41,12 +118,14 @@ export const VOICE_NOTE_THEMES: VoiceNoteThemePreset[] = [
     timerColor: '#374151',
     transcriptColor: '#374151',
     footerColor: '#8E8E93',
+    frostedBgColor: 'rgba(243, 244, 246, 0.65)',
+    softCardBgColor: '#F9FAFB',
     isDark: false,
   },
   {
     id: 'chat_dark',
     name: 'Message Sombre',
-    subtitle: 'Mode nuit épuré & onde lumineuse',
+    subtitle: 'Mode nuit minimaliste & onde lumineuse',
     bgColor: '#0F1115',
     headerColor: '#9CA3AF',
     messageColor: '#F9FAFB',
@@ -57,56 +136,189 @@ export const VOICE_NOTE_THEMES: VoiceNoteThemePreset[] = [
     timerColor: '#D1D5DB',
     transcriptColor: '#E5E7EB',
     footerColor: '#9CA3AF',
+    frostedBgColor: 'rgba(255, 255, 255, 0.08)',
+    softCardBgColor: '#181B22',
     isDark: true,
   },
   {
     id: 'sanctuary_ivory',
     name: 'Ivoire Sanctuaire',
-    subtitle: 'Papier ivoire chaleureux & émeraude',
+    subtitle: 'Papier ivoire chaleureux & vert émeraude',
     bgColor: '#F6F3EB',
+    bgGradientTo: '#EAE4D5',
+    radialGlowColor: 'rgba(255, 255, 255, 0.6)',
     headerColor: '#6B716D',
     messageColor: '#1F2421',
     defaultAccentColor: '#1B573E',
-    unplayedWaveColor: '#D5D1C7',
+    unplayedWaveColor: '#CFC9BB',
     speedPillBg: '#E6E2D8',
     speedPillText: '#1F2421',
     timerColor: '#3A413D',
     transcriptColor: '#1B573E',
     footerColor: '#6B716D',
+    frostedBgColor: 'rgba(255, 255, 255, 0.5)',
+    softCardBgColor: '#FFFFFF',
     isDark: false,
   },
   {
     id: 'midnight_gold',
     name: 'Nuit Dorée',
-    subtitle: 'Ardoise nocturne & or royal',
+    subtitle: 'Bleu nuit profond & or royal',
     bgColor: '#0B1320',
+    bgGradientTo: '#060A12',
+    radialGlowColor: 'rgba(245, 158, 11, 0.12)',
     headerColor: '#94A3B8',
     messageColor: '#F8FAFC',
     defaultAccentColor: '#F59E0B',
-    unplayedWaveColor: 'rgba(248, 250, 252, 0.2)',
-    speedPillBg: 'rgba(245, 158, 11, 0.16)',
+    unplayedWaveColor: 'rgba(248, 250, 252, 0.22)',
+    speedPillBg: 'rgba(245, 158, 11, 0.18)',
     speedPillText: '#FDE68A',
     timerColor: '#CBD5E1',
     transcriptColor: '#FDE68A',
     footerColor: '#94A3B8',
+    frostedBgColor: 'rgba(15, 23, 42, 0.55)',
+    softCardBgColor: '#111C2E',
     isDark: true,
   },
   {
-    id: 'transparent_glass',
-    name: 'Sur Photo / Vidéo',
-    subtitle: 'Carte épurée sur votre arrière-plan choisi',
-    bgColor: '#111827',
-    headerColor: '#CBD5E1',
-    messageColor: '#111827',
-    defaultAccentColor: '#F59E0B',
-    unplayedWaveColor: '#D1D5DB',
-    speedPillBg: '#F3F4F6',
-    speedPillText: '#1F2937',
-    timerColor: '#374151',
-    transcriptColor: '#374151',
-    footerColor: '#CBD5E1',
-    cardBgColor: 'rgba(255, 255, 255, 0.94)',
-    cardBorderColor: 'rgba(255, 255, 255, 0.65)',
+    id: 'emerald_mosque',
+    name: 'Émeraude Royale',
+    subtitle: 'Dégradé vert mosquée & or champagne',
+    bgColor: '#0D3B2B',
+    bgGradientTo: '#061D15',
+    radialGlowColor: 'rgba(16, 185, 129, 0.16)',
+    headerColor: '#A7F3D0',
+    messageColor: '#ECFDF5',
+    defaultAccentColor: '#FBBF24',
+    unplayedWaveColor: 'rgba(236, 253, 245, 0.24)',
+    speedPillBg: 'rgba(251, 191, 36, 0.18)',
+    speedPillText: '#FDE68A',
+    timerColor: '#D1FAE5',
+    transcriptColor: '#A7F3D0',
+    footerColor: '#6EE7B7',
+    frostedBgColor: 'rgba(6, 78, 59, 0.45)',
+    softCardBgColor: '#0A2E22',
+    isDark: true,
+  },
+  {
+    id: 'dawn_rose',
+    name: 'Aube Nacrée',
+    subtitle: 'Dégradé aube rosée douce & bordeaux profond',
+    bgColor: '#FDF2F4',
+    bgGradientTo: '#F5DCE0',
+    radialGlowColor: 'rgba(255, 255, 255, 0.65)',
+    headerColor: '#9D6B75',
+    messageColor: '#3B1822',
+    defaultAccentColor: '#BE185D',
+    unplayedWaveColor: 'rgba(157, 107, 117, 0.28)',
+    speedPillBg: 'rgba(190, 24, 93, 0.1)',
+    speedPillText: '#9D174D',
+    timerColor: '#6B2D3E',
+    transcriptColor: '#9D174D',
+    footerColor: '#9D6B75',
+    frostedBgColor: 'rgba(255, 255, 255, 0.55)',
+    softCardBgColor: '#FFF9FA',
+    isDark: false,
+  },
+  {
+    id: 'desert_dune',
+    name: 'Sable & Ambre',
+    subtitle: 'Ton désert chaleureux & ambre brûlé',
+    bgColor: '#F3E7D3',
+    bgGradientTo: '#E4CEAE',
+    radialGlowColor: 'rgba(255, 250, 240, 0.55)',
+    headerColor: '#8C6D4F',
+    messageColor: '#3D2714',
+    defaultAccentColor: '#C2410C',
+    unplayedWaveColor: 'rgba(61, 39, 20, 0.22)',
+    speedPillBg: 'rgba(194, 65, 12, 0.12)',
+    speedPillText: '#9A3412',
+    timerColor: '#5C3D22',
+    transcriptColor: '#9A3412',
+    footerColor: '#8C6D4F',
+    frostedBgColor: 'rgba(255, 248, 238, 0.52)',
+    softCardBgColor: '#FBF5EC',
+    isDark: false,
+  },
+  {
+    id: 'aurora_plum',
+    name: 'Nuit Boréale',
+    subtitle: 'Prune cosmique & onde lavande céleste',
+    bgColor: '#1A102B',
+    bgGradientTo: '#0D0818',
+    radialGlowColor: 'rgba(167, 139, 250, 0.18)',
+    headerColor: '#C4B5FD',
+    messageColor: '#F5F3FF',
+    defaultAccentColor: '#38BDF8',
+    unplayedWaveColor: 'rgba(245, 243, 255, 0.22)',
+    speedPillBg: 'rgba(56, 189, 248, 0.18)',
+    speedPillText: '#BAE6FD',
+    timerColor: '#DDD6FE',
+    transcriptColor: '#C4B5FD',
+    footerColor: '#A78BFA',
+    frostedBgColor: 'rgba(46, 16, 101, 0.45)',
+    softCardBgColor: '#23163B',
+    isDark: true,
+  },
+  {
+    id: 'ocean_twilight',
+    name: 'Océan Serein',
+    subtitle: 'Crépuscule bleu sarcelle & onde turquoise',
+    bgColor: '#0A2533',
+    bgGradientTo: '#05151E',
+    radialGlowColor: 'rgba(45, 212, 191, 0.15)',
+    headerColor: '#99F6E4',
+    messageColor: '#F0FDFA',
+    defaultAccentColor: '#2DD4BF',
+    unplayedWaveColor: 'rgba(240, 253, 250, 0.22)',
+    speedPillBg: 'rgba(45, 212, 191, 0.16)',
+    speedPillText: '#99F6E4',
+    timerColor: '#CCFBF1',
+    transcriptColor: '#99F6E4',
+    footerColor: '#5EEAD4',
+    frostedBgColor: 'rgba(15, 48, 66, 0.5)',
+    softCardBgColor: '#0F3042',
+    isDark: true,
+  },
+  {
+    id: 'neon_pulse',
+    name: 'Lueur Néon',
+    subtitle: 'Noir absolu & halo lumineux sur l’onde',
+    bgColor: '#050507',
+    bgGradientTo: '#090910',
+    radialGlowColor: 'rgba(16, 185, 129, 0.14)',
+    headerColor: '#9CA3AF',
+    messageColor: '#FFFFFF',
+    defaultAccentColor: '#10B981',
+    unplayedWaveColor: 'rgba(255, 255, 255, 0.18)',
+    speedPillBg: 'rgba(255, 255, 255, 0.1)',
+    speedPillText: '#FFFFFF',
+    timerColor: '#E5E7EB',
+    transcriptColor: '#D1D5DB',
+    footerColor: '#9CA3AF',
+    frostedBgColor: 'rgba(20, 20, 28, 0.55)',
+    softCardBgColor: '#111116',
+    neonGlow: true,
+    isDark: true,
+  },
+  {
+    id: 'royal_calligraphy',
+    name: 'Parchemin Doré',
+    subtitle: 'Parchemin crème & écriture calligraphique',
+    bgColor: '#FAF5E8',
+    bgGradientTo: '#EFE4CA',
+    radialGlowColor: 'rgba(255, 252, 244, 0.7)',
+    headerColor: '#92794A',
+    messageColor: '#2B2110',
+    defaultAccentColor: '#B45309',
+    unplayedWaveColor: 'rgba(146, 121, 74, 0.26)',
+    speedPillBg: 'rgba(180, 83, 9, 0.1)',
+    speedPillText: '#92400E',
+    timerColor: '#4A391C',
+    transcriptColor: '#78350F',
+    footerColor: '#92794A',
+    frostedBgColor: 'rgba(255, 251, 240, 0.55)',
+    softCardBgColor: '#FFFDF7',
     isDark: false,
   },
 ];
@@ -116,10 +328,51 @@ export const VOICE_NOTE_ACCENT_SWATCHES: Array<{ label: string; hex: string }> =
   { label: 'Or Ambre', hex: '#F59E0B' },
   { label: 'Émeraude', hex: '#10B981' },
   { label: 'Vert Sanctuaire', hex: '#1B573E' },
-  { label: 'Bleu Ciel', hex: '#3B82F6' },
+  { label: 'Turquoise', hex: '#2DD4BF' },
+  { label: 'Bleu Ciel', hex: '#38BDF8' },
   { label: 'Violet', hex: '#8B5CF6' },
   { label: 'Rose', hex: '#EC4899' },
+  { label: 'Blanc Pur', hex: '#FFFFFF' },
   { label: 'Noir Profond', hex: '#111827' },
+];
+
+export const VOICE_NOTE_CARD_STYLES: Array<{
+  id: VoiceNoteCardStyle;
+  label: string;
+}> = [
+  { id: 'none', label: 'Sans contour' },
+  { id: 'frosted', label: 'Verre léger' },
+  { id: 'soft_card', label: 'Carte unie' },
+];
+
+export const VOICE_NOTE_WAVE_STYLES: Array<{
+  id: VoiceNoteWaveStyle;
+  label: string;
+}> = [
+  { id: 'bars', label: 'Barres' },
+  { id: 'dense_eq', label: 'Égaliseur' },
+  { id: 'dots', label: 'Perles' },
+  { id: 'mirror_line', label: 'Miroir' },
+  { id: 'blocks', label: 'Blocs' },
+];
+
+export const VOICE_NOTE_FONT_STYLES: Array<{
+  id: VoiceNoteFontStyle;
+  label: string;
+}> = [
+  { id: 'modern', label: 'Moderne' },
+  { id: 'serif', label: 'Éditorial' },
+  { id: 'rounded', label: 'Douce' },
+];
+
+export const VOICE_NOTE_LAYOUT_STYLES: Array<{
+  id: VoiceNoteLayoutStyle;
+  label: string;
+}> = [
+  { id: 'classic', label: 'Classique' },
+  { id: 'centered_minimal', label: 'Minimal' },
+  { id: 'compact_bottom', label: 'Bas (Reels)' },
+  { id: 'editorial_hero', label: 'Éditorial' },
 ];
 
 export const VOICE_NOTE_MESSAGE_PRESETS: Array<{ label: string; text: string }> = [
@@ -138,22 +391,40 @@ export const VOICE_NOTE_MESSAGE_PRESETS: Array<{ label: string; text: string }> 
 ];
 
 export interface VoiceNoteConfig {
+  audioSource: VoiceNoteAudioSource;
+  quranDisplayMode: VoiceNoteQuranDisplayMode;
+  showQuranArabic: boolean;
+  showQuranPhonetics: boolean;
+  showQuranFrench: boolean;
   headerLabel: string;
   messageText: string;
   transcriptLabel: string;
   footerLabel: string;
   themeId: VoiceNoteThemeId;
+  cardStyle: VoiceNoteCardStyle;
+  waveStyle: VoiceNoteWaveStyle;
+  fontStyle: VoiceNoteFontStyle;
+  layoutStyle: VoiceNoteLayoutStyle;
   accentColor: string;
   showSpeedBadge: boolean;
   showTranscriptLabel: boolean;
 }
 
 export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
+  audioSource: 'phone',
+  quranDisplayMode: 'verses',
+  showQuranArabic: true,
+  showQuranPhonetics: true,
+  showQuranFrench: true,
   headerLabel: 'TODAY',
   messageText: '« Assez de musique pour aujourd’hui écoute un peu de coran et apaise ton cœur ! »',
   transcriptLabel: 'Show transcript',
   footerLabel: '',
-  themeId: 'chat_light',
+  themeId: 'sur_photo_clair',
+  cardStyle: 'none',
+  waveStyle: 'bars',
+  fontStyle: 'modern',
+  layoutStyle: 'classic',
   accentColor: '#FACC15',
   showSpeedBadge: true,
   showTranscriptLabel: true,
@@ -170,8 +441,94 @@ export interface ImportedVoiceAudioItem {
   buffer: AudioBuffer;
 }
 
+export function normalizeVoiceNoteConfig(
+  raw?: Partial<VoiceNoteConfig> | null
+): VoiceNoteConfig {
+  const merged = {
+    ...DEFAULT_VOICE_NOTE_CONFIG,
+    ...(raw || {}),
+  };
+  const validTheme = VOICE_NOTE_THEMES.some((t) => t.id === merged.themeId)
+    ? merged.themeId
+    : DEFAULT_VOICE_NOTE_CONFIG.themeId;
+  const validCard: VoiceNoteCardStyle =
+    merged.cardStyle === 'none' ||
+    merged.cardStyle === 'frosted' ||
+    merged.cardStyle === 'soft_card'
+      ? merged.cardStyle
+      : 'none';
+  const validWave: VoiceNoteWaveStyle =
+    merged.waveStyle === 'bars' ||
+    merged.waveStyle === 'dense_eq' ||
+    merged.waveStyle === 'dots' ||
+    merged.waveStyle === 'mirror_line' ||
+    merged.waveStyle === 'blocks'
+      ? merged.waveStyle
+      : 'bars';
+  const validFont: VoiceNoteFontStyle =
+    merged.fontStyle === 'modern' ||
+    merged.fontStyle === 'serif' ||
+    merged.fontStyle === 'rounded'
+      ? merged.fontStyle
+      : 'modern';
+  const validLayout: VoiceNoteLayoutStyle =
+    merged.layoutStyle === 'classic' ||
+    merged.layoutStyle === 'centered_minimal' ||
+    merged.layoutStyle === 'compact_bottom' ||
+    merged.layoutStyle === 'editorial_hero'
+      ? merged.layoutStyle
+      : 'classic';
+
+  return {
+    ...merged,
+    audioSource: merged.audioSource === 'quran' ? 'quran' : 'phone',
+    quranDisplayMode:
+      merged.quranDisplayMode === 'custom_message' ? 'custom_message' : 'verses',
+    showQuranArabic: merged.showQuranArabic !== false,
+    showQuranPhonetics: merged.showQuranPhonetics !== false,
+    showQuranFrench: merged.showQuranFrench !== false,
+    themeId: validTheme,
+    cardStyle: validCard,
+    waveStyle: validWave,
+    fontStyle: validFont,
+    layoutStyle: validLayout,
+  };
+}
+
 export function getVoiceNoteThemePreset(themeId?: string | null): VoiceNoteThemePreset {
   return VOICE_NOTE_THEMES.find((t) => t.id === themeId) || VOICE_NOTE_THEMES[0];
+}
+
+export function isVoiceNotePhotoTheme(themeId?: string | null): boolean {
+  const theme = getVoiceNoteThemePreset(themeId);
+  return Boolean(theme.isPhotoBackdrop);
+}
+
+/**
+ * Resolves the active verse & index at `currentSec` for Quran-backed voice notes.
+ */
+export function resolveActiveQuranVoiceVerse(
+  quranAyahs: StudioAyahItem[] | undefined,
+  timeline: ContinuousTimeline | undefined,
+  currentSec: number
+): { ayah: StudioAyahItem | null; segIndex: number } {
+  if (!quranAyahs || quranAyahs.length === 0) {
+    return { ayah: null, segIndex: 0 };
+  }
+  const segs = timeline?.segments || [];
+  if (segs.length === 0) {
+    return { ayah: quranAyahs[0], segIndex: 0 };
+  }
+  let activeIdx = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (currentSec >= segs[i].startSec - 0.001) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+  const ayah = quranAyahs[Math.min(activeIdx, quranAyahs.length - 1)] || quranAyahs[0];
+  return { ayah, segIndex: activeIdx };
 }
 
 /**
@@ -252,6 +609,65 @@ export function extractWaveformPeaksFromAudioBuffer(
     mixed[i] = (Math.abs(ch0[i]) + Math.abs(ch1[i])) * 0.5;
   }
   return extractWaveformPeaksFromChannelData(mixed, barCount);
+}
+
+/**
+ * Extracts unified normalized waveform peaks across an array of decoded Quran verse buffers
+ * aligned proportionally with the continuous timeline segments.
+ */
+export function extractWaveformPeaksFromVerseBuffers(
+  decodedItems: Array<{
+    buffer: AudioBuffer | null;
+    trimStartSec?: number;
+    effectiveDurationSec?: number;
+  }>,
+  timeline: ContinuousTimeline,
+  barCount: number = 96
+): number[] {
+  const safeCount = Math.max(12, Math.min(200, Math.round(barCount) || 96));
+  const segs = timeline?.segments || [];
+  if (!decodedItems || decodedItems.length === 0 || segs.length === 0) {
+    return resampleWaveformPeaks([], safeCount);
+  }
+
+  const totalDur = Math.max(0.5, timeline.totalDurationSec);
+  const out: number[] = [];
+
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    const item = decodedItems[i];
+    const barsForSeg =
+      i === segs.length - 1
+        ? Math.max(1, safeCount - out.length)
+        : Math.max(1, Math.round((seg.durationSec / totalDur) * safeCount));
+
+    if (!item?.buffer || item.buffer.length === 0) {
+      for (let b = 0; b < barsForSeg && out.length < safeCount; b++) {
+        out.push(0.28);
+      }
+      continue;
+    }
+
+    const sr = item.buffer.sampleRate || 44100;
+    const ch = item.buffer.getChannelData(0);
+    const startSample = Math.max(0, Math.floor((item.trimStartSec || 0) * sr));
+    const durSec =
+      item.effectiveDurationSec && item.effectiveDurationSec > 0
+        ? item.effectiveDurationSec
+        : item.buffer.duration;
+    const endSample = Math.min(
+      ch.length,
+      Math.max(startSample + 1, Math.floor(startSample + durSec * sr))
+    );
+    const slice = ch.subarray(startSample, endSample);
+    const segPeaks = extractWaveformPeaksFromChannelData(slice, Math.max(8, barsForSeg));
+    const fitted = resampleWaveformPeaks(segPeaks, barsForSeg);
+    for (const p of fitted) {
+      if (out.length < safeCount) out.push(p);
+    }
+  }
+
+  return resampleWaveformPeaks(out, safeCount);
 }
 
 export function resampleWaveformPeaks(peaks: number[], targetCount: number): number[] {

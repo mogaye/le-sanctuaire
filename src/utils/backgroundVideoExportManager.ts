@@ -64,6 +64,7 @@ import {
 import {
   buildVoiceNoteExportFilename,
   buildVoiceNoteTimeline,
+  extractWaveformPeaksFromVerseBuffers,
   reconstructAudioBuffer,
 } from './voiceNoteUtils';
 
@@ -830,13 +831,22 @@ export async function startBackgroundVideoExport(
 
   const isQuizMode = params.contentMode === 'quiz';
   const isVoiceNoteMode = params.contentMode === 'voice_note';
+  const isVoiceNoteQuranMode =
+    isVoiceNoteMode &&
+    params.voiceNoteConfig?.voiceNote?.audioSource === 'quran' &&
+    !params.voiceNoteAudioPayload;
   const normalizedQuizQuestions = isQuizMode
     ? (params.quizQuestions || []).map((q, idx) => normalizeQuizQuestion(q, idx))
     : [];
   const hasExportableContent = isQuizMode
     ? normalizedQuizQuestions.length > 0
     : isVoiceNoteMode
-    ? Boolean(params.voiceNoteAudioPayload && params.voiceNoteConfig)
+    ? Boolean(
+        params.voiceNoteConfig &&
+          (params.voiceNoteAudioPayload ||
+            (params.voiceNoteConfig.voiceNote?.audioSource === 'quran' &&
+              params.baseVideoSequence.length > 0))
+      )
     : params.baseVideoSequence.length > 0;
 
   if (!hasExportableContent || snapshot.status === 'preparing') {
@@ -1020,7 +1030,7 @@ export async function startBackgroundVideoExport(
       return;
     }
 
-    if (!isQuizMode && !isVoiceNoteMode) {
+    if (!isQuizMode && (!isVoiceNoteMode || isVoiceNoteQuranMode)) {
       const okAudioCount = decodedBase.filter((d) => d.buffer !== null).length;
       if (okAudioCount === 0) {
         throw new Error('Audio indisponible pour ces versets.');
@@ -1043,30 +1053,31 @@ export async function startBackgroundVideoExport(
         ? bgVideo.duration
         : 0;
 
-    const expanded = isQuizMode || isVoiceNoteMode
-      ? {
-          sequence: params.baseVideoSequence,
-          decodedItems: decodedBase,
-          measuredDurationsSec: baseDurations,
-        }
-      : detectedBgDurationSec > 0
-      ? extendSequenceToTargetDuration(
-          params.baseVideoSequence,
-          decodedBase,
-          baseDurations,
-          detectedBgDurationSec,
-          params.paceMultiplier
-        )
-      : {
-          sequence: params.baseVideoSequence,
-          decodedItems: decodedBase,
-          measuredDurationsSec: baseDurations,
-        };
+    const expanded =
+      isQuizMode || (isVoiceNoteMode && !isVoiceNoteQuranMode)
+        ? {
+            sequence: params.baseVideoSequence,
+            decodedItems: decodedBase,
+            measuredDurationsSec: baseDurations,
+          }
+        : detectedBgDurationSec > 0
+        ? extendSequenceToTargetDuration(
+            params.baseVideoSequence,
+            decodedBase,
+            baseDurations,
+            detectedBgDurationSec,
+            params.paceMultiplier
+          )
+        : {
+            sequence: params.baseVideoSequence,
+            decodedItems: decodedBase,
+            measuredDurationsSec: baseDurations,
+          };
 
     const exportSeq = expanded.sequence;
     const exportDecoded: DecodedVerseBuffer[] = expanded.decodedItems;
     const exactTimeline =
-      isVoiceNoteMode
+      isVoiceNoteMode && !isVoiceNoteQuranMode
         ? buildVoiceNoteTimeline(
             decodedBase[0]?.effectiveDurationSec ||
               params.voiceNoteAudioPayload?.durationSec ||
@@ -1087,6 +1098,10 @@ export async function startBackgroundVideoExport(
             expanded.measuredDurationsSec,
             params.paceMultiplier
           );
+
+    const resolvedVoiceNotePeaks = isVoiceNoteQuranMode
+      ? extractWaveformPeaksFromVerseBuffers(exportDecoded, exactTimeline, 96)
+      : params.voiceNoteConfig?.peaks || [];
 
     const quizRenderConfig: QuizCanvasRenderConfig | null = isQuizMode
       ? {
@@ -1176,8 +1191,13 @@ export async function startBackgroundVideoExport(
               targetCtx,
               {
                 ...params.voiceNoteConfig!,
+                peaks: resolvedVoiceNotePeaks,
                 durationSec: exactTimeline.totalDurationSec,
                 paceMultiplier: params.paceMultiplier,
+                quranAyahs: isVoiceNoteQuranMode ? exportSeq : undefined,
+                surahName: isVoiceNoteQuranMode
+                  ? params.primarySurahMeta.name
+                  : params.voiceNoteConfig?.surahName,
               },
               exactTimeline,
               tSec,
@@ -1334,7 +1354,7 @@ export async function startBackgroundVideoExport(
     if (params.userEmail) {
       const verseCount = isQuizMode
         ? normalizedQuizQuestions.length
-        : isVoiceNoteMode
+        : isVoiceNoteMode && !isVoiceNoteQuranMode
         ? 1
         : params.baseVideoSequence.filter((v) => !v.isBismillah).length || params.baseVideoSequence.length;
       const totalDur = Math.round(exactTimeline.totalDurationSec || 0);

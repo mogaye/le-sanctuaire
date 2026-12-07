@@ -1,10 +1,23 @@
 import React from 'react';
-import { Check, Palette, Sparkles } from 'lucide-react';
+import {
+  AudioLines,
+  Check,
+  LayoutTemplate,
+  Palette,
+  Sparkles,
+  Square,
+  Type,
+} from 'lucide-react';
 import {
   VOICE_NOTE_ACCENT_SWATCHES,
+  VOICE_NOTE_CARD_STYLES,
+  VOICE_NOTE_FONT_STYLES,
+  VOICE_NOTE_LAYOUT_STYLES,
   VOICE_NOTE_THEMES,
+  VOICE_NOTE_WAVE_STYLES,
   VoiceNoteConfig,
   VoiceNoteThemeId,
+  normalizeVoiceNoteConfig,
 } from '../../utils/voiceNoteUtils';
 
 interface VoiceNoteDesignPanelProps {
@@ -16,23 +29,33 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
   config,
   onChangeConfig,
 }) => {
+  const vn = normalizeVoiceNoteConfig(config);
+
   return (
     <div className="space-y-5" data-testid="voice-note-design-panel">
-      {/* Theme Presets */}
+      {/* 14 Distinct Themes */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
             <Sparkles className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-            <span>Style de Note Audio</span>
+            <span>Designs de Note Audio</span>
           </div>
           <span className="text-[11px] font-mono font-semibold text-[#565C58]">
             {VOICE_NOTE_THEMES.length} styles
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[280px] overflow-y-auto no-scrollbar pr-0.5 py-0.5">
           {VOICE_NOTE_THEMES.map((theme) => {
-            const active = config.themeId === theme.id;
+            const active = vn.themeId === theme.id;
+            const previewBg = theme.isPhotoBackdrop
+              ? theme.isDark
+                ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 55%, #334155 100%)'
+                : 'linear-gradient(135deg, #F8FAFC 0%, #E2E8F0 55%, #F1F5F9 100%)'
+              : theme.bgGradientTo
+              ? `linear-gradient(145deg, ${theme.bgColor} 0%, ${theme.bgGradientTo} 100%)`
+              : theme.bgColor;
+
             return (
               <button
                 key={theme.id}
@@ -48,25 +71,32 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                   active ? 'studio-pill-mint' : 'studio-pill-raised'
                 }`}
               >
-                {/* Mini Theme Preview */}
+                {/* Mini Theme Preview (borderless inside) */}
                 <div
-                  className="w-12 h-10 rounded-xl shrink-0 border border-black/10 flex flex-col items-center justify-center px-1.5 gap-1 overflow-hidden"
-                  style={{
-                    backgroundColor:
-                      theme.id === 'transparent_glass' ? '#1E293B' : theme.bgColor,
-                  }}
+                  className="w-12 h-10 rounded-xl shrink-0 border border-black/10 flex flex-col items-center justify-center px-1.5 gap-1 overflow-hidden relative"
+                  style={{ background: previewBg }}
                 >
+                  {theme.isPhotoBackdrop && (
+                    <span
+                      className="absolute top-0.5 right-1 text-[7px] font-bold uppercase tracking-wider opacity-75"
+                      style={{ color: theme.messageColor }}
+                    >
+                      Photo
+                    </span>
+                  )}
                   <div
-                    className="w-7 h-1 rounded-full opacity-70"
-                    style={{
-                      backgroundColor:
-                        theme.id === 'transparent_glass' ? '#FFFFFF' : theme.messageColor,
-                    }}
+                    className="w-7 h-1 rounded-full opacity-80"
+                    style={{ backgroundColor: theme.messageColor }}
                   />
                   <div className="flex items-center gap-0.5 w-8">
                     <span
                       className="w-0.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: theme.defaultAccentColor }}
+                      style={{
+                        backgroundColor: theme.defaultAccentColor,
+                        boxShadow: theme.neonGlow
+                          ? `0 0 6px ${theme.defaultAccentColor}`
+                          : undefined,
+                      }}
                     />
                     <div className="flex items-center gap-[1.5px] flex-1">
                       {[0.4, 0.9, 0.6, 1, 0.5, 0.7].map((h, i) => (
@@ -104,29 +134,131 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
         </div>
       </div>
 
+      {/* Card / Contour Mode + Layout Style */}
+      <div className="pt-4 border-t border-[#D4D1C8] grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+            <Square className="w-3.5 h-3.5 text-[#1B573E]" />
+            <span>Contour &amp; Fond du bloc</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+            {VOICE_NOTE_CARD_STYLES.map((cs) => (
+              <button
+                key={cs.id}
+                type="button"
+                data-testid={`voice-note-card-${cs.id}`}
+                onClick={() => onChangeConfig({ cardStyle: cs.id })}
+                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                  vn.cardStyle === cs.id
+                    ? 'studio-pill-mint'
+                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                {cs.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+            <Type className="w-3.5 h-3.5 text-[#1B573E]" />
+            <span>Police d’écriture</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+            {VOICE_NOTE_FONT_STYLES.map((fs) => (
+              <button
+                key={fs.id}
+                type="button"
+                data-testid={`voice-note-font-${fs.id}`}
+                onClick={() => onChangeConfig({ fontStyle: fs.id })}
+                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                  vn.fontStyle === fs.id
+                    ? 'studio-pill-mint'
+                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                {fs.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Waveform Style + Position Layout */}
+      <div className="pt-3 border-t border-[#D4D1C8] space-y-3">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+            <AudioLines className="w-3.5 h-3.5 text-[#1B573E]" />
+            <span>Style d’onde sonore</span>
+          </div>
+          <div className="grid grid-cols-5 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+            {VOICE_NOTE_WAVE_STYLES.map((ws) => (
+              <button
+                key={ws.id}
+                type="button"
+                data-testid={`voice-note-wave-${ws.id}`}
+                onClick={() => onChangeConfig({ waveStyle: ws.id })}
+                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
+                  vn.waveStyle === ws.id
+                    ? 'studio-pill-mint'
+                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                {ws.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+            <LayoutTemplate className="w-3.5 h-3.5 text-[#1B573E]" />
+            <span>Disposition sur l’écran</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+            {VOICE_NOTE_LAYOUT_STYLES.map((ls) => (
+              <button
+                key={ls.id}
+                type="button"
+                data-testid={`voice-note-layout-${ls.id}`}
+                onClick={() => onChangeConfig({ layoutStyle: ls.id })}
+                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
+                  vn.layoutStyle === ls.id
+                    ? 'studio-pill-mint'
+                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                {ls.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* Accent Color + Speed Badge Toggle */}
       <div className="pt-4 border-t border-[#D4D1C8] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
             <Palette className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-            <span>Couleur d’onde & barre</span>
+            <span>Couleur d’onde &amp; barre</span>
           </div>
           <button
             type="button"
-            aria-pressed={config.showSpeedBadge}
-            onClick={() => onChangeConfig({ showSpeedBadge: !config.showSpeedBadge })}
+            aria-pressed={vn.showSpeedBadge}
+            onClick={() => onChangeConfig({ showSpeedBadge: !vn.showSpeedBadge })}
             className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-              config.showSpeedBadge ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
+              vn.showSpeedBadge ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
             }`}
           >
-            {config.showSpeedBadge && <Check className="w-3 h-3 stroke-[2.5]" />}
+            {vn.showSpeedBadge && <Check className="w-3 h-3 stroke-[2.5]" />}
             <span>Badge vitesse (1x)</span>
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {VOICE_NOTE_ACCENT_SWATCHES.map((sw) => {
-            const active = config.accentColor.toUpperCase() === sw.hex.toUpperCase();
+            const active = vn.accentColor.toUpperCase() === sw.hex.toUpperCase();
             return (
               <button
                 key={sw.hex}
@@ -155,7 +287,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
             <input
               type="color"
               aria-label="Choisir une couleur personnalisée"
-              value={config.accentColor}
+              value={vn.accentColor}
               onChange={(e) => onChangeConfig({ accentColor: e.target.value })}
               className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
             />

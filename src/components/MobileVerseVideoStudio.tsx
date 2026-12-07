@@ -177,9 +177,12 @@ import {
   buildVoiceNoteTimeline,
   cloneAudioBufferChannels,
   deleteSavedVoiceAudio,
+  extractWaveformPeaksFromVerseBuffers,
   importAndSaveVoiceAudioFile,
   isSupportedVoiceAudioFile,
+  isVoiceNotePhotoTheme,
   loadSavedVoiceAudioLibrary,
+  normalizeVoiceNoteConfig,
 } from '../utils/voiceNoteUtils';
 
 interface MobileVerseVideoStudioProps {
@@ -332,18 +335,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [voiceNoteConfig, setVoiceNoteConfig] = useState<VoiceNoteConfig>(() => {
     const prefs = loadStudioBgPreferences();
     if (prefs.voiceNoteConfig && typeof prefs.voiceNoteConfig === 'object') {
-      return {
-        ...DEFAULT_VOICE_NOTE_CONFIG,
-        ...prefs.voiceNoteConfig,
-        themeId: (prefs.voiceNoteConfig.themeId as VoiceNoteConfig['themeId']) || DEFAULT_VOICE_NOTE_CONFIG.themeId,
-      };
+      return normalizeVoiceNoteConfig(prefs.voiceNoteConfig as Partial<VoiceNoteConfig>);
     }
     return DEFAULT_VOICE_NOTE_CONFIG;
   });
+  const isVoiceNoteQuranSource =
+    isVoiceNoteMode && voiceNoteConfig.audioSource === 'quran';
+  const isVoiceNotePhotoBackdrop = isVoiceNotePhotoTheme(voiceNoteConfig.themeId);
   const [voiceAudioLibrary, setVoiceAudioLibrary] = useState<ImportedVoiceAudioItem[]>([]);
   const [activeVoiceAudioId, setActiveVoiceAudioId] = useState<string | null>(null);
   const [isImportingVoiceAudio, setIsImportingVoiceAudio] = useState<boolean>(false);
   const [voiceAudioImportError, setVoiceAudioImportError] = useState<string | null>(null);
+  const [voiceQuranPeaks, setVoiceQuranPeaks] = useState<number[]>([]);
+  const [isDecodingVoiceQuranPeaks, setIsDecodingVoiceQuranPeaks] = useState<boolean>(false);
 
   const [quizTitle, setQuizTitle] = useState<string>('Quiz Islam');
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(() =>
@@ -1424,7 +1428,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const isSlideshowActive =
     !isQuizMode &&
-    (!isVoiceNoteMode || voiceNoteConfig.themeId === 'transparent_glass') &&
+    (!isVoiceNoteMode || isVoiceNotePhotoBackdrop) &&
     bgSlideshowEnabled &&
     resolvedSlideshowItems.length > 0;
 
@@ -1434,7 +1438,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   );
 
   const isVoiceNoteSolidTheme =
-    isVoiceNoteMode && voiceNoteConfig.themeId !== 'transparent_glass';
+    isVoiceNoteMode && !isVoiceNotePhotoBackdrop;
 
   const activeMediaKind: 'video' | 'image' | 'solid' = isQuizMode || isVoiceNoteSolidTheme
     ? 'solid'
@@ -1648,18 +1652,32 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   );
 
   const voiceNoteTimeline = useMemo(
-    () => buildVoiceNoteTimeline(activeVoiceAudio?.durationSec || 12, paceMultiplier),
-    [activeVoiceAudio?.durationSec, paceMultiplier]
+    () =>
+      isVoiceNoteQuranSource
+        ? timeline
+        : buildVoiceNoteTimeline(activeVoiceAudio?.durationSec || 12, paceMultiplier),
+    [isVoiceNoteQuranSource, timeline, activeVoiceAudio?.durationSec, paceMultiplier]
   );
 
   const voiceNoteRenderConfig: VoiceNoteCanvasRenderConfig = useMemo(
     () => ({
       voiceNote: voiceNoteConfig,
-      peaks: activeVoiceAudio?.peaks || [],
+      peaks: isVoiceNoteQuranSource ? voiceQuranPeaks : activeVoiceAudio?.peaks || [],
       durationSec: voiceNoteTimeline.totalDurationSec,
       paceMultiplier,
+      quranAyahs: isVoiceNoteQuranSource ? videoSequence : undefined,
+      surahName: isVoiceNoteQuranSource ? primarySurahMeta.name : undefined,
     }),
-    [voiceNoteConfig, activeVoiceAudio?.peaks, voiceNoteTimeline.totalDurationSec, paceMultiplier]
+    [
+      voiceNoteConfig,
+      isVoiceNoteQuranSource,
+      voiceQuranPeaks,
+      activeVoiceAudio?.peaks,
+      voiceNoteTimeline.totalDurationSec,
+      paceMultiplier,
+      videoSequence,
+      primarySurahMeta.name,
+    ]
   );
 
   const voiceNoteRenderConfigRef = useRef<VoiceNoteCanvasRenderConfig>(voiceNoteRenderConfig);
@@ -1681,18 +1699,35 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const voiceNoteSignature = useMemo(
     () =>
       [
-        activeVoiceAudio?.id || 'none',
-        activeVoiceAudio?.durationSec || 0,
+        voiceNoteConfig.audioSource,
+        voiceNoteConfig.quranDisplayMode,
+        voiceNoteConfig.showQuranArabic ? '1' : '0',
+        voiceNoteConfig.showQuranPhonetics ? '1' : '0',
+        voiceNoteConfig.showQuranFrench ? '1' : '0',
+        isVoiceNoteQuranSource ? `${sequenceSignature}:${reciterId}` : activeVoiceAudio?.id || 'none',
+        isVoiceNoteQuranSource ? timeline.totalDurationSec : activeVoiceAudio?.durationSec || 0,
         voiceNoteConfig.headerLabel,
         voiceNoteConfig.messageText,
         voiceNoteConfig.transcriptLabel,
         voiceNoteConfig.footerLabel,
         voiceNoteConfig.themeId,
+        voiceNoteConfig.cardStyle,
+        voiceNoteConfig.waveStyle,
+        voiceNoteConfig.fontStyle,
+        voiceNoteConfig.layoutStyle,
         voiceNoteConfig.accentColor,
         voiceNoteConfig.showSpeedBadge ? '1' : '0',
         voiceNoteConfig.showTranscriptLabel ? '1' : '0',
       ].join('~'),
-    [activeVoiceAudio?.id, activeVoiceAudio?.durationSec, voiceNoteConfig]
+    [
+      isVoiceNoteQuranSource,
+      sequenceSignature,
+      reciterId,
+      timeline.totalDurationSec,
+      activeVoiceAudio?.id,
+      activeVoiceAudio?.durationSec,
+      voiceNoteConfig,
+    ]
   );
 
   const activeTimeline = isVoiceNoteMode
@@ -1777,12 +1812,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const currentSimKey = useMemo(
     () =>
       isVoiceNoteMode
-        ? `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}`
+        ? isVoiceNoteQuranSource
+          ? `voice_quran__${sequenceSignature}__${reciterId}__${paceMultiplier}`
+          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}`
         : isQuizMode
         ? `quiz__${quizSignature}__${paceMultiplier}`
         : `${sequenceSignature}__${reciterId}__${durationMode}__${targetCustomVideoDurationSec}`,
     [
       isVoiceNoteMode,
+      isVoiceNoteQuranSource,
       activeVoiceAudio?.id,
       isQuizMode,
       quizSignature,
@@ -1836,16 +1874,71 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     hasExplicitPlaybackSeekRef.current = false;
     setMeasuredDurations([]);
     setQuizMeasuredSpeechDurations({});
+    setVoiceQuranPeaks([]);
     setSimStatus('idle');
     setSimTimeSec(0);
   }, [
     contentMode,
+    voiceNoteConfig.audioSource,
     sequenceSignature,
     quizSignature,
     reciterId,
     durationMode,
     targetCustomVideoDurationSec,
     stopSimulationPlayback,
+  ]);
+
+  // Pre-decode real Quran waveform peaks when Note Audio uses Quran recitation
+  useEffect(() => {
+    if (!isOpen || !isVoiceNoteQuranSource || baseVideoSequence.length === 0) return;
+    let active = true;
+    const ctrl = new AbortController();
+    const AudioContextCtor = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextCtor) return;
+
+    let tempCtx: AudioContext | null = null;
+    const ctx =
+      audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+        ? audioCtxRef.current
+        : ((tempCtx = new AudioContextCtor()), tempCtx);
+
+    setIsDecodingVoiceQuranPeaks(true);
+    decodeVerseAudioSequence(
+      ctx,
+      primarySelection.surahNumber,
+      baseVideoSequence,
+      reciterId,
+      () => {},
+      ctrl.signal
+    )
+      .then((decodedBase) => {
+        if (!active || ctrl.signal.aborted) return;
+        const baseDurs = decodedBase.map((d) =>
+          d.effectiveDurationSec > 0 ? d.effectiveDurationSec : undefined
+        );
+        setMeasuredDurations(baseDurs);
+        const exactTl = buildContinuousTimeline(baseVideoSequence, baseDurs, paceMultiplier);
+        const peaks = extractWaveformPeaksFromVerseBuffers(decodedBase, exactTl, 96);
+        setVoiceQuranPeaks(peaks);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsDecodingVoiceQuranPeaks(false);
+        if (tempCtx) tempCtx.close().catch(() => {});
+      });
+
+    return () => {
+      active = false;
+      ctrl.abort();
+      if (tempCtx) tempCtx.close().catch(() => {});
+    };
+  }, [
+    isOpen,
+    isVoiceNoteQuranSource,
+    primarySelection.surahNumber,
+    baseVideoSequence,
+    reciterId,
+    paceMultiplier,
   ]);
 
   // Invalidate any previously built download whenever any video setting changes
@@ -2227,7 +2320,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const handleToggleSimulationPlay = async () => {
     if (
       (isVoiceNoteMode
-        ? !activeVoiceAudio
+        ? isVoiceNoteQuranSource
+          ? baseVideoSequence.length === 0
+          : !activeVoiceAudio
         : isQuizMode
         ? quizQuestions.length === 0
         : baseVideoSequence.length === 0) ||
@@ -2268,7 +2363,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       drawSimFrameAt(0);
     }
 
-    if (isVoiceNoteMode && activeVoiceAudio) {
+    if (isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio) {
       const voiceDecoded: DecodedVerseBuffer[] = [
         {
           ayahNum: 1,
@@ -2404,6 +2499,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         paceMultiplier
       );
       simTimelineRef.current = exactTimeline;
+      if (isVoiceNoteQuranSource) {
+        setVoiceQuranPeaks(
+          extractWaveformPeaksFromVerseBuffers(expanded.decodedItems, exactTimeline, 96)
+        );
+      }
 
       if (document.fonts?.ready) {
         await document.fonts.ready.catch(() => {});
@@ -2529,7 +2629,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const startDirectDownload = async () => {
     if (
       (isVoiceNoteMode
-        ? !activeVoiceAudio
+        ? isVoiceNoteQuranSource
+          ? baseVideoSequence.length === 0
+          : !activeVoiceAudio
         : isQuizMode
         ? quizQuestions.length === 0
         : baseVideoSequence.length === 0) ||
@@ -2543,7 +2645,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       email: userEmail,
       planId: planRules.id,
       videosUsedThisMonth: effectiveVideosUsed,
-      verseCount: isVoiceNoteMode ? 1 : isQuizMode ? quizQuestions.length : totalSelectedVerses,
+      verseCount:
+        isVoiceNoteMode && !isVoiceNoteQuranSource
+          ? 1
+          : isQuizMode
+          ? quizQuestions.length
+          : totalSelectedVerses,
       qualityId: videoQualityId as any,
       hasCustomLogo: Boolean(effectiveCustomLogo),
     });
@@ -2565,7 +2672,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
     const activeQualityPreset = VIDEO_QUALITY_PRESETS.find((q) => q.id === videoQualityId);
     const voiceAudioPayload =
-      isVoiceNoteMode && activeVoiceAudio
+      isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio
         ? {
             ...cloneAudioBufferChannels(activeVoiceAudio.buffer),
             fileName: activeVoiceAudio.name,
@@ -2575,7 +2682,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     await startBackgroundVideoExport({
       configSignature,
       summaryLabel: isVoiceNoteMode
-        ? `Note Audio — ${activeVoiceAudio?.name || 'Message'}`
+        ? isVoiceNoteQuranSource
+          ? `Note Audio — ${playlistSummaryLabel}`
+          : `Note Audio — ${activeVoiceAudio?.name || 'Message'}`
         : isQuizMode
         ? `${quizTitle.trim() || 'Quiz Islam'} (${quizQuestions.length} Q)`
         : playlistSummaryLabel,
@@ -2728,13 +2837,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onSelectQuality={(id) => setVideoQualityId(id)}
             ayahs={
               isVoiceNoteMode
-                ? [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }]
+                ? isVoiceNoteQuranSource
+                  ? videoSequence
+                  : [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }]
                 : videoSequence
             }
             timeline={activeTimeline}
             surahName={
               isVoiceNoteMode
-                ? activeVoiceAudio?.name || 'Note Audio'
+                ? isVoiceNoteQuranSource
+                  ? primarySurahMeta.name
+                  : activeVoiceAudio?.name || 'Note Audio'
                 : isQuizMode
                 ? quizTitle || 'Quiz Islam'
                 : primarySurahMeta.name
@@ -2778,14 +2891,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             flowMode={flowMode}
             simStatus={simStatus}
             simTimeSec={simTimeSec}
-            isLoadingVerses={isQuizMode || isVoiceNoteMode ? false : isLoadingVerses}
+            isLoadingVerses={
+              isQuizMode || (isVoiceNoteMode && !isVoiceNoteQuranSource)
+                ? false
+                : isLoadingVerses
+            }
             customRenderFrame={
               isVoiceNoteMode ? voiceNoteCustomRenderFrame : quizCustomRenderFrame
             }
             animateBackgroundWhenIdle={isQuizMode}
             segmentCount={
               isVoiceNoteMode
-                ? activeVoiceAudio
+                ? isVoiceNoteQuranSource
+                  ? videoSequence.length
+                  : activeVoiceAudio
                   ? 1
                   : 0
                 : isQuizMode
@@ -3067,6 +3186,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 onChangeConfig={(patch) =>
                   setVoiceNoteConfig((prev) => ({ ...prev, ...patch }))
                 }
+                selectedSurahs={selectedSurahs}
+                playlistSummaryLabel={playlistSummaryLabel}
+                isLoadingVerses={isLoadingVerses}
+                isDecodingQuranPeaks={isDecodingVoiceQuranPeaks}
+                reciterId={reciterId}
+                selectedReciter={selectedReciter}
+                onOpenSurahPicker={openSurahPicker}
+                onApplySurahCompilation={applySurahCompilation}
+                onUpdateSurahRange={updateSurahRange}
+                onSelectReciter={(r) => {
+                  setReciterId(r.id);
+                  onSyncReciter?.(r);
+                }}
               />
             )}
 
@@ -3536,7 +3668,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   </div>
                 </div>
                 {/* FOND & SURFACE (hidden in solid Voice Note themes so nothing gets mixed) */}
-                {(!isVoiceNoteMode || voiceNoteConfig.themeId === 'transparent_glass') && (
+                {(!isVoiceNoteMode || isVoiceNotePhotoBackdrop) && (
                 <section
                   data-testid="studio-bg-section"
                   className="pt-4 border-t border-[#D4D1C8] space-y-4"
