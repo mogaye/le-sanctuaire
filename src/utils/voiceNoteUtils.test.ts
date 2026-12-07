@@ -34,6 +34,7 @@ function createMockVoiceNoteCanvasContext() {
   const fillTexts: Array<{ text: string; x: number; y: number; fillStyle: string }> = [];
   const fillRects: Array<{ x: number; y: number; w: number; h: number }> = [];
   let strokeCount = 0;
+  let drawImageCount = 0;
 
   const ctx: any = {
     font: '',
@@ -73,7 +74,9 @@ function createMockVoiceNoteCanvasContext() {
     clip: () => {},
     save: () => {},
     restore: () => {},
-    drawImage: () => {},
+    drawImage: () => {
+      drawImageCount++;
+    },
   };
 
   return {
@@ -81,6 +84,7 @@ function createMockVoiceNoteCanvasContext() {
     fillTexts,
     fillRects,
     getStrokeCount: () => strokeCount,
+    getDrawImageCount: () => drawImageCount,
   };
 }
 
@@ -456,4 +460,68 @@ test('sliceDecodedSequenceByTimeIntervals maps multi-verse Quran buffers and syn
   assert.equal(res.timeline.totalDurationSec, 9);
   assert.equal(res.timeline.segments[2].startSec, 6);
   assert.equal(res.timeline.segments[2].endSec, 9);
+});
+
+test('renderVoiceNoteCanvasFrame renders imported background image across any design theme unless backdropMode is theme', () => {
+  const timeline = buildVoiceNoteTimeline(20, 1);
+  const fakeImg = { width: 1080, height: 1920 } as unknown as HTMLImageElement;
+  const baseOpts: VideoCanvasRenderOptions = {
+    width: 1080,
+    height: 1920,
+    surahName: 'Note Audio',
+    surahNumber: 1,
+    startAyah: 1,
+    endAyah: 1,
+    isLightSurface: false,
+    bgImage: fakeImg,
+    showArabic: false,
+    useTajweed: false,
+    showPhonetics: false,
+    showFrench: false,
+    showSurahHeader: false,
+    textScale: 'standard',
+    flowMode: 'teleprompter',
+    reciterName: '',
+    showWatermark: true,
+  };
+
+  // Even on midnight_gold (Nuit Dorée), imported bgImage should be drawn when backdropMode is auto or media
+  const autoMock = createMockVoiceNoteCanvasContext();
+  renderVoiceNoteCanvasFrame(
+    autoMock.ctx,
+    {
+      voiceNote: {
+        ...DEFAULT_VOICE_NOTE_CONFIG,
+        themeId: 'midnight_gold',
+        backdropMode: 'auto',
+      },
+      peaks: [0.4, 0.8, 0.5, 0.9],
+      durationSec: 20,
+      paceMultiplier: 1,
+    },
+    timeline,
+    3,
+    baseOpts
+  );
+  assert.ok(autoMock.getDrawImageCount() > 0, 'Imported image should render behind midnight_gold');
+
+  // When backdropMode is explicitly 'theme', solid theme gradient renders instead of bgImage
+  const themeOnlyMock = createMockVoiceNoteCanvasContext();
+  renderVoiceNoteCanvasFrame(
+    themeOnlyMock.ctx,
+    {
+      voiceNote: {
+        ...DEFAULT_VOICE_NOTE_CONFIG,
+        themeId: 'midnight_gold',
+        backdropMode: 'theme',
+      },
+      peaks: [0.4, 0.8, 0.5, 0.9],
+      durationSec: 20,
+      paceMultiplier: 1,
+    },
+    timeline,
+    3,
+    baseOpts
+  );
+  assert.equal(themeOnlyMock.getDrawImageCount(), 0, 'Theme-only mode should skip bgImage');
 });

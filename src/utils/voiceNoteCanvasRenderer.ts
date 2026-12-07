@@ -74,10 +74,15 @@ function drawVoiceNoteBackground(
   width: number,
   height: number,
   currentSec: number,
-  opts: VideoCanvasRenderOptions
+  opts: VideoCanvasRenderOptions,
+  useMediaBackdrop: boolean
 ) {
-  if (theme.isPhotoBackdrop) {
-    renderVideoBackgroundLayer(ctx, currentSec, opts);
+  if (useMediaBackdrop) {
+    renderVideoBackgroundLayer(ctx, currentSec, {
+      ...opts,
+      isLightSurface: !theme.isDark,
+      bgSurfaceColor: opts.bgSurfaceColor || theme.bgColor,
+    });
     return;
   }
 
@@ -137,7 +142,18 @@ export function renderVoiceNoteCanvasFrame(
   const theme = getVoiceNoteThemePreset(vn.themeId);
   const accentColor = vn.accentColor || theme.defaultAccentColor;
   const latinFamily = getLatinFontFamily(vn.fontStyle);
-  const isBorderlessPhoto = Boolean(theme.isPhotoBackdrop && vn.cardStyle === 'none');
+  const hasVisualMedia = Boolean(
+    opts.bgVideo ||
+      opts.bgImage ||
+      (opts.bgSlideshowImages && opts.bgSlideshowImages.length > 0)
+  );
+  const useMediaBackdrop =
+    vn.backdropMode === 'theme'
+      ? false
+      : vn.backdropMode === 'media'
+      ? true
+      : Boolean(theme.isPhotoBackdrop) || hasVisualMedia;
+  const isBorderlessPhoto = Boolean(useMediaBackdrop && vn.cardStyle === 'none');
   const needsBackdropShadow = isBorderlessPhoto;
 
   ctx.save();
@@ -145,7 +161,7 @@ export function renderVoiceNoteCanvasFrame(
   ctx.imageSmoothingQuality = 'high';
 
   // 1. Background rendering
-  drawVoiceNoteBackground(ctx, theme, width, height, currentSec, opts);
+  drawVoiceNoteBackground(ctx, theme, width, height, currentSec, opts, useMediaBackdrop);
 
   // 2. Responsive geometry across 16:9, 9:16, and 1:1
   const bottomReserve = Math.round(

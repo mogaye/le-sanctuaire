@@ -1434,9 +1434,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     return list;
   }, [bgSlideshowIds, imageBackgroundLookup]);
 
+  const hasSelectedCustomMediaForVoice =
+    Boolean(activeCustomMedia) ||
+    (bgSlideshowEnabled && resolvedSlideshowItems.length > 0);
+
+  const voiceNoteUsesMediaBackdrop =
+    voiceNoteConfig.backdropMode === 'theme'
+      ? false
+      : voiceNoteConfig.backdropMode === 'media'
+      ? true
+      : isVoiceNotePhotoBackdrop || hasSelectedCustomMediaForVoice;
+
   const isSlideshowActive =
     !isQuizMode &&
-    (!isVoiceNoteMode || isVoiceNotePhotoBackdrop) &&
+    (!isVoiceNoteMode || voiceNoteUsesMediaBackdrop) &&
     bgSlideshowEnabled &&
     resolvedSlideshowItems.length > 0;
 
@@ -1446,7 +1457,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   );
 
   const isVoiceNoteSolidTheme =
-    isVoiceNoteMode && !isVoiceNotePhotoBackdrop;
+    isVoiceNoteMode && !voiceNoteUsesMediaBackdrop;
 
   const activeMediaKind: 'video' | 'image' | 'solid' = isQuizMode || isVoiceNoteSolidTheme
     ? 'solid'
@@ -1840,6 +1851,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       [
         voiceNoteConfig.audioSource,
         voiceNoteConfig.quranDisplayMode,
+        voiceNoteConfig.backdropMode,
         voiceNoteConfig.showQuranArabic ? '1' : '0',
         voiceNoteConfig.showQuranPhonetics ? '1' : '0',
         voiceNoteConfig.showQuranFrench ? '1' : '0',
@@ -2248,12 +2260,34 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         if (added[0].kind === 'video' && addedImages.length < 2) {
           setDurationMode('match_video');
         }
+        setVoiceNoteConfig((prev) =>
+          prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+        );
       }
     } finally {
       setIsSavingMedia(false);
       e.target.value = '';
     }
   };
+
+  const handleUseImportedMediaForBackdrop = useCallback(() => {
+    const images = customMedia.filter((m) => m.kind === 'image');
+    if (images.length >= 2) {
+      setBgSlideshowEnabled(true);
+      setBgSlideshowIds(images.map((m) => m.id));
+      setBgId(images[0].id);
+    } else if (customMedia.length > 0) {
+      setBgSlideshowEnabled(false);
+      setBgId(customMedia[0].id);
+      if (customMedia[0].kind === 'video') {
+        setDurationMode('match_video');
+      }
+    }
+    setBgFilter('custom');
+    setVoiceNoteConfig((prev) =>
+      prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+    );
+  }, [customMedia]);
 
   const handleRemoveCustomMedia = (id: string) => {
     setCustomMedia((prev) => {
@@ -3803,8 +3837,23 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 {isVoiceNoteMode && (
                   <VoiceNoteDesignPanel
                     config={voiceNoteConfig}
+                    isUsingMediaBackdrop={voiceNoteUsesMediaBackdrop}
+                    customMediaCount={customMedia.length}
+                    onUseCustomMedia={handleUseImportedMediaForBackdrop}
+                    onImportMedia={() => mediaFileInputRef.current?.click()}
                     onChangeConfig={(patch) =>
-                      setVoiceNoteConfig((prev) => ({ ...prev, ...patch }))
+                      setVoiceNoteConfig((prev) => {
+                        const next = { ...prev, ...patch };
+                        if (
+                          patch.themeId &&
+                          !patch.backdropMode &&
+                          isVoiceNotePhotoTheme(patch.themeId) &&
+                          prev.backdropMode === 'theme'
+                        ) {
+                          next.backdropMode = 'media';
+                        }
+                        return next;
+                      })
                     }
                   />
                 )}
@@ -3927,8 +3976,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     </div>
                   </div>
                 </div>
-                {/* FOND & SURFACE (hidden in solid Voice Note themes so nothing gets mixed) */}
-                {(!isVoiceNoteMode || isVoiceNotePhotoBackdrop) && (
+                {/* FOND & SURFACE (available in Coran, Quiz & Note Audio) */}
                 <section
                   data-testid="studio-bg-section"
                   className="pt-4 border-t border-[#D4D1C8] space-y-4"
@@ -3978,6 +4026,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                               imageBackgroundLookup.has(bgId)
                             ) {
                               setBgSlideshowIds([bgId]);
+                            }
+                            if (isVoiceNoteMode) {
+                              setVoiceNoteConfig((prev) =>
+                                prev.backdropMode === 'media'
+                                  ? prev
+                                  : { ...prev, backdropMode: 'media' }
+                              );
                             }
                           }}
                           className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1 ${
@@ -4098,7 +4153,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                                 type="button"
                                 aria-label={swatch.name}
                                 title={swatch.name}
-                                onClick={() => setBgId(swatch.id)}
+                                onClick={() => {
+                                  setBgId(swatch.id);
+                                  if (isVoiceNoteMode) {
+                                    setVoiceNoteConfig((prev) =>
+                                      prev.backdropMode === 'media'
+                                        ? prev
+                                        : { ...prev, backdropMode: 'media' }
+                                    );
+                                  }
+                                }}
                                 className={`w-8 h-8 rounded-full cursor-pointer transition-transform shadow-[0_4px_10px_rgba(24,28,26,0.18),inset_0_1px_1px_rgba(255,255,255,0.5)] ${
                                   active
                                     ? 'ring-[3px] ring-[#82C4A9] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
@@ -4174,6 +4238,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                               ? slidePos >= 0
                               : bgId === bg.id;
                             const handleCardSelect = () => {
+                              if (isVoiceNoteMode) {
+                                setVoiceNoteConfig((prev) =>
+                                  prev.backdropMode === 'media'
+                                    ? prev
+                                    : { ...prev, backdropMode: 'media' }
+                                );
+                              }
                               if (bgSlideshowEnabled) {
                                 if (bg.kind === 'video') {
                                   setBgSlideshowEnabled(false);
@@ -4265,6 +4336,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                                       onClick={(ev) => {
                                         ev.stopPropagation();
                                         setBgSlideshowEnabled(true);
+                                        if (isVoiceNoteMode) {
+                                          setVoiceNoteConfig((prev) =>
+                                            prev.backdropMode === 'media'
+                                              ? prev
+                                              : { ...prev, backdropMode: 'media' }
+                                          );
+                                        }
                                         setBgSlideshowIds((prev) => {
                                           const base =
                                             prev.length > 0
@@ -5405,7 +5483,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   )}
                 </div>
                 </section>
-                )}
               </div>
             )}
           </div>

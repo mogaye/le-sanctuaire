@@ -2,11 +2,13 @@ import React from 'react';
 import {
   AudioLines,
   Check,
+  Image as ImageIcon,
   LayoutTemplate,
   Palette,
   Sparkles,
   Square,
   Type,
+  Upload,
 } from 'lucide-react';
 import {
   VOICE_NOTE_ACCENT_SWATCHES,
@@ -23,16 +25,85 @@ import {
 interface VoiceNoteDesignPanelProps {
   config: VoiceNoteConfig;
   onChangeConfig: (patch: Partial<VoiceNoteConfig>) => void;
+  isUsingMediaBackdrop?: boolean;
+  customMediaCount?: number;
+  onUseCustomMedia?: () => void;
+  onImportMedia?: () => void;
 }
 
 export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
   config,
   onChangeConfig,
+  isUsingMediaBackdrop = true,
+  customMediaCount = 0,
+  onUseCustomMedia,
+  onImportMedia,
 }) => {
   const vn = normalizeVoiceNoteConfig(config);
 
   return (
     <div className="space-y-5" data-testid="voice-note-design-panel">
+      {/* Backdrop choice: Imported images/photos OR Theme color */}
+      <div className="rounded-2xl studio-input-inset p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
+            <ImageIcon className="w-3.5 h-3.5 text-[#1B573E]" />
+            <span>Arrière-plan</span>
+          </span>
+          <div className="flex items-center gap-1.5">
+            {customMediaCount > 0 && onUseCustomMedia && (
+              <button
+                type="button"
+                data-testid="voice-note-use-custom-media-btn"
+                onClick={onUseCustomMedia}
+                className="h-6 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <ImageIcon className="w-3 h-3 shrink-0" />
+                <span>Mes images ({customMediaCount})</span>
+              </button>
+            )}
+            {onImportMedia && (
+              <button
+                type="button"
+                data-testid="voice-note-quick-import-bg-btn"
+                onClick={onImportMedia}
+                className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-3 h-3 shrink-0" />
+                <span>Importer</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+          <button
+            type="button"
+            data-testid="voice-note-backdrop-media-btn"
+            onClick={() => onChangeConfig({ backdropMode: 'media' })}
+            className={`h-7 px-2 rounded-full cursor-pointer transition-all truncate ${
+              isUsingMediaBackdrop
+                ? 'studio-pill-mint'
+                : 'text-[#4F5551] hover:text-[#1F2421]'
+            }`}
+          >
+            Images / Photos
+          </button>
+          <button
+            type="button"
+            data-testid="voice-note-backdrop-theme-btn"
+            onClick={() => onChangeConfig({ backdropMode: 'theme' })}
+            className={`h-7 px-2 rounded-full cursor-pointer transition-all truncate ${
+              !isUsingMediaBackdrop
+                ? 'studio-pill-mint'
+                : 'text-[#4F5551] hover:text-[#1F2421]'
+            }`}
+          >
+            Couleur du design
+          </button>
+        </div>
+      </div>
+
       {/* 14 Distinct Themes */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">

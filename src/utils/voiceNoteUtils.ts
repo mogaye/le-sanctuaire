@@ -22,6 +22,7 @@ export type VoiceNoteFontStyle = 'modern' | 'serif' | 'rounded';
 export type VoiceNoteLayoutStyle = 'classic' | 'centered_minimal' | 'compact_bottom' | 'editorial_hero';
 export type VoiceNoteAudioSource = 'phone' | 'quran';
 export type VoiceNoteQuranDisplayMode = 'verses' | 'custom_message';
+export type VoiceNoteBackdropMode = 'auto' | 'media' | 'theme';
 
 export interface VoiceNoteThemePreset {
   id: VoiceNoteThemeId;
@@ -393,6 +394,7 @@ export const VOICE_NOTE_MESSAGE_PRESETS: Array<{ label: string; text: string }> 
 export interface VoiceNoteConfig {
   audioSource: VoiceNoteAudioSource;
   quranDisplayMode: VoiceNoteQuranDisplayMode;
+  backdropMode: VoiceNoteBackdropMode;
   showQuranArabic: boolean;
   showQuranPhonetics: boolean;
   showQuranFrench: boolean;
@@ -413,6 +415,7 @@ export interface VoiceNoteConfig {
 export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
   audioSource: 'phone',
   quranDisplayMode: 'verses',
+  backdropMode: 'auto',
   showQuranArabic: true,
   showQuranPhonetics: true,
   showQuranFrench: true,
@@ -685,11 +688,17 @@ export function normalizeVoiceNoteConfig(
       ? merged.layoutStyle
       : 'classic';
 
+  const validBackdropMode: VoiceNoteBackdropMode =
+    merged.backdropMode === 'media' || merged.backdropMode === 'theme'
+      ? merged.backdropMode
+      : 'auto';
+
   return {
     ...merged,
     audioSource: merged.audioSource === 'quran' ? 'quran' : 'phone',
     quranDisplayMode:
       merged.quranDisplayMode === 'custom_message' ? 'custom_message' : 'verses',
+    backdropMode: validBackdropMode,
     showQuranArabic: merged.showQuranArabic !== false,
     showQuranPhonetics: merged.showQuranPhonetics !== false,
     showQuranFrench: merged.showQuranFrench !== false,
