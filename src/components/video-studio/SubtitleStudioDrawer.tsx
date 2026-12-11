@@ -40,7 +40,6 @@ import {
   SubtitleAnimationStyle,
   SubtitleContrastStyle,
   SubtitleCue,
-  SubtitleDesignTemplateId,
   SubtitleFontFamily,
   SubtitleFontSize,
   SubtitleLanguage,
@@ -49,7 +48,6 @@ import {
   TimelineAudioSlice,
   VadAnalysisOptions,
   alignScriptToSpeechSegments,
-  applySubtitleDesignTemplate,
   applySubtitleTimeOffset,
   createSubtitleCueId,
   findActiveSubtitleCues,
@@ -65,6 +63,7 @@ import {
   sortAndNormalizeSubtitleCues,
   splitSubtitleCueAtMidpoint,
 } from '../../utils/subtitleUtils';
+import { SubtitleTemplateGrid } from './SubtitleTemplateGrid';
 import {
   AudioTranscriptionProgress,
   WhisperQualityPreset,
@@ -1388,70 +1387,13 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                   {resolvedStyle.template.name}
                 </span>
               </div>
-              <div
-                data-testid="subtitle-design-templates-grid"
-                className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5"
-              >
-                {SUBTITLE_DESIGN_TEMPLATES.map((tpl) => {
-                  const selected = resolvedStyle.templateId === tpl.id;
-                  const isTransparent = tpl.bgColor === 'transparent';
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      data-testid={`subtitle-template-${tpl.id}`}
-                      onClick={() =>
-                        onChangeStyle(
-                          applySubtitleDesignTemplate(style, tpl.id as SubtitleDesignTemplateId)
-                        )
-                      }
-                      className={`text-left rounded-xl p-2 border transition-all cursor-pointer space-y-1 ${
-                        selected
-                          ? 'bg-[#EFF6FF] border-[#2563EB] ring-2 ring-[#2563EB]/25'
-                          : 'bg-[#F4F2EC] border-[#CECBC2] hover:border-[#2563EB]/45'
-                      }`}
-                    >
-                      <div
-                        style={{
-                          backgroundColor: isTransparent ? '#1E293B' : tpl.bgColor,
-                          borderColor: tpl.bgBorderColor || 'rgba(255,255,255,0.12)',
-                          borderLeft: tpl.leftStripeColor
-                            ? `3px solid ${tpl.leftStripeColor}`
-                            : undefined,
-                        }}
-                        className="h-7 rounded-lg border px-1.5 flex items-center justify-center gap-1 overflow-hidden"
-                      >
-                        <span
-                          style={{ color: tpl.textColor }}
-                          className={`text-[9.5px] font-bold truncate ${
-                            tpl.uppercase ? 'uppercase' : ''
-                          }`}
-                        >
-                          Mot
-                        </span>
-                        <span
-                          style={{
-                            color:
-                              tpl.animationStyle === 'karaoke_highlight'
-                                ? '#FFFFFF'
-                                : tpl.accentColor,
-                            backgroundColor:
-                              tpl.animationStyle === 'karaoke_highlight'
-                                ? tpl.accentColor
-                                : 'transparent',
-                          }}
-                          className="text-[9.5px] font-bold px-1 rounded truncate"
-                        >
-                          Actif
-                        </span>
-                      </div>
-                      <div className="text-[10px] font-bold text-[#1F2421] truncate leading-tight">
-                        {tpl.name}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <SubtitleTemplateGrid
+                style={style}
+                onChangeStyle={onChangeStyle}
+                testId="subtitle-design-templates-grid"
+                columnsClassName="grid-cols-2 sm:grid-cols-3 gap-2"
+                maxHeightClassName="max-h-[240px]"
+              />
             </div>
 
             {/* Size + Contrast */}
@@ -1481,19 +1423,31 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
               </div>
 
               <div className="space-y-1 col-span-2">
-                <div className="text-[10px] font-semibold text-[#565C58]">Contraste</div>
+                <div className="text-[10px] font-semibold text-[#565C58]">Fond / Contraste</div>
                 <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
                   {(
                     [
-                      { id: 'high', label: 'Élevé' },
+                      { id: 'outline', label: 'Sans cadre' },
                       { id: 'soft', label: 'Doux' },
-                      { id: 'outline', label: 'Contour' },
+                      { id: 'high', label: 'Élevé' },
                     ] as Array<{ id: SubtitleContrastStyle; label: string }>
                   ).map((ct) => (
                     <button
                       key={ct.id}
                       type="button"
-                      onClick={() => onChangeStyle({ contrast: ct.id })}
+                      onClick={() =>
+                        onChangeStyle(
+                          ct.id === 'outline'
+                            ? { contrast: 'outline', bgColor: 'transparent' }
+                            : {
+                                contrast: ct.id,
+                                bgColor:
+                                  resolvedStyle.template.bgColor !== 'transparent'
+                                    ? resolvedStyle.template.bgColor
+                                    : 'rgba(10, 14, 18, 0.86)',
+                              }
+                        )
+                      }
                       className={`h-6 rounded-full cursor-pointer truncate px-1 ${
                         style.contrast === ct.id ? 'studio-pill-mint' : 'text-[#565C58]'
                       }`}

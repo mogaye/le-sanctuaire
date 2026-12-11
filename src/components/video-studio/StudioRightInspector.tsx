@@ -67,7 +67,6 @@ import {
   SubtitleCue,
   SubtitleFontFamily,
   SubtitleStyleConfig,
-  applySubtitleDesignTemplate,
   normalizeSubtitleStyle,
 } from '../../utils/subtitleUtils';
 import {
@@ -84,6 +83,7 @@ import { QuizDesignPanel } from './QuizDesignPanel';
 import { VoiceNoteBuilderPanel } from './VoiceNoteBuilderPanel';
 import { VoiceNoteDesignPanel } from './VoiceNoteDesignPanel';
 import { StudioCategoryBar } from './StudioCategoryAccordion';
+import { SubtitleTemplateGrid } from './SubtitleTemplateGrid';
 import {
   StudioMediaBrowserPanel,
   StudioMediaBrowserPanelProps,
@@ -2752,48 +2752,20 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
               summary={`Modèle actif : ${
                 SUBTITLE_DESIGN_TEMPLATES.find((t) => t.id === normalizedSub.templateId)
                   ?.name || normalizedSub.templateId
-              } (${SUBTITLE_DESIGN_TEMPLATES.length} modèles)`}
+              } • ${
+                normalizedSub.contrast === 'outline' || normalizedSub.bgColor === 'transparent'
+                  ? 'Sans cadre'
+                  : 'Avec cadre'
+              }`}
               icon={Sparkles}
               isOpen={openCategory === 'sub_templates'}
               onToggle={() => toggleCategory('sub_templates')}
             >
-              <div
-                data-testid="inspector-subtitle-templates-grid"
-                className="grid grid-cols-2 gap-1.5"
-              >
-                {SUBTITLE_DESIGN_TEMPLATES.map((tpl) => {
-                  const active = normalizedSub.templateId === tpl.id;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() =>
-                        onChangeSubtitleStyle(
-                          applySubtitleDesignTemplate(subtitleStyle, tpl.id)
-                        )
-                      }
-                      className={`p-2 rounded-xl text-left cursor-pointer transition-all ${
-                        active
-                          ? 'ring-2 ring-[#2563EB] bg-[#EFF6FF]'
-                          : 'bg-white/85 ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-bold text-[#1F2421] truncate">
-                          {tpl.name}
-                        </span>
-                        <span
-                          className="w-3 h-3 rounded-full ring-1 ring-black/15 shrink-0"
-                          style={{ backgroundColor: tpl.accentColor }}
-                        />
-                      </div>
-                      <div className="text-[9.5px] text-[#565C58] truncate mt-0.5">
-                        {tpl.description}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <SubtitleTemplateGrid
+                style={subtitleStyle}
+                onChangeStyle={onChangeSubtitleStyle}
+                testId="inspector-subtitle-templates-grid"
+              />
             </StudioCategoryBar>
 
             <StudioCategoryBar

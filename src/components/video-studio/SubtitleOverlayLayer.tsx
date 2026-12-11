@@ -199,6 +199,12 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
               const isKaraokeBlock = highlight && style.animationStyle === 'karaoke_highlight';
               const isPop = highlight && style.animationStyle === 'pop';
 
+              const effectiveWordTextColor =
+                isOutlineOnly &&
+                (style.textColor === '#0F172A' || style.textColor === '#111827')
+                  ? '#FFFFFF'
+                  : style.textColor;
+
               return (
                 <span
                   key={`${w.text}-${idx}`}
@@ -207,7 +213,7 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
                       ? '#FFFFFF'
                       : highlight
                       ? style.accentColor
-                      : style.textColor,
+                      : effectiveWordTextColor,
                     backgroundColor: isKaraokeBlock ? style.accentColor : 'transparent',
                     opacity:
                       style.animationStyle === 'karaoke_fill' && !highlight && !isPast

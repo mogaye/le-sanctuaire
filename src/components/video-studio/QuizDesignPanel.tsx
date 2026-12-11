@@ -28,165 +28,197 @@ const ACCENT_SWATCHES = ['#10B981', '#D4AF37', '#22D3EE', '#F59E0B', '#EC4899', 
 const CARD_BG_SWATCHES = ['#0F172A', '#14110B', '#08202C', '#240B14', '#18181B', '#FFFFFF'];
 const TEXT_SWATCHES = ['#F8FAFC', '#FEF9E7', '#F0FDFA', '#111827', '#FBBF24'];
 
-function DesignCardPreview({ design }: { design: QuizVisualDesign }) {
+function DesignCardPreview({
+  design,
+  isSelected,
+  onDelete,
+}: {
+  design: QuizVisualDesign;
+  isSelected: boolean;
+  onDelete?: () => void;
+}) {
   const darkCard = isHexColorDark(design.cardBgColor);
-
-  if (design.templateStyle === 'flash_list') {
-    return (
-      <div className="rounded-xl p-2 space-y-1.5 border border-white/15 bg-[#111827]">
-        <div
-          className="h-3 w-4/5 mx-auto rounded-md flex items-center justify-center text-[7px] font-black text-white tracking-wider"
-          style={{ backgroundColor: design.accentColor || '#EF4444' }}
-        >
-          QUIZ
-        </div>
-        <div className="h-1.5 w-3/4 mx-auto rounded-full bg-white/90" />
-        <div className="space-y-0.5 pt-0.5 px-1 font-mono text-[8px] font-bold leading-tight text-white/90">
-          <div className="flex items-center gap-1">
-            <span>1)</span>
-            <span className="h-1 flex-1 rounded-full bg-[#86EFAC]" />
-          </div>
-          <div className="flex items-center gap-1">
-            <span>2)</span>
-            <span className="h-1 w-2/3 rounded-full bg-white/75" />
-          </div>
-          <div className="flex items-center gap-1 opacity-65">
-            <span>3)</span>
-            <span className="h-1 w-1/3 rounded-full bg-white/40" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (design.templateStyle === 'carte_blanche') {
-    return (
-      <div className="rounded-xl p-2 space-y-1.5 border border-[#CBD5E1] bg-[#334155]">
-        <div className="relative pt-1.5">
-          <div className="w-3 h-3 rounded-full bg-[#3F3A36] border border-white text-white text-[7px] font-black flex items-center justify-center mx-auto -mb-1.5 relative z-10">
-            ?
-          </div>
-          <div
-            className="rounded-md py-1.5 px-2 border border-black/10"
-            style={{ backgroundColor: design.cardBgColor || '#FFFFFF' }}
-          >
-            <div
-              className="h-1.5 w-4/5 mx-auto rounded-full"
-              style={{ backgroundColor: design.questionTextColor || '#111827' }}
-            />
-          </div>
-        </div>
-        <div className="space-y-1">
-          <div
-            className="h-2 w-full rounded-full"
-            style={{ backgroundColor: design.accentColor || '#22C55E' }}
-          />
-          <div
-            className="h-2 w-full rounded-full opacity-90"
-            style={{ backgroundColor: design.cardBgColor || '#FFFFFF' }}
-          />
-        </div>
-        <div className="w-3 h-3 rounded-full border border-white/90 bg-white/25 mx-auto flex items-center justify-center text-[6px] font-black text-white">
-          3
-        </div>
-      </div>
-    );
-  }
-
-  if (design.templateStyle === 'emeraude_cadre') {
-    return (
-      <div className="rounded-xl p-2 space-y-1 border border-[#2DD4BF]/50 bg-[#0F766E]">
-        <div
-          className="rounded-md py-1 px-1.5 border-[1.5px]"
-          style={{
-            backgroundColor: design.cardBgColor || '#FFFFFF',
-            borderColor: design.borderColor || '#2DD4BF',
-          }}
-        >
-          <div
-            className="h-1.5 w-4/5 mx-auto rounded-full"
-            style={{ backgroundColor: design.questionTextColor || '#0F172A' }}
-          />
-        </div>
-        <div className="relative h-4 w-3/4 mx-auto rounded border border-white bg-[#0F172A]/45 flex items-center justify-center">
-          <span className="text-[6px] font-bold text-[#99F6E4]">1/3</span>
-          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-white border border-[#0F172A] text-[5.5px] font-black text-[#0F172A] flex items-center justify-center">
-            5
-          </span>
-        </div>
-        <div className="space-y-0.5">
-          <div
-            className="h-2 w-full rounded-full border"
-            style={{
-              backgroundColor: design.accentColor || '#14B8A6',
-              borderColor: '#FFFFFF',
-            }}
-          />
-          <div
-            className="h-2 w-full rounded-full border"
-            style={{
-              backgroundColor: design.cardBgColor || '#FFFFFF',
-              borderColor: design.borderColor || '#2DD4BF',
-            }}
-          />
-        </div>
-      </div>
-    );
-  }
+  const backdropStyle: React.CSSProperties = {
+    background:
+      'radial-gradient(circle at 75% 22%, rgba(245, 158, 11, 0.24) 0%, transparent 48%), linear-gradient(160deg, #0D1724 0%, #192A3D 55%, #0A1018 100%)',
+  };
 
   return (
     <div
-      className="rounded-xl p-2 space-y-1.5 border"
-      style={{
-        backgroundColor: hexToRgba(design.cardBgColor, 0.94),
-        borderColor: hexToRgba(design.borderColor, 0.5),
-      }}
+      style={backdropStyle}
+      className="relative aspect-[4/3] w-full rounded-xl overflow-hidden flex flex-col justify-between p-2 pb-6"
     >
-      <div
-        className="h-2 w-4/5 mx-auto rounded-full"
-        style={{ backgroundColor: design.questionTextColor, opacity: 0.9 }}
-      />
-      <div
-        className="h-1.5 w-3/5 mx-auto rounded-full"
-        style={{ backgroundColor: design.accentColor }}
-      />
-      <div className="space-y-1 pt-0.5">
-        <div
-          className={`h-2.5 w-full flex items-center gap-1 px-1 ${
-            design.optionShape === 'pill'
-              ? 'rounded-full'
-              : design.optionShape === 'sharp'
-                ? 'rounded-sm'
-                : 'rounded-md'
-          }`}
-          style={{
-            backgroundColor: design.accentColor,
-          }}
-        >
-          <span
-            className="w-1.5 h-1.5 rounded-full"
-            style={{
-              backgroundColor: isHexColorDark(design.accentColor)
-                ? '#FFFFFF'
-                : '#0F172A',
-            }}
-          />
+      {design.templateStyle === 'flash_list' ? (
+        <div className="space-y-1 my-auto">
+          <div
+            className="px-2 py-0.5 mx-auto w-fit rounded text-[7.5px] font-black text-white tracking-wider shadow-sm"
+            style={{ backgroundColor: design.accentColor || '#EF4444' }}
+          >
+            QUIZ FLASH
+          </div>
+          <div className="text-[8.5px] font-bold text-white text-center leading-tight drop-shadow">
+            Qui a bâti la Kaaba ?
+          </div>
+          <div className="space-y-0.5 text-[7.5px] font-bold leading-tight px-1">
+            <div className="text-[#86EFAC] truncate">1) Ibrahim (as)</div>
+            <div className="text-white/80 truncate">2) Moussa (as)</div>
+          </div>
         </div>
-        <div
-          className={`h-2.5 w-full border ${
-            design.optionShape === 'pill'
-              ? 'rounded-full'
-              : design.optionShape === 'sharp'
-                ? 'rounded-sm'
-                : 'rounded-md'
-          }`}
-          style={{
-            borderColor: hexToRgba(design.borderColor, 0.4),
-            backgroundColor: darkCard
-              ? 'rgba(255,255,255,0.08)'
-              : 'rgba(15,23,42,0.06)',
-          }}
-        />
+      ) : design.templateStyle === 'carte_blanche' ? (
+        <div className="space-y-1 my-auto">
+          <div className="relative pt-1">
+            <div className="w-3.5 h-3.5 rounded-full bg-[#1E293B] border border-white text-white text-[7px] font-black flex items-center justify-center mx-auto -mb-1.5 relative z-10">
+              ?
+            </div>
+            <div
+              className="rounded-md py-1 px-1.5 text-center text-[8px] font-bold leading-tight shadow-sm"
+              style={{
+                backgroundColor: design.cardBgColor || '#FFFFFF',
+                color: design.questionTextColor || '#111827',
+              }}
+            >
+              Qui a bâti la Kaaba ?
+            </div>
+          </div>
+          <div className="space-y-0.5 px-1">
+            <div
+              className="px-1.5 py-0.5 rounded-full text-[7px] font-bold text-white truncate"
+              style={{ backgroundColor: design.accentColor || '#22C55E' }}
+            >
+              A · Ibrahim (as)
+            </div>
+            <div
+              className="px-1.5 py-0.5 rounded-full text-[7px] font-semibold truncate opacity-90"
+              style={{
+                backgroundColor: design.cardBgColor || '#FFFFFF',
+                color: design.questionTextColor || '#111827',
+              }}
+            >
+              B · Moussa (as)
+            </div>
+          </div>
+        </div>
+      ) : design.templateStyle === 'emeraude_cadre' ? (
+        <div className="space-y-1 my-auto">
+          <div
+            className="rounded-md py-1 px-1.5 text-center text-[8px] font-bold leading-tight border"
+            style={{
+              backgroundColor: design.cardBgColor || '#FFFFFF',
+              borderColor: design.borderColor || '#2DD4BF',
+              color: design.questionTextColor || '#0F172A',
+            }}
+          >
+            Qui a bâti la Kaaba ?
+          </div>
+          <div className="space-y-0.5 px-1">
+            <div
+              className="px-1.5 py-0.5 rounded-full text-[7px] font-bold text-white border border-white/80 truncate"
+              style={{ backgroundColor: design.accentColor || '#14B8A6' }}
+            >
+              A · Ibrahim (as)
+            </div>
+            <div
+              className="px-1.5 py-0.5 rounded-full text-[7px] font-semibold border truncate"
+              style={{
+                backgroundColor: design.cardBgColor || '#FFFFFF',
+                borderColor: design.borderColor || '#2DD4BF',
+                color: design.questionTextColor || '#0F172A',
+              }}
+            >
+              B · Moussa (as)
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1 my-auto">
+          <div
+            className={`px-1.5 py-1 text-center text-[8px] font-bold leading-tight ${
+              design.questionBoxStyle === 'minimal'
+                ? ''
+                : design.questionBoxStyle === 'double_gold'
+                ? 'rounded-md border-2'
+                : 'rounded-md border'
+            }`}
+            style={{
+              backgroundColor:
+                design.questionBoxStyle === 'minimal'
+                  ? 'transparent'
+                  : hexToRgba(design.cardBgColor, Math.min(0.92, design.cardOpacity)),
+              borderColor: hexToRgba(design.borderColor, 0.55),
+              color:
+                design.questionBoxStyle === 'minimal' && !darkCard
+                  ? '#FFFFFF'
+                  : design.questionTextColor,
+            }}
+          >
+            Qui a bâti la Kaaba ?
+          </div>
+          <div className="space-y-0.5">
+            <div
+              className={`px-1.5 py-0.5 text-[7px] font-bold truncate ${
+                design.optionShape === 'pill'
+                  ? 'rounded-full'
+                  : design.optionShape === 'sharp'
+                  ? 'rounded-sm'
+                  : 'rounded'
+              }`}
+              style={{
+                backgroundColor: design.accentColor,
+                color: isHexColorDark(design.accentColor) ? '#FFFFFF' : '#0F172A',
+              }}
+            >
+              A · Ibrahim (as)
+            </div>
+            <div
+              className={`px-1.5 py-0.5 text-[7px] font-semibold border truncate ${
+                design.optionShape === 'pill'
+                  ? 'rounded-full'
+                  : design.optionShape === 'sharp'
+                  ? 'rounded-sm'
+                  : 'rounded'
+              }`}
+              style={{
+                borderColor: hexToRgba(design.borderColor, 0.45),
+                backgroundColor: darkCard
+                  ? 'rgba(255,255,255,0.08)'
+                  : 'rgba(255,255,255,0.88)',
+                color: darkCard ? '#F8FAFC' : '#111827',
+              }}
+            >
+              B · Moussa (as)
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Name Overlay Scrim (No outer white card box) */}
+      <div
+        className="absolute inset-x-0 bottom-0 px-2 py-1 flex items-center justify-between gap-1"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(4, 8, 14, 0.92) 0%, rgba(4, 8, 14, 0.50) 70%, transparent 100%)',
+        }}
+      >
+        <span className="text-[10px] font-semibold text-white truncate drop-shadow">
+          {design.name}
+        </span>
+        {onDelete ? (
+          <button
+            type="button"
+            aria-label={`Supprimer le design ${design.name}`}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onDelete();
+            }}
+            className="w-4 h-4 rounded-full bg-white/90 hover:bg-[#EE9B98] text-[#9B3431] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <Trash2 className="w-2.5 h-2.5" />
+          </button>
+        ) : isSelected ? (
+          <span className="w-4 h-4 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow">
+            <Check className="w-2.5 h-2.5 stroke-[3]" />
+          </span>
+        ) : null}
       </div>
     </div>
   );
@@ -233,7 +265,7 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
       >
         <div
           data-testid="studio-quiz-design-grid"
-          className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+          className="grid grid-cols-2 gap-2"
         >
           {designs.map((design) => {
             const isSelected = activeDesign.id === design.id;
@@ -251,34 +283,19 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
                     onSelectDesign(design);
                   }
                 }}
-                className={`relative rounded-2xl p-2.5 cursor-pointer transition-all text-left space-y-2 ${
+                className={`relative rounded-xl overflow-hidden cursor-pointer transition-all text-left p-0 border-0 ${
                   isSelected
-                    ? 'ring-[2.5px] ring-[#2563EB] bg-[#EFF6FF]/85 shadow-sm'
-                    : 'studio-input-inset hover:ring-1 hover:ring-[#9E9B92]'
+                    ? 'ring-[2.5px] ring-[#2563EB] shadow-md'
+                    : 'opacity-95 hover:opacity-100 hover:scale-[1.015]'
                 }`}
               >
-                <DesignCardPreview design={design} />
-
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-bold text-[#1F2421] truncate">
-                    {design.name}
-                  </span>
-                  {design.isCustom ? (
-                    <button
-                      type="button"
-                      aria-label={`Supprimer le design ${design.name}`}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        onDeleteCustomDesign(design.id);
-                      }}
-                      className="w-5 h-5 rounded-full bg-white/80 hover:bg-[#EE9B98]/50 text-[#9B3431] flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  ) : isSelected ? (
-                    <Check className="w-3.5 h-3.5 text-[#1D4ED8] stroke-[2.75] shrink-0" />
-                  ) : null}
-                </div>
+                <DesignCardPreview
+                  design={design}
+                  isSelected={isSelected}
+                  onDelete={
+                    design.isCustom ? () => onDeleteCustomDesign(design.id) : undefined
+                  }
+                />
               </div>
             );
           })}

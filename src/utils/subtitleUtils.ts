@@ -313,18 +313,35 @@ export function normalizeSubtitleStyle(
 
 export function applySubtitleDesignTemplate(
   current: SubtitleStyleConfig,
-  templateId: SubtitleDesignTemplateId
+  templateId: SubtitleDesignTemplateId,
+  options?: { preserveBoxPreference?: boolean }
 ): SubtitleStyleConfig {
   const tpl = getSubtitleDesignTemplate(templateId);
+  const preserveBox = options?.preserveBoxPreference ?? true;
+  const keepFrameless = preserveBox && current.contrast === 'outline';
+  const keepBoxed =
+    preserveBox && current.contrast !== 'outline' && tpl.bgColor === 'transparent';
+
   return {
     ...current,
     enabled: true,
     templateId: tpl.id,
-    contrast: tpl.contrast,
+    contrast: keepFrameless
+      ? 'outline'
+      : keepBoxed
+      ? current.contrast
+      : tpl.contrast,
     fontFamily: tpl.fontFamily,
-    textColor: tpl.textColor,
+    textColor:
+      keepFrameless && (tpl.textColor === '#0F172A' || tpl.textColor === '#111827')
+        ? '#FFFFFF'
+        : tpl.textColor,
     accentColor: tpl.accentColor,
-    bgColor: tpl.bgColor,
+    bgColor: keepFrameless
+      ? 'transparent'
+      : keepBoxed
+      ? 'rgba(10, 14, 18, 0.86)'
+      : tpl.bgColor,
     animationStyle: tpl.animationStyle,
     uppercase: tpl.uppercase,
   };
@@ -350,14 +367,14 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
   enabled: true,
   language: 'fr-FR',
   fontSize: 'md',
-  contrast: 'high',
+  contrast: 'outline',
   position: 'bottom',
   burnIntoExport: true,
   templateId: 'classic_cinema',
   fontFamily: 'sans',
   textColor: '#FFFFFF',
   accentColor: '#3B82F6',
-  bgColor: 'rgba(10, 14, 18, 0.86)',
+  bgColor: 'transparent',
   animationStyle: 'karaoke_highlight',
   uppercase: false,
   verticalOffsetPct: 10,
@@ -2400,14 +2417,20 @@ export function renderSubtitleOverlayOnCanvas(
         ctx.shadowBlur = Math.round(3 * resScale);
       }
 
+      const effectiveTextColor =
+        isOutlineOnly &&
+        (style.textColor === '#0F172A' || style.textColor === '#111827')
+          ? '#FFFFFF'
+          : style.textColor;
+
       if (highlightWord && style.animationStyle === 'karaoke_highlight') {
         ctx.fillStyle = '#FFFFFF';
       } else if (highlightWord) {
         ctx.fillStyle = style.accentColor;
       } else if (pastWord) {
-        ctx.fillStyle = style.textColor;
+        ctx.fillStyle = effectiveTextColor;
       } else {
-        ctx.fillStyle = style.textColor;
+        ctx.fillStyle = effectiveTextColor;
         if (style.animationStyle === 'karaoke_fill') {
           ctx.globalAlpha = cueAlpha * 0.78;
         }

@@ -146,13 +146,13 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
         isOpen={currentOpenId === 'fx_vn_themes'}
         onToggle={() => toggleCategory('fx_vn_themes')}
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[280px] overflow-y-auto no-scrollbar pr-0.5 py-0.5">
+        <div className="grid grid-cols-2 gap-2 max-h-[300px] overflow-y-auto no-scrollbar pr-0.5 py-0.5">
           {VOICE_NOTE_THEMES.map((theme) => {
             const active = vn.themeId === theme.id;
             const previewBg = theme.isPhotoBackdrop
               ? theme.isDark
-                ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 55%, #334155 100%)'
-                : 'linear-gradient(135deg, #F8FAFC 0%, #E2E8F0 55%, #F1F5F9 100%)'
+                ? 'radial-gradient(circle at 75% 24%, rgba(245, 158, 11, 0.25) 0%, transparent 50%), linear-gradient(145deg, #162235 0%, #0B1320 60%, #1E293B 100%)'
+                : 'radial-gradient(circle at 75% 24%, rgba(56, 189, 248, 0.22) 0%, transparent 50%), linear-gradient(145deg, #E2E8F0 0%, #CBD5E1 55%, #F1F5F9 100%)'
               : theme.bgGradientTo
               ? `linear-gradient(145deg, ${theme.bgColor} 0%, ${theme.bgGradientTo} 100%)`
               : theme.bgColor;
@@ -162,35 +162,31 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 key={theme.id}
                 type="button"
                 data-testid={`voice-note-theme-${theme.id}`}
+                title={theme.subtitle}
                 onClick={() =>
                   onChangeConfig({
                     themeId: theme.id as VoiceNoteThemeId,
                     accentColor: theme.defaultAccentColor,
                   })
                 }
-                className={`p-2.5 rounded-2xl flex items-center gap-2.5 text-left cursor-pointer transition-all ${
-                  active ? 'studio-pill-mint' : 'studio-pill-raised'
+                style={{ background: previewBg }}
+                className={`group relative aspect-[16/10] rounded-xl overflow-hidden text-left cursor-pointer transition-all border-0 p-0 ${
+                  active
+                    ? 'ring-[2.5px] ring-[#2563EB] shadow-md'
+                    : 'opacity-95 hover:opacity-100 hover:scale-[1.015]'
                 }`}
               >
-                <div
-                  className="w-12 h-10 rounded-xl shrink-0 border border-black/10 flex flex-col items-center justify-center px-1.5 gap-1 overflow-hidden relative"
-                  style={{ background: previewBg }}
-                >
-                  {theme.isPhotoBackdrop && (
-                    <span
-                      className="absolute top-0.5 right-1 text-[7px] font-bold uppercase tracking-wider opacity-75"
-                      style={{ color: theme.messageColor }}
-                    >
-                      Photo
-                    </span>
-                  )}
+                {/* In-Video Sample Message + Live Waveform */}
+                <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-2.5 pb-4">
                   <div
-                    className="w-7 h-1 rounded-full opacity-80"
-                    style={{ backgroundColor: theme.messageColor }}
-                  />
-                  <div className="flex items-center gap-0.5 w-8">
+                    className="text-[8.5px] font-bold truncate max-w-full text-center"
+                    style={{ color: theme.messageColor }}
+                  >
+                    Rappel du vendredi
+                  </div>
+                  <div className="flex items-center gap-1 w-full max-w-[82%]">
                     <span
-                      className="w-0.5 h-2.5 rounded-full shrink-0"
+                      className="w-0.5 h-3.5 rounded-full shrink-0"
                       style={{
                         backgroundColor: theme.defaultAccentColor,
                         boxShadow: theme.neonGlow
@@ -198,15 +194,15 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                           : undefined,
                       }}
                     />
-                    <div className="flex items-center gap-[1.5px] flex-1">
-                      {[0.4, 0.9, 0.6, 1, 0.5, 0.7].map((h, i) => (
+                    <div className="flex items-center gap-[2px] flex-1 h-4">
+                      {[0.45, 0.9, 0.65, 1, 0.55, 0.85, 0.45, 0.75, 0.5].map((h, i) => (
                         <span
                           key={i}
                           className="flex-1 rounded-full"
                           style={{
-                            height: `${Math.round(h * 8)}px`,
+                            height: `${Math.round(h * 13)}px`,
                             backgroundColor:
-                              i < 3 ? theme.defaultAccentColor : theme.unplayedWaveColor,
+                              i < 5 ? theme.defaultAccentColor : theme.unplayedWaveColor,
                           }}
                         />
                       ))}
@@ -214,28 +210,31 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="flex-1 min-w-0">
-                  <div
-                    className={`text-xs font-bold truncate flex items-center gap-1.5 ${
-                      active ? 'text-white' : 'text-[#1F2421]'
-                    }`}
+                {theme.isPhotoBackdrop && (
+                  <span
+                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[7.5px] font-bold uppercase tracking-wider bg-black/45 text-white/90"
                   >
-                    <span className="truncate">{theme.name}</span>
-                  </div>
-                  <div
-                    className={`text-[10.5px] line-clamp-1 mt-0.5 ${
-                      active ? 'text-white/85' : 'text-[#565C58]'
-                    }`}
-                  >
-                    {theme.subtitle}
-                  </div>
-                </div>
-
-                {active && (
-                  <span className="w-5 h-5 rounded-full bg-white/95 flex items-center justify-center shadow-sm shrink-0">
-                    <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
+                    Photo
                   </span>
                 )}
+
+                {/* Bottom Name Overlay */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1 flex items-center justify-between gap-1"
+                  style={{
+                    background:
+                      'linear-gradient(to top, rgba(4, 8, 14, 0.90) 0%, rgba(4, 8, 14, 0.40) 70%, transparent 100%)',
+                  }}
+                >
+                  <span className="text-[10px] font-semibold text-white truncate drop-shadow">
+                    {theme.name}
+                  </span>
+                  {active && (
+                    <span className="w-4 h-4 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow">
+                      <Check className="w-2.5 h-2.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
               </button>
             );
           })}
