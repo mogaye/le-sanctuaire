@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
   Check,
@@ -285,8 +285,49 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   const [bgReadyTick, setBgReadyTick] = useState(0);
   const [slideshowReadyTick, setSlideshowReadyTick] = useState(0);
   const [logoReadyTick, setLogoReadyTick] = useState(0);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
   const [isFullscreenSim, setIsFullscreenSim] = useState(false);
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const syncMq = () => setIsDesktopLg(mq.matches);
+    syncMq();
+    if (mq.addEventListener) {
+      mq.addEventListener('change', syncMq);
+      return () => mq.removeEventListener('change', syncMq);
+    }
+    mq.addListener(syncMq);
+    return () => mq.removeListener(syncMq);
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.floor(el.clientWidth);
+      const h = Math.floor(el.clientHeight);
+      setStageSize((prev) =>
+        prev.width === w && prev.height === h ? prev : { width: w, height: h }
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isFullscreenSim, isDesktopLg]);
 
   useEffect(() => {
     if (!isFullscreenSim) return;
@@ -707,15 +748,86 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
 
   const aspectBoxClass =
     format.aspectLabel === '16:9'
-      ? 'aspect-video w-full max-w-[min(100%,calc(26dvh*16/9))] md:max-w-[min(100%,calc(55dvh*16/9))]'
+      ? 'aspect-video w-full max-w-[min(100%,calc(26dvh*16/9))] md:max-w-[min(100%,calc(40dvh*16/9))]'
       : format.aspectLabel === '1:1'
-      ? 'aspect-square w-full max-w-[min(100%,24dvh)] md:max-w-[min(100%,51dvh)]'
-      : 'aspect-[9/16] h-[25dvh] md:h-[55dvh] max-w-full';
+      ? 'aspect-square w-full max-w-[min(100%,24dvh)] md:max-w-[min(100%,38dvh)]'
+      : 'aspect-[9/16] h-[25dvh] md:h-[42dvh] max-w-full';
 
   const activeSimMeta = useMemo(
     () => getDeviceSimulationMeta(format.aspectLabel),
     [format.aspectLabel]
   );
+
+  const fittedFrameBox = useMemo(() => {
+    if ((!isDesktopLg && !isFullscreenSim) || stageSize.width <= 0 || stageSize.height <= 0) {
+      return null;
+    }
+    const ratio = format.previewWidth / Math.max(1, format.previewHeight);
+    const padX = isFullscreenSim ? 16 : 12;
+    const padY = isFullscreenSim ? 16 : 16;
+    const availW = Math.max(80, stageSize.width - padX);
+    const availH = Math.max(80, stageSize.height - padY);
+
+    if (!isFullscreenSim) {
+      const bezel = 8; // p-1 (4px * 2)
+      const maxInnerW = Math.max(60, availW - bezel);
+      const maxInnerH = Math.max(60, availH - bezel);
+      let innerW = maxInnerW;
+      let innerH = innerW / ratio;
+      if (innerH > maxInnerH) {
+        innerH = maxInnerH;
+        innerW = innerH * ratio;
+      }
+      return {
+        outerWidth: Math.floor(innerW) + bezel,
+        outerHeight: Math.floor(innerH) + bezel,
+        screenWidth: Math.floor(innerW),
+        screenHeight: Math.floor(innerH),
+      };
+    }
+
+    const bezelW = activeSimMeta.deviceType === 'tablet' ? 32 : 28;
+    const bezelH =
+      activeSimMeta.deviceType === 'pc'
+        ? 76
+        : activeSimMeta.deviceType === 'tablet'
+        ? 56
+        : 54;
+    const maxScreenW = Math.max(
+      80,
+      Math.min(
+        availW - bezelW,
+        activeSimMeta.deviceType === 'tablet' ? 680 : availW - bezelW
+      )
+    );
+    const maxScreenH = Math.max(
+      80,
+      Math.min(
+        availH - bezelH,
+        activeSimMeta.deviceType === 'phone' ? 760 : availH - bezelH
+      )
+    );
+    let screenW = maxScreenW;
+    let screenH = screenW / ratio;
+    if (screenH > maxScreenH) {
+      screenH = maxScreenH;
+      screenW = screenH * ratio;
+    }
+    return {
+      outerWidth: Math.floor(screenW),
+      outerHeight: Math.floor(screenH),
+      screenWidth: Math.floor(screenW),
+      screenHeight: Math.floor(screenH),
+    };
+  }, [
+    isDesktopLg,
+    isFullscreenSim,
+    stageSize.width,
+    stageSize.height,
+    format.previewWidth,
+    format.previewHeight,
+    activeSimMeta.deviceType,
+  ]);
 
   const isPlaying = simStatus === 'playing';
   const isBufferingSim = simStatus === 'loading';
@@ -794,17 +906,31 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   );
 
   const renderFullscreenDeviceStage = () => {
+    const screenStyle = fittedFrameBox
+      ? {
+          width: `${fittedFrameBox.screenWidth}px`,
+          height: `${fittedFrameBox.screenHeight}px`,
+        }
+      : undefined;
+
     if (activeSimMeta.deviceType === 'pc') {
       return (
         <div
           data-testid="studio-sim-device-pc"
-          className="flex flex-col items-center justify-center w-full max-w-[min(88vw,calc((100dvh-250px)*16/9))]"
+          className="flex flex-col items-center justify-center max-w-full max-h-full"
         >
-          <div className="w-full p-2 sm:p-3 rounded-2xl sm:rounded-[20px] bg-gradient-to-b from-[#262B28] to-[#111412] ring-1 ring-white/20 shadow-[0_22px_55px_rgba(17,22,19,0.42)] flex flex-col items-center">
+          <div className="p-2 sm:p-3 rounded-2xl sm:rounded-[20px] bg-gradient-to-b from-[#262B28] to-[#111412] ring-1 ring-white/20 shadow-[0_22px_55px_rgba(17,22,19,0.42)] flex flex-col items-center">
             <div className="flex items-center gap-1.5 mb-1.5 shrink-0" aria-hidden="true">
               <span className="w-1.5 h-1.5 rounded-full bg-[#4B534E] ring-1 ring-white/15" />
             </div>
-            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black flex items-center justify-center">
+            <div
+              style={screenStyle}
+              className={`relative rounded-xl overflow-hidden bg-black flex items-center justify-center ${
+                screenStyle
+                  ? ''
+                  : 'w-[min(86vw,calc((100dvh-250px)*16/9))] aspect-video'
+              }`}
+            >
               {renderLiveCanvasElement()}
             </div>
           </div>
@@ -820,12 +946,19 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       return (
         <div
           data-testid="studio-sim-device-tablet"
-          className="p-2.5 sm:p-3.5 rounded-[1.7rem] sm:rounded-[2.1rem] bg-gradient-to-b from-[#262B28] to-[#111412] ring-1 ring-white/20 shadow-[0_22px_55px_rgba(17,22,19,0.42)] flex flex-col items-center"
+          className="p-2.5 sm:p-3.5 rounded-[1.7rem] sm:rounded-[2.1rem] bg-gradient-to-b from-[#262B28] to-[#111412] ring-1 ring-white/20 shadow-[0_22px_55px_rgba(17,22,19,0.42)] flex flex-col items-center max-w-full max-h-full"
         >
           <div className="flex items-center justify-center mb-1.5 shrink-0" aria-hidden="true">
             <span className="w-2 h-2 rounded-full bg-[#444B47] ring-1 ring-white/15" />
           </div>
-          <div className="relative w-[min(82vw,calc(100dvh-240px),680px)] aspect-square rounded-[1.05rem] sm:rounded-[1.35rem] overflow-hidden bg-black flex items-center justify-center">
+          <div
+            style={screenStyle}
+            className={`relative rounded-[1.05rem] sm:rounded-[1.35rem] overflow-hidden bg-black flex items-center justify-center ${
+              screenStyle
+                ? ''
+                : 'w-[min(82vw,calc(100dvh-240px),680px)] aspect-square'
+            }`}
+          >
             {renderLiveCanvasElement()}
           </div>
           <div className="w-14 h-1 rounded-full bg-white/25 mt-2 shrink-0" aria-hidden="true" />
@@ -836,7 +969,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     return (
       <div
         data-testid="studio-sim-device-phone"
-        className="p-2.5 sm:p-3 rounded-[2.1rem] sm:rounded-[2.5rem] bg-gradient-to-b from-[#262B28] to-[#0E100F] ring-1 ring-white/25 shadow-[0_24px_60px_rgba(17,22,19,0.46)] flex flex-col items-center"
+        className="p-2.5 sm:p-3 rounded-[2.1rem] sm:rounded-[2.5rem] bg-gradient-to-b from-[#262B28] to-[#0E100F] ring-1 ring-white/25 shadow-[0_24px_60px_rgba(17,22,19,0.46)] flex flex-col items-center max-w-full max-h-full"
       >
         <div
           className="w-16 sm:w-20 h-3 rounded-full bg-black/95 border border-white/10 mb-1.5 flex items-center justify-end pr-2 shrink-0"
@@ -844,7 +977,14 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         >
           <span className="w-1.5 h-1.5 rounded-full bg-[#2B3D36]" />
         </div>
-        <div className="relative h-[min(calc(100dvh-235px),760px)] aspect-[9/16] max-w-[82vw] rounded-[1.5rem] sm:rounded-[1.8rem] overflow-hidden bg-black flex items-center justify-center">
+        <div
+          style={screenStyle}
+          className={`relative rounded-[1.5rem] sm:rounded-[1.8rem] overflow-hidden bg-black flex items-center justify-center ${
+            screenStyle
+              ? ''
+              : 'h-[min(calc(100dvh-235px),760px)] aspect-[9/16] max-w-[82vw]'
+          }`}
+        >
           {renderLiveCanvasElement()}
         </div>
         <div className="w-18 h-1 rounded-full bg-white/30 mt-2 shrink-0" aria-hidden="true" />
@@ -1405,18 +1545,39 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       )}
 
       {/* Preview Stage */}
-      <div className="flex-1 min-h-0 flex items-center justify-center py-1.5 sm:py-2 overflow-hidden">
-        {isFullscreenSim ? (
-          renderFullscreenDeviceStage()
-        ) : (
-          <div
-            className={`relative ${aspectBoxClass} p-1 rounded-2xl bg-[#D1CFC7] shadow-[inset_0_2px_6px_rgba(24,28,26,0.18),0_4px_12px_rgba(24,28,26,0.08)] flex items-center justify-center`}
-          >
-            <div className="relative w-full h-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
-              {renderLiveCanvasElement()}
+      <div
+        ref={stageRef}
+        className="flex-1 min-h-0 relative flex items-center justify-center py-1.5 sm:py-2 overflow-hidden"
+      >
+        <div
+          className={
+            isFullscreenSim
+              ? 'absolute inset-0 flex items-center justify-center p-2'
+              : 'w-full flex items-center justify-center lg:absolute lg:inset-0 lg:p-1.5'
+          }
+        >
+          {isFullscreenSim ? (
+            renderFullscreenDeviceStage()
+          ) : (
+            <div
+              style={
+                isDesktopLg && fittedFrameBox
+                  ? {
+                      width: `${fittedFrameBox.outerWidth}px`,
+                      height: `${fittedFrameBox.outerHeight}px`,
+                    }
+                  : undefined
+              }
+              className={`relative ${
+                isDesktopLg && fittedFrameBox ? 'max-w-full max-h-full' : aspectBoxClass
+              } p-1 rounded-2xl bg-[#D1CFC7] shadow-[inset_0_2px_6px_rgba(24,28,26,0.18),0_4px_12px_rgba(24,28,26,0.08)] flex items-center justify-center`}
+            >
+              <div className="relative w-full h-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
+                {renderLiveCanvasElement()}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Transport & Scrubber (+ Optional Format/Quality/Download Bar when not in NLE TopBar mode) */}
