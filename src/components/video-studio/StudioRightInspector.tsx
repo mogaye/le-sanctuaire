@@ -83,6 +83,7 @@ import { QuizBuilderPanel } from './QuizBuilderPanel';
 import { QuizDesignPanel } from './QuizDesignPanel';
 import { VoiceNoteBuilderPanel } from './VoiceNoteBuilderPanel';
 import { VoiceNoteDesignPanel } from './VoiceNoteDesignPanel';
+import { StudioCategoryBar } from './StudioCategoryAccordion';
 import {
   StudioMediaBrowserPanel,
   StudioMediaBrowserPanelProps,
@@ -431,9 +432,13 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
 
   const [isSavingPresetOpen, setIsSavingPresetOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
-  const [lightSectionOpen, setLightSectionOpen] = useState(true);
-  const [detailSectionOpen, setDetailSectionOpen] = useState(true);
-  const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const toggleCategory = (id: string) =>
+    setOpenCategory((prev) => (prev === id ? null : id));
+
+  useEffect(() => {
+    setOpenCategory(null);
+  }, [activeTab, isQuizMode, isVoiceNoteMode]);
 
   const [inspectorScriptDraft, setInspectorScriptDraft] = useState(
     props.defaultVideoScriptText || ''
@@ -723,564 +728,677 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 onClearVoicePreviewError={props.onClearVoicePreviewError}
               />
             ) : (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    data-testid="studio-surah-picker-btn"
-                    onClick={props.onOpenSurahPicker}
-                    className="flex-1 min-w-0 h-10 px-3 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span className="w-6 h-6 rounded-lg studio-pill-mint flex items-center justify-center shrink-0">
-                        <Layers className="w-3.5 h-3.5 text-white" />
-                      </span>
-                      <span className="text-xs font-bold text-[#1F2421] truncate">
-                        {props.playlistSummaryLabel}
-                      </span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-[#565C58] shrink-0" />
-                  </button>
-                  {props.isLoadingVerses && (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] shrink-0" />
-                  )}
-                </div>
-
-                {/* Preset Compilation Chips */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <button
-                    type="button"
-                    data-testid="studio-preset-3qul"
-                    onClick={() => props.onApplySurahCompilation([112, 113, 114])}
-                    className="h-7 px-2.5 rounded-full studio-pill-raised font-semibold cursor-pointer"
-                  >
-                    3 Qul
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="studio-preset-fatiha-ikhlas"
-                    onClick={() => props.onApplySurahCompilation([1, 112])}
-                    className="h-7 px-2.5 rounded-full studio-pill-raised font-semibold cursor-pointer"
-                  >
-                    Fatiha + Ikhlas
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="studio-range-full-surah-btn"
-                    onClick={() => {
-                      const nums = props.selectedSurahs.map((s) => s.surahNumber);
-                      props.onApplySurahCompilation(nums);
-                    }}
-                    className={`h-7 px-2.5 rounded-full font-semibold cursor-pointer inline-flex items-center gap-1 ${
-                      props.selectedSurahs.every(
-                        (s) =>
-                          s.startAyah === 1 &&
-                          s.endAyah === getSurahMetaLocal(s.surahNumber).numberOfAyahs
-                      )
-                        ? 'studio-pill-mint'
-                        : 'studio-pill-raised'
-                    }`}
-                  >
-                    <span>Toute</span>
-                    {Number.isFinite(planRules.maxVerses) && (
-                      <Lock className="w-3 h-3 opacity-70" />
-                    )}
-                  </button>
-                </div>
-
-                {/* Playlist */}
-                <div
-                  data-testid="studio-playlist-list"
-                  className="divide-y divide-[#D4D1C8] border-t border-[#D4D1C8]"
+              <div className="space-y-2.5">
+                <StudioCategoryBar
+                  id="quran_surahs"
+                  title="Choisir les sourates et les versets à réciter"
+                  summary={`${props.playlistSummaryLabel} • ${props.selectedSurahs.length} sourate(s)`}
+                  icon={BookOpen}
+                  isOpen={openCategory === 'quran_surahs'}
+                  onToggle={() => toggleCategory('quran_surahs')}
                 >
-                  {props.selectedSurahs.map((sel, index) => {
-                    const meta = getSurahMetaLocal(sel.surahNumber);
-                    const maxN = meta.numberOfAyahs;
-                    const norm = normalizeVerseRange(sel.startAyah, sel.endAyah, maxN);
-                    const presets: Array<{ label: string; s: number; e: number }> = [
-                      { label: '1→5', s: 1, e: Math.min(5, maxN) },
-                    ];
-                    if (maxN > 5 && maxN <= 15) {
-                      presets.push({ label: `1→${maxN}`, s: 1, e: maxN });
-                    } else if (maxN > 15) {
-                      presets.push({ label: '1→15', s: 1, e: Math.min(15, maxN) });
-                      presets.push({ label: `1→${maxN}`, s: 1, e: maxN });
-                    }
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      data-testid="studio-surah-picker-btn"
+                      onClick={props.onOpenSurahPicker}
+                      className="flex-1 min-w-0 h-10 px-3 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-lg studio-pill-mint flex items-center justify-center shrink-0">
+                          <Layers className="w-3.5 h-3.5 text-white" />
+                        </span>
+                        <span className="text-xs font-bold text-[#1F2421] truncate">
+                          {props.playlistSummaryLabel}
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#565C58] shrink-0" />
+                    </button>
+                    {props.isLoadingVerses && (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] shrink-0" />
+                    )}
+                  </div>
 
-                    return (
-                      <div
-                        key={sel.id}
-                        data-testid={`studio-playlist-item-${sel.surahNumber}`}
-                        className="py-2.5 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-[11px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
-                              {meta.number}.
-                            </span>
-                            <span className="text-xs font-bold text-[#1F2421] truncate">
-                              {meta.name}
-                            </span>
-                            <span className="font-arabic text-sm text-[#1D4ED8] shrink-0" dir="rtl">
-                              {meta.arabicName}
-                            </span>
+                  {/* Preset Compilation Chips */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      data-testid="studio-preset-3qul"
+                      onClick={() => props.onApplySurahCompilation([112, 113, 114])}
+                      className="h-7 px-2.5 rounded-full studio-pill-raised font-semibold cursor-pointer"
+                    >
+                      3 Qul
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="studio-preset-fatiha-ikhlas"
+                      onClick={() => props.onApplySurahCompilation([1, 112])}
+                      className="h-7 px-2.5 rounded-full studio-pill-raised font-semibold cursor-pointer"
+                    >
+                      Fatiha + Ikhlas
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="studio-range-full-surah-btn"
+                      onClick={() => {
+                        const nums = props.selectedSurahs.map((s) => s.surahNumber);
+                        props.onApplySurahCompilation(nums);
+                      }}
+                      className={`h-7 px-2.5 rounded-full font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                        props.selectedSurahs.every(
+                          (s) =>
+                            s.startAyah === 1 &&
+                            s.endAyah === getSurahMetaLocal(s.surahNumber).numberOfAyahs
+                        )
+                          ? 'studio-pill-mint'
+                          : 'studio-pill-raised'
+                      }`}
+                    >
+                      <span>Toute</span>
+                      {Number.isFinite(planRules.maxVerses) && (
+                        <Lock className="w-3 h-3 opacity-70" />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Playlist */}
+                  <div
+                    data-testid="studio-playlist-list"
+                    className="divide-y divide-[#D4D1C8] border-t border-[#D4D1C8]"
+                  >
+                    {props.selectedSurahs.map((sel, index) => {
+                      const meta = getSurahMetaLocal(sel.surahNumber);
+                      const maxN = meta.numberOfAyahs;
+                      const norm = normalizeVerseRange(sel.startAyah, sel.endAyah, maxN);
+                      const presets: Array<{ label: string; s: number; e: number }> = [
+                        { label: '1→5', s: 1, e: Math.min(5, maxN) },
+                      ];
+                      if (maxN > 5 && maxN <= 15) {
+                        presets.push({ label: `1→${maxN}`, s: 1, e: maxN });
+                      } else if (maxN > 15) {
+                        presets.push({ label: '1→15', s: 1, e: Math.min(15, maxN) });
+                        presets.push({ label: `1→${maxN}`, s: 1, e: maxN });
+                      }
+
+                      return (
+                        <div
+                          key={sel.id}
+                          data-testid={`studio-playlist-item-${sel.surahNumber}`}
+                          className="py-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
+                                {meta.number}.
+                              </span>
+                              <span className="text-xs font-bold text-[#1F2421] truncate">
+                                {meta.name}
+                              </span>
+                              <span className="font-arabic text-sm text-[#1D4ED8] shrink-0" dir="rtl">
+                                {meta.arabicName}
+                              </span>
+                            </div>
+
+                            {props.selectedSurahs.length > 1 && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => props.onMoveSurahItem(index, -1)}
+                                  disabled={index === 0}
+                                  aria-label={`Monter ${meta.name}`}
+                                  className="w-6 h-6 rounded-full studio-pill-raised flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                                >
+                                  <ChevronUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => props.onMoveSurahItem(index, 1)}
+                                  disabled={index === props.selectedSurahs.length - 1}
+                                  aria-label={`Descendre ${meta.name}`}
+                                  className="w-6 h-6 rounded-full studio-pill-raised flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                                >
+                                  <ChevronDown className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => props.onRemoveSurahItem(sel.id)}
+                                  aria-label={`Retirer ${meta.name}`}
+                                  className="w-6 h-6 rounded-full studio-pill-raised text-[#9B3431] flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
                           </div>
 
-                          {props.selectedSurahs.length > 1 && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => props.onMoveSurahItem(index, -1)}
-                                disabled={index === 0}
-                                aria-label={`Monter ${meta.name}`}
-                                className="w-6 h-6 rounded-full studio-pill-raised flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                              >
-                                <ChevronUp className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => props.onMoveSurahItem(index, 1)}
-                                disabled={index === props.selectedSurahs.length - 1}
-                                aria-label={`Descendre ${meta.name}`}
-                                className="w-6 h-6 rounded-full studio-pill-raised flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                              >
-                                <ChevronDown className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => props.onRemoveSurahItem(sel.id)}
-                                aria-label={`Retirer ${meta.name}`}
-                                className="w-6 h-6 rounded-full studio-pill-raised text-[#9B3431] flex items-center justify-center cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              id={`studio-start-ayah-${sel.id}`}
+                              aria-label={`Premier verset de ${meta.name}`}
+                              value={norm.startAyah}
+                              onChange={(e) => {
+                                const nextStart = Number(e.target.value);
+                                props.onUpdateSurahRange(
+                                  sel.id,
+                                  nextStart,
+                                  Math.max(nextStart, norm.endAyah)
+                                );
+                              }}
+                              className="w-full h-8 px-2.5 rounded-xl studio-input-inset text-[11px] font-semibold text-[#1F2421] tabular-nums cursor-pointer"
+                            >
+                              {Array.from({ length: maxN }, (_, i) => i + 1).map((n) => (
+                                <option key={n} value={n}>
+                                  Du verset {n}
+                                </option>
+                              ))}
+                            </select>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <select
-                            id={`studio-start-ayah-${sel.id}`}
-                            aria-label={`Premier verset de ${meta.name}`}
-                            value={norm.startAyah}
-                            onChange={(e) => {
-                              const nextStart = Number(e.target.value);
-                              props.onUpdateSurahRange(
-                                sel.id,
-                                nextStart,
-                                Math.max(nextStart, norm.endAyah)
-                              );
-                            }}
-                            className="w-full h-8 px-2.5 rounded-xl studio-input-inset text-[11px] font-semibold text-[#1F2421] tabular-nums cursor-pointer"
-                          >
-                            {Array.from({ length: maxN }, (_, i) => i + 1).map((n) => (
-                              <option key={n} value={n}>
-                                Du verset {n}
-                              </option>
-                            ))}
-                          </select>
-
-                          <select
-                            id={`studio-end-ayah-${sel.id}`}
-                            aria-label={`Dernier verset de ${meta.name}`}
-                            value={norm.endAyah}
-                            onChange={(e) =>
-                              props.onUpdateSurahRange(
-                                sel.id,
-                                norm.startAyah,
-                                Number(e.target.value)
-                              )
-                            }
-                            className="w-full h-8 px-2.5 rounded-xl studio-input-inset text-[11px] font-semibold text-[#1F2421] tabular-nums cursor-pointer"
-                          >
-                            {Array.from(
-                              { length: maxN - norm.startAyah + 1 },
-                              (_, i) => norm.startAyah + i
-                            ).map((n) => (
-                              <option key={n} value={n}>
-                                Au verset {n}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                          {presets.map((preset) => {
-                            const active =
-                              norm.startAyah === preset.s && norm.endAyah === preset.e;
-                            return (
-                              <button
-                                key={preset.label}
-                                type="button"
-                                onClick={() =>
-                                  props.onUpdateSurahRange(sel.id, preset.s, preset.e)
-                                }
-                                className={`h-6 px-2.5 rounded-full font-semibold cursor-pointer tabular-nums ${
-                                  active ? 'studio-pill-mint' : 'studio-pill-raised'
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            );
-                          })}
-                          {norm.endAyah < maxN && (
-                            <button
-                              type="button"
-                              onClick={() =>
+                            <select
+                              id={`studio-end-ayah-${sel.id}`}
+                              aria-label={`Dernier verset de ${meta.name}`}
+                              value={norm.endAyah}
+                              onChange={(e) =>
                                 props.onUpdateSurahRange(
                                   sel.id,
                                   norm.startAyah,
-                                  Math.min(maxN, norm.endAyah + 10)
+                                  Number(e.target.value)
                                 )
                               }
-                              aria-label="Ajouter 10 versets"
-                              className="h-6 px-2 rounded-full studio-pill-raised text-[#1D4ED8] font-semibold inline-flex items-center gap-0.5 cursor-pointer"
+                              className="w-full h-8 px-2.5 rounded-xl studio-input-inset text-[11px] font-semibold text-[#1F2421] tabular-nums cursor-pointer"
                             >
-                              <Plus className="w-3 h-3" />
-                              <span>10</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Reciter Selector */}
-                <section
-                  data-testid="studio-reciter-section"
-                  className="pt-3 border-t border-[#D4D1C8] space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F2421]">
-                      <Headphones className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                      <span>Récitateur</span>
-                    </div>
-                    <span className="text-[10.5px] font-semibold text-[#1D4ED8] truncate max-w-[55%]">
-                      {props.selectedReciter.name}
-                    </span>
-                  </div>
-
-                  <div className="divide-y divide-[#D4D1C8] rounded-2xl studio-input-inset px-1.5 py-1 max-h-[215px] overflow-y-auto no-scrollbar">
-                    {RECITERS.map((r) => {
-                      const active = r.id === props.reciterId;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          data-testid={`studio-reciter-${r.id}`}
-                          onClick={() => props.onSelectReciter(r)}
-                          className={`w-full py-2 px-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-all rounded-xl my-0.5 ${
-                            active
-                              ? 'studio-pill-mint'
-                              : 'text-[#1F2421] hover:bg-white/75'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">{r.name}</div>
-                            <div
-                              className={`text-[10px] truncate ${
-                                active ? 'text-white/85' : 'text-[#565C58]'
-                              }`}
-                            >
-                              {r.style}
-                            </div>
+                              {Array.from(
+                                { length: maxN - norm.startAyah + 1 },
+                                (_, i) => norm.startAyah + i
+                              ).map((n) => (
+                                <option key={n} value={n}>
+                                  Au verset {n}
+                                </option>
+                              ))}
+                            </select>
                           </div>
-                          {active && (
-                            <span className="w-5 h-5 rounded-full bg-white/90 flex items-center justify-center shrink-0">
-                              <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
-                            </span>
-                          )}
-                        </button>
+
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            {presets.map((preset) => {
+                              const active =
+                                norm.startAyah === preset.s && norm.endAyah === preset.e;
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() =>
+                                    props.onUpdateSurahRange(sel.id, preset.s, preset.e)
+                                  }
+                                  className={`h-6 px-2.5 rounded-full font-semibold cursor-pointer tabular-nums ${
+                                    active ? 'studio-pill-mint' : 'studio-pill-raised'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                            {norm.endAyah < maxN && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  props.onUpdateSurahRange(
+                                    sel.id,
+                                    norm.startAyah,
+                                    Math.min(maxN, norm.endAyah + 10)
+                                  )
+                                }
+                                aria-label="Ajouter 10 versets"
+                                className="h-6 px-2 rounded-full studio-pill-raised text-[#1D4ED8] font-semibold inline-flex items-center gap-0.5 cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>10</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
-                </section>
+                </StudioCategoryBar>
+
+                <StudioCategoryBar
+                  id="quran_reciter"
+                  title="Choisir la voix du récitateur du Coran"
+                  summary={`Récitateur actif : ${props.selectedReciter.name}`}
+                  icon={Headphones}
+                  isOpen={openCategory === 'quran_reciter'}
+                  onToggle={() => toggleCategory('quran_reciter')}
+                >
+                  <section
+                    data-testid="studio-reciter-section"
+                    className="space-y-2"
+                  >
+                    <div className="divide-y divide-[#D4D1C8] rounded-2xl studio-input-inset px-1.5 py-1 max-h-[215px] overflow-y-auto no-scrollbar">
+                      {RECITERS.map((r) => {
+                        const active = r.id === props.reciterId;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            data-testid={`studio-reciter-${r.id}`}
+                            onClick={() => props.onSelectReciter(r)}
+                            className={`w-full py-2 px-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-all rounded-xl my-0.5 ${
+                              active
+                                ? 'studio-pill-mint'
+                                : 'text-[#1F2421] hover:bg-white/75'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">{r.name}</div>
+                              <div
+                                className={`text-[10px] truncate ${
+                                  active ? 'text-white/85' : 'text-[#565C58]'
+                                }`}
+                              >
+                                {r.style}
+                              </div>
+                            </div>
+                            {active && (
+                              <span className="w-5 h-5 rounded-full bg-white/90 flex items-center justify-center shrink-0">
+                                <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </StudioCategoryBar>
               </div>
             )}
           </div>
         )}
 
-        {/* ==================== TAB: LAYERS (Screenshot 1 Stack) ==================== */}
+        {/* ==================== TAB: LAYERS ==================== */}
         {activeTab === 'layers' && (
           <div data-testid="studio-layers-panel" className="space-y-2.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#565C58]">
-              Pile des calques vidéo
-            </div>
-            {[
-              {
-                id: 'color_grade',
-                title: 'Étalonnage & LUT',
-                subtitle: isColorGradingModified(colorGrading)
-                  ? `Actif • ${colorGrading.presetId}`
-                  : 'Neutre',
-                visible: !bypassColorGrading,
-                onToggleVisible: onToggleBypassColorGrading,
-                onFocus: () => onChangeTab('adjustments'),
-              },
-              {
-                id: 'subtitles_layer',
-                title: 'Sous-titres (CC)',
-                subtitle: `${subtitleCues.length} segment(s) • ${normalizedSub.templateId}`,
-                visible: subtitleStyle.enabled,
-                onToggleVisible: () =>
-                  onChangeSubtitleStyle({ enabled: !subtitleStyle.enabled }),
-                onFocus: () => onChangeTab('subtitles'),
-              },
-              {
-                id: 'veil_layer',
-                title: 'Voile & Lisibilité',
-                subtitle: props.bgBlackBackdrop
-                  ? `Contre-fond noir (${Math.round(props.bgVeilOpacity * 100)}%)`
-                  : `Voile ${Math.round(props.bgVeilOpacity * 100)}%`,
-                visible: props.bgVeilOpacity > 0 || props.bgBlackBackdrop,
-                onToggleVisible: props.onToggleBlackBackdrop,
-                onFocus: () => onChangeTab('effects'),
-              },
-              {
-                id: 'text_layer',
-                title: isQuizMode
-                  ? 'Questions & Options Quiz'
-                  : isVoiceNoteMode
-                  ? 'Carte & Onde Vocale'
-                  : 'Texte / Versets',
-                subtitle: isQuizMode
-                  ? `${props.quizQuestions.length} questions`
-                  : isVoiceNoteMode
-                  ? props.voiceNoteConfig.themeId
-                  : `${props.showArabic ? 'Arabe ' : ''}${props.showFrench ? 'FR' : ''}`,
-                visible: props.showArabic || props.showFrench || isQuizMode || isVoiceNoteMode,
-                onToggleVisible: props.onToggleShowArabic,
-                onFocus: () => onChangeTab('effects'),
-              },
-              {
-                id: 'overlay_layer',
-                title: 'Texte libre',
-                subtitle: props.customOverlayText.trim()
-                  ? `${props.customOverlayText.trim().slice(0, 26)}…`
-                  : 'Aucun texte libre',
-                visible: Boolean(props.customOverlayText.trim()),
-                onToggleVisible: props.onToggleCustomOverlayOpen,
-                onFocus: () => {
-                  if (!props.isCustomOverlayOpen) props.onToggleCustomOverlayOpen();
-                  onChangeTab('effects');
-                },
-              },
-              {
-                id: 'logo_layer',
-                title: 'Logo / Filigrane',
-                subtitle: props.customLogoUrl
-                  ? props.customLogoName || 'Logo importé'
-                  : planRules.hasWatermark
-                  ? 'Filigrane Le Sanctuaire'
-                  : 'Aucun logo',
-                visible: Boolean(props.customLogoUrl || planRules.hasWatermark),
-                onToggleVisible: () => onChangeTab('effects'),
-                onFocus: () => onChangeTab('effects'),
-              },
-              {
-                id: 'backdrop_layer',
-                title: 'Fond / Média',
-                subtitle: props.activeMediaKind.toUpperCase(),
-                visible: true,
-                onToggleVisible: props.onJumpToMedia,
-                onFocus: props.onJumpToMedia,
-              },
-            ].map((layer) => (
-              <div
-                key={layer.id}
-                onClick={layer.onFocus}
-                className="p-2.5 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6] flex items-center justify-between gap-2 cursor-pointer transition-all"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#1F2421] truncate">
-                    {layer.title}
+            <StudioCategoryBar
+              id="layers_text_ui"
+              title="Afficher ou masquer les textes, sous-titres et logo"
+              summary={`${subtitleStyle.enabled ? 'Sous-titres actifs' : 'Sous-titres masqués'}${
+                props.customOverlayText.trim() ? ' • Texte libre' : ''
+              }${props.customLogoUrl ? ' • Logo' : ''}`}
+              icon={Captions}
+              isOpen={openCategory === 'layers_text_ui'}
+              onToggle={() => toggleCategory('layers_text_ui')}
+            >
+              <div className="space-y-2">
+                {[
+                  {
+                    id: 'subtitles_layer',
+                    title: 'Sous-titres (CC)',
+                    subtitle: `${subtitleCues.length} segment(s) • ${normalizedSub.templateId}`,
+                    visible: subtitleStyle.enabled,
+                    onToggleVisible: () =>
+                      onChangeSubtitleStyle({ enabled: !subtitleStyle.enabled }),
+                    onFocus: () => onChangeTab('subtitles'),
+                  },
+                  {
+                    id: 'text_layer',
+                    title: isQuizMode
+                      ? 'Questions & Options Quiz'
+                      : isVoiceNoteMode
+                      ? 'Carte & Onde Vocale'
+                      : 'Texte / Versets',
+                    subtitle: isQuizMode
+                      ? `${props.quizQuestions.length} questions`
+                      : isVoiceNoteMode
+                      ? props.voiceNoteConfig.themeId
+                      : `${props.showArabic ? 'Arabe ' : ''}${props.showFrench ? 'FR' : ''}`,
+                    visible:
+                      props.showArabic || props.showFrench || isQuizMode || isVoiceNoteMode,
+                    onToggleVisible: props.onToggleShowArabic,
+                    onFocus: () => onChangeTab('effects'),
+                  },
+                  {
+                    id: 'overlay_layer',
+                    title: 'Texte libre',
+                    subtitle: props.customOverlayText.trim()
+                      ? `${props.customOverlayText.trim().slice(0, 26)}…`
+                      : 'Aucun texte libre',
+                    visible: Boolean(props.customOverlayText.trim()),
+                    onToggleVisible: props.onToggleCustomOverlayOpen,
+                    onFocus: () => {
+                      if (!props.isCustomOverlayOpen) props.onToggleCustomOverlayOpen();
+                      onChangeTab('effects');
+                    },
+                  },
+                  {
+                    id: 'logo_layer',
+                    title: 'Logo / Filigrane',
+                    subtitle: props.customLogoUrl
+                      ? props.customLogoName || 'Logo importé'
+                      : planRules.hasWatermark
+                      ? 'Filigrane Le Sanctuaire'
+                      : 'Aucun logo',
+                    visible: Boolean(props.customLogoUrl || planRules.hasWatermark),
+                    onToggleVisible: () => onChangeTab('effects'),
+                    onFocus: () => onChangeTab('effects'),
+                  },
+                ].map((layer) => (
+                  <div
+                    key={layer.id}
+                    onClick={layer.onFocus}
+                    className="p-2.5 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6] flex items-center justify-between gap-2 cursor-pointer transition-all"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#1F2421] truncate">
+                        {layer.title}
+                      </div>
+                      <div className="text-[10px] text-[#565C58] truncate">
+                        {layer.subtitle}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Visibilité ${layer.title}`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        layer.onToggleVisible();
+                      }}
+                      className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+                        layer.visible
+                          ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                          : 'bg-[#EAE8E1] text-[#8C928E]'
+                      }`}
+                    >
+                      {layer.visible ? (
+                        <Eye className="w-3.5 h-3.5" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                   </div>
-                  <div className="text-[10px] text-[#565C58] truncate">
-                    {layer.subtitle}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Visibilité ${layer.title}`}
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    layer.onToggleVisible();
-                  }}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
-                    layer.visible
-                      ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                      : 'bg-[#EAE8E1] text-[#8C928E]'
-                  }`}
-                >
-                  {layer.visible ? (
-                    <Eye className="w-3.5 h-3.5" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                ))}
               </div>
-            ))}
+            </StudioCategoryBar>
+
+            <StudioCategoryBar
+              id="layers_visual_bg"
+              title="Gérer les calques de fond, lumière et voile"
+              summary={`Fond ${props.activeMediaKind.toUpperCase()} • Voile ${Math.round(
+                props.bgVeilOpacity * 100
+              )}%`}
+              icon={Layers}
+              isOpen={openCategory === 'layers_visual_bg'}
+              onToggle={() => toggleCategory('layers_visual_bg')}
+            >
+              <div className="space-y-2">
+                {[
+                  {
+                    id: 'color_grade',
+                    title: 'Étalonnage & LUT',
+                    subtitle: isColorGradingModified(colorGrading)
+                      ? `Actif • ${colorGrading.presetId}`
+                      : 'Neutre',
+                    visible: !bypassColorGrading,
+                    onToggleVisible: onToggleBypassColorGrading,
+                    onFocus: () => onChangeTab('adjustments'),
+                  },
+                  {
+                    id: 'veil_layer',
+                    title: 'Voile & Lisibilité',
+                    subtitle: props.bgBlackBackdrop
+                      ? `Contre-fond noir (${Math.round(props.bgVeilOpacity * 100)}%)`
+                      : `Voile ${Math.round(props.bgVeilOpacity * 100)}%`,
+                    visible: props.bgVeilOpacity > 0 || props.bgBlackBackdrop,
+                    onToggleVisible: props.onToggleBlackBackdrop,
+                    onFocus: () => onChangeTab('effects'),
+                  },
+                  {
+                    id: 'backdrop_layer',
+                    title: 'Fond / Média',
+                    subtitle: props.activeMediaKind.toUpperCase(),
+                    visible: true,
+                    onToggleVisible: props.onJumpToMedia,
+                    onFocus: props.onJumpToMedia,
+                  },
+                ].map((layer) => (
+                  <div
+                    key={layer.id}
+                    onClick={layer.onFocus}
+                    className="p-2.5 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6] flex items-center justify-between gap-2 cursor-pointer transition-all"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#1F2421] truncate">
+                        {layer.title}
+                      </div>
+                      <div className="text-[10px] text-[#565C58] truncate">
+                        {layer.subtitle}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Visibilité ${layer.title}`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        layer.onToggleVisible();
+                      }}
+                      className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+                        layer.visible
+                          ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                          : 'bg-[#EAE8E1] text-[#8C928E]'
+                      }`}
+                    >
+                      {layer.visible ? (
+                        <Eye className="w-3.5 h-3.5" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </StudioCategoryBar>
           </div>
         )}
 
-        {/* ==================== TAB: ADJUSTMENTS (Screenshot 2 Presets + Light + Detail) ==================== */}
+        {/* ==================== TAB: ADJUSTMENTS ==================== */}
         {activeTab === 'adjustments' && (
-          <div data-testid="studio-bg-adjustments-panel" className="space-y-4">
-            {/* Presets Strip */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                  <Wand2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                  <span>Préréglages (LUTs)</span>
-                </span>
+          <div data-testid="studio-bg-adjustments-panel" className="space-y-2.5">
+            <StudioCategoryBar
+              id="adj_presets"
+              title="Appliquer un filtre visuel prédéfini (LUT)"
+              summary={`${
+                allPresets.find((p) => p.id === colorGrading.presetId)?.name || 'Personnalisé'
+              }${hasAnyAdjustment ? ' • Réglages modifiés' : ''}`}
+              icon={Wand2}
+              isOpen={openCategory === 'adj_presets'}
+              onToggle={() => toggleCategory('adj_presets')}
+            >
+              <div className="space-y-2">
                 {hasAnyAdjustment && (
-                  <button
-                    type="button"
-                    data-testid="studio-bg-adjustments-reset-btn"
-                    onClick={onResetColorGrading}
-                    className="h-6 px-2 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Réinitialiser</span>
-                  </button>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      data-testid="studio-bg-adjustments-reset-btn"
+                      onClick={onResetColorGrading}
+                      className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Réinitialiser</span>
+                    </button>
+                  </div>
                 )}
-              </div>
 
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-                {allPresets.map((preset) => {
-                  const active = colorGrading.presetId === preset.id;
-                  return (
-                    <div key={preset.id} className="relative shrink-0 group">
-                      <button
-                        type="button"
-                        data-testid={`studio-lut-preset-${preset.id}`}
-                        onClick={() => onApplyColorPreset(preset)}
-                        className="flex flex-col items-center gap-1 cursor-pointer"
-                      >
-                        <div
-                          className={`w-12 h-12 rounded-xl overflow-hidden transition-all ${
-                            active
-                              ? 'ring-[2.5px] ring-[#2563EB] shadow-md scale-105'
-                              : 'ring-1 ring-[#C6C3BA] hover:ring-[#3B82F6]'
-                          }`}
-                        >
-                          {props.activePreviewThumbUrl ? (
-                            <img
-                              src={props.activePreviewThumbUrl}
-                              alt={preset.name}
-                              className="w-full h-full object-cover"
-                              style={{ filter: buildPresetThumbnailCssFilter(preset) }}
-                            />
-                          ) : (
-                            <div
-                              className="w-full h-full"
-                              style={{ background: preset.swatchGradient }}
-                            />
-                          )}
-                        </div>
-                        <span
-                          className={`text-[9.5px] font-bold max-w-[54px] truncate ${
-                            active ? 'text-[#1D4ED8]' : 'text-[#4F5551]'
-                          }`}
-                        >
-                          {preset.name}
-                        </span>
-                      </button>
-                      {preset.isCustom && (
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                  {allPresets.map((preset) => {
+                    const active = colorGrading.presetId === preset.id;
+                    return (
+                      <div key={preset.id} className="relative shrink-0 group">
                         <button
                           type="button"
-                          aria-label={`Supprimer ${preset.name}`}
-                          onClick={() => onDeleteCustomColorPreset(preset.id)}
-                          className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white text-[#9B3431] shadow flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer"
+                          data-testid={`studio-lut-preset-${preset.id}`}
+                          onClick={() => onApplyColorPreset(preset)}
+                          className="flex flex-col items-center gap-1 cursor-pointer"
                         >
-                          <X className="w-2.5 h-2.5" />
+                          <div
+                            className={`w-12 h-12 rounded-xl overflow-hidden transition-all ${
+                              active
+                                ? 'ring-[2.5px] ring-[#2563EB] shadow-md scale-105'
+                                : 'ring-1 ring-[#C6C3BA] hover:ring-[#3B82F6]'
+                            }`}
+                          >
+                            {props.activePreviewThumbUrl ? (
+                              <img
+                                src={props.activePreviewThumbUrl}
+                                alt={preset.name}
+                                className="w-full h-full object-cover"
+                                style={{ filter: buildPresetThumbnailCssFilter(preset) }}
+                              />
+                            ) : (
+                              <div
+                                className="w-full h-full"
+                                style={{ background: preset.swatchGradient }}
+                              />
+                            )}
+                          </div>
+                          <span
+                            className={`text-[9.5px] font-bold max-w-[54px] truncate ${
+                              active ? 'text-[#1D4ED8]' : 'text-[#4F5551]'
+                            }`}
+                          >
+                            {preset.name}
+                          </span>
                         </button>
-                      )}
-                    </div>
-                  );
-                })}
+                        {preset.isCustom && (
+                          <button
+                            type="button"
+                            aria-label={`Supprimer ${preset.name}`}
+                            onClick={() => onDeleteCustomColorPreset(preset.id)}
+                            className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white text-[#9B3431] shadow flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
 
-                <button
-                  type="button"
-                  onClick={() => setIsSavingPresetOpen((v) => !v)}
-                  title="Enregistrer mes réglages en préréglage"
-                  className="shrink-0 w-12 h-12 mb-4 rounded-xl studio-pill-raised flex items-center justify-center text-[#1D4ED8] cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-
-              {isSavingPresetOpen && (
-                <div className="flex items-center gap-1.5 pt-1">
-                  <input
-                    type="text"
-                    value={newPresetName}
-                    onChange={(e) => setNewPresetName(e.target.value)}
-                    placeholder="Nom du préréglage…"
-                    className="flex-1 h-7 px-2.5 rounded-full studio-input-inset text-[11px]"
-                  />
                   <button
                     type="button"
-                    onClick={() => {
-                      onSaveCustomColorPreset(newPresetName || 'Mon Look');
-                      setNewPresetName('');
-                      setIsSavingPresetOpen(false);
-                    }}
-                    className="h-7 px-3 rounded-full studio-pill-mint text-[11px] font-bold cursor-pointer"
+                    onClick={() => setIsSavingPresetOpen((v) => !v)}
+                    title="Enregistrer mes réglages en préréglage"
+                    className="shrink-0 w-12 h-12 mb-4 rounded-xl studio-pill-raised flex items-center justify-center text-[#1D4ED8] cursor-pointer"
                   >
-                    Créer
+                    <Plus className="w-4 h-4" />
                   </button>
                 </div>
-              )}
-            </div>
 
-            {/* Light Accordion */}
-            <div className="pt-2 border-t border-[#D4D1C8] space-y-2">
-              <button
-                type="button"
-                onClick={() => setLightSectionOpen((v) => !v)}
-                className="w-full flex items-center justify-between text-xs font-bold text-[#1F2421] cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Sun className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                  <span>Lumière</span>
-                </span>
-                <ChevronDown
-                  className={`w-4 h-4 text-[#565C58] transition-transform ${
-                    lightSectionOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
+                {isSavingPresetOpen && (
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={newPresetName}
+                      onChange={(e) => setNewPresetName(e.target.value)}
+                      placeholder="Nom du préréglage…"
+                      className="flex-1 h-7 px-2.5 rounded-full studio-input-inset text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSaveCustomColorPreset(newPresetName || 'Mon Look');
+                        setNewPresetName('');
+                        setIsSavingPresetOpen(false);
+                      }}
+                      className="h-7 px-3 rounded-full studio-pill-mint text-[11px] font-bold cursor-pointer"
+                    >
+                      Créer
+                    </button>
+                  </div>
+                )}
+              </div>
+            </StudioCategoryBar>
 
-              {lightSectionOpen && (
-                <div className="space-y-2">
-                  {[
+            <StudioCategoryBar
+              id="adj_light"
+              title="Régler la luminosité, le contraste et l’exposition"
+              summary={`Lum. ${bgBrightness} • Contraste ${bgContrast} • Exp. ${colorGrading.exposure}`}
+              icon={Sun}
+              isOpen={openCategory === 'adj_light'}
+              onToggle={() => toggleCategory('adj_light')}
+            >
+              <div className="space-y-2">
+                {[
+                  {
+                    id: 'exposure',
+                    label: 'Exposition',
+                    min: -100,
+                    max: 100,
+                    val: colorGrading.exposure,
+                    onChange: (v: number) => onUpdateColorGrading({ exposure: v }),
+                  },
+                  {
+                    id: 'brightness',
+                    testId: 'studio-bg-slider-brightness',
+                    label: 'Luminosité',
+                    min: 0,
+                    max: 100,
+                    val: bgBrightness,
+                    onChange: onChangeBgBrightness,
+                  },
+                  {
+                    id: 'contrast',
+                    testId: 'studio-bg-slider-contrast',
+                    label: 'Contraste',
+                    min: 0,
+                    max: 100,
+                    val: bgContrast,
+                    onChange: onChangeBgContrast,
+                  },
+                ].map((ctrl) => (
+                  <label
+                    key={ctrl.id}
+                    className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-[11px] font-semibold text-[#4F5551] truncate">
+                      {ctrl.label}
+                    </span>
+                    <input
+                      type="range"
+                      data-testid={ctrl.testId}
+                      min={ctrl.min}
+                      max={ctrl.max}
+                      step={1}
+                      value={ctrl.val}
+                      onChange={(e) => ctrl.onChange(Number(e.target.value))}
+                      className="w-full studio-range-mint cursor-pointer"
+                    />
+                    <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                      {ctrl.val}
+                    </span>
+                  </label>
+                ))}
+
+                {tier === 'advanced' &&
+                  [
                     {
-                      id: 'exposure',
-                      label: 'Exposition',
-                      min: -100,
-                      max: 100,
-                      val: colorGrading.exposure,
-                      onChange: (v: number) => onUpdateColorGrading({ exposure: v }),
+                      id: 'highlights',
+                      label: 'Hautes lumières',
+                      val: colorGrading.highlights,
+                      onChange: (v: number) => onUpdateColorGrading({ highlights: v }),
                     },
                     {
-                      id: 'brightness',
-                      testId: 'studio-bg-slider-brightness',
-                      label: 'Luminosité',
-                      min: 0,
-                      max: 100,
-                      val: bgBrightness,
-                      onChange: onChangeBgBrightness,
+                      id: 'shadows',
+                      label: 'Ombres',
+                      val: colorGrading.shadows,
+                      onChange: (v: number) => onUpdateColorGrading({ shadows: v }),
                     },
                     {
-                      id: 'contrast',
-                      testId: 'studio-bg-slider-contrast',
-                      label: 'Contraste',
-                      min: 0,
-                      max: 100,
-                      val: bgContrast,
-                      onChange: onChangeBgContrast,
+                      id: 'whites',
+                      label: 'Blancs',
+                      val: colorGrading.whites,
+                      onChange: (v: number) => onUpdateColorGrading({ whites: v }),
+                    },
+                    {
+                      id: 'blacks',
+                      label: 'Noirs',
+                      val: colorGrading.blacks,
+                      onChange: (v: number) => onUpdateColorGrading({ blacks: v }),
                     },
                   ].map((ctrl) => (
                     <label
@@ -1292,9 +1410,8 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                       </span>
                       <input
                         type="range"
-                        data-testid={ctrl.testId}
-                        min={ctrl.min}
-                        max={ctrl.max}
+                        min={-100}
+                        max={100}
                         step={1}
                         value={ctrl.val}
                         onChange={(e) => ctrl.onChange(Number(e.target.value))}
@@ -1305,572 +1422,531 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                       </span>
                     </label>
                   ))}
-
-                  {tier === 'advanced' &&
-                    [
-                      {
-                        id: 'highlights',
-                        label: 'Hautes lumières',
-                        val: colorGrading.highlights,
-                        onChange: (v: number) => onUpdateColorGrading({ highlights: v }),
-                      },
-                      {
-                        id: 'shadows',
-                        label: 'Ombres',
-                        val: colorGrading.shadows,
-                        onChange: (v: number) => onUpdateColorGrading({ shadows: v }),
-                      },
-                      {
-                        id: 'whites',
-                        label: 'Blancs',
-                        val: colorGrading.whites,
-                        onChange: (v: number) => onUpdateColorGrading({ whites: v }),
-                      },
-                      {
-                        id: 'blacks',
-                        label: 'Noirs',
-                        val: colorGrading.blacks,
-                        onChange: (v: number) => onUpdateColorGrading({ blacks: v }),
-                      },
-                    ].map((ctrl) => (
-                      <label
-                        key={ctrl.id}
-                        className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer"
-                      >
-                        <span className="text-[11px] font-semibold text-[#4F5551] truncate">
-                          {ctrl.label}
-                        </span>
-                        <input
-                          type="range"
-                          min={-100}
-                          max={100}
-                          step={1}
-                          value={ctrl.val}
-                          onChange={(e) => ctrl.onChange(Number(e.target.value))}
-                          className="w-full studio-range-mint cursor-pointer"
-                        />
-                        <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                          {ctrl.val}
-                        </span>
-                      </label>
-                    ))}
-                </div>
-              )}
-            </div>
-
-            {/* Detail Accordion */}
-            <div className="pt-2 border-t border-[#D4D1C8] space-y-2">
-              <button
-                type="button"
-                onClick={() => setDetailSectionOpen((v) => !v)}
-                className="w-full flex items-center justify-between text-xs font-bold text-[#1F2421] cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Droplets className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                  <span>Détail &amp; Texture</span>
-                </span>
-                <ChevronDown
-                  className={`w-4 h-4 text-[#565C58] transition-transform ${
-                    detailSectionOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {detailSectionOpen && (
-                <div className="space-y-2">
-                  <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
-                    <span className="text-[11px] font-semibold text-[#4F5551]">Netteté</span>
-                    <input
-                      type="range"
-                      data-testid="studio-bg-slider-sharpness"
-                      min={0}
-                      max={100}
-                      step={1}
-                      value={bgSharpness}
-                      onChange={(e) => onChangeBgSharpness(Number(e.target.value))}
-                      className="w-full studio-range-mint cursor-pointer"
-                    />
-                    <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                      {bgSharpness}
-                    </span>
-                  </label>
-
-                  {tier === 'advanced' && (
-                    <>
-                      <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
-                        <span className="text-[11px] font-semibold text-[#4F5551]">Clarté</span>
-                        <input
-                          type="range"
-                          min={-100}
-                          max={100}
-                          step={1}
-                          value={colorGrading.dehaze}
-                          onChange={(e) =>
-                            onUpdateColorGrading({ dehaze: Number(e.target.value) })
-                          }
-                          className="w-full studio-range-mint cursor-pointer"
-                        />
-                        <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                          {colorGrading.dehaze}
-                        </span>
-                      </label>
-                      <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
-                        <span className="text-[11px] font-semibold text-[#4F5551]">Flou</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={1}
-                          value={colorGrading.blur}
-                          onChange={(e) =>
-                            onUpdateColorGrading({ blur: Number(e.target.value) })
-                          }
-                          className="w-full studio-range-mint cursor-pointer"
-                        />
-                        <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                          {colorGrading.blur}
-                        </span>
-                      </label>
-                      <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
-                        <span className="text-[11px] font-semibold text-[#4F5551]">Grain film</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={1}
-                          value={colorGrading.grain}
-                          onChange={(e) =>
-                            onUpdateColorGrading({ grain: Number(e.target.value) })
-                          }
-                          className="w-full studio-range-mint cursor-pointer"
-                        />
-                        <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                          {colorGrading.grain}
-                        </span>
-                      </label>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ==================== TAB: COLOR (Spectrum Sliders + 3-Way Wheels + Text Colors & Glow) ==================== */}
-        {activeTab === 'color' && (
-          <div className="space-y-4">
-            {/* Screenshot 2 Gradient Spectrum Sliders */}
-            <div className="space-y-2">
-              <div className="text-xs font-bold text-[#1F2421]">
-                Balance &amp; Couleurs image
               </div>
-              {[
-                {
-                  id: 'temperature',
-                  label: 'Température',
-                  cls: 'studio-range-temp',
-                  val: colorGrading.temperature,
-                  onChange: (v: number) => onUpdateColorGrading({ temperature: v }),
-                },
-                {
-                  id: 'tint',
-                  label: 'Teinte',
-                  cls: 'studio-range-tint',
-                  val: colorGrading.tint,
-                  onChange: (v: number) => onUpdateColorGrading({ tint: v }),
-                },
-                {
-                  id: 'vibrance',
-                  label: 'Vibrance',
-                  cls: 'studio-range-vibrance',
-                  val: colorGrading.vibrance,
-                  onChange: (v: number) => onUpdateColorGrading({ vibrance: v }),
-                },
-                {
-                  id: 'saturation',
-                  label: 'Saturation',
-                  cls: 'studio-range-saturation',
-                  val: colorGrading.saturation,
-                  onChange: (v: number) => onUpdateColorGrading({ saturation: v }),
-                },
-              ].map((ctrl) => (
-                <label
-                  key={ctrl.id}
-                  className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer"
-                >
-                  <span className="text-[11px] font-semibold text-[#4F5551] truncate">
-                    {ctrl.label}
-                  </span>
+            </StudioCategoryBar>
+
+            <StudioCategoryBar
+              id="adj_detail"
+              title="Ajuster la netteté, la clarté et le flou du fond"
+              summary={`Netteté ${bgSharpness}${
+                tier === 'advanced'
+                  ? ` • Flou ${colorGrading.blur} • Grain ${colorGrading.grain}`
+                  : ''
+              }`}
+              icon={Droplets}
+              isOpen={openCategory === 'adj_detail'}
+              onToggle={() => toggleCategory('adj_detail')}
+            >
+              <div className="space-y-2">
+                <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
+                  <span className="text-[11px] font-semibold text-[#4F5551]">Netteté</span>
                   <input
                     type="range"
-                    min={-100}
+                    data-testid="studio-bg-slider-sharpness"
+                    min={0}
                     max={100}
                     step={1}
-                    value={ctrl.val}
-                    onChange={(e) => ctrl.onChange(Number(e.target.value))}
-                    className={`w-full studio-range-spectrum ${ctrl.cls} cursor-pointer`}
+                    value={bgSharpness}
+                    onChange={(e) => onChangeBgSharpness(Number(e.target.value))}
+                    className="w-full studio-range-mint cursor-pointer"
                   />
                   <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                    {ctrl.val}
+                    {bgSharpness}
                   </span>
                 </label>
-              ))}
-            </div>
 
-            {/* Screenshot 1 Interactive 3-Way Color Grading Wheels */}
-            {tier === 'advanced' && (
-              <div className="pt-3 border-t border-[#D4D1C8] space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => setColorWheelsOpen((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-[#1F2421] cursor-pointer"
-                >
-                  <span>Roues d’étalonnage (3 voies)</span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[#565C58] transition-transform ${
-                      colorWheelsOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {colorWheelsOpen && (
-                  <div className="space-y-3 rounded-2xl studio-input-inset p-2.5">
-                    <div className="grid grid-cols-3 gap-2">
-                      <ColorWheelControl
-                        label="Ombres"
-                        hue={colorGrading.shadowsHue}
-                        amount={colorGrading.shadowsAmount}
-                        onChange={(hue, amount) =>
-                          onUpdateColorGrading({ shadowsHue: hue, shadowsAmount: amount })
-                        }
-                        onReset={() =>
-                          onUpdateColorGrading({
-                            shadowsHue: DEFAULT_STUDIO_COLOR_GRADING.shadowsHue,
-                            shadowsAmount: 0,
-                          })
-                        }
-                      />
-                      <ColorWheelControl
-                        label="Tons moyens"
-                        hue={colorGrading.midtonesHue}
-                        amount={colorGrading.midtonesAmount}
-                        onChange={(hue, amount) =>
-                          onUpdateColorGrading({
-                            midtonesHue: hue,
-                            midtonesAmount: amount,
-                          })
-                        }
-                        onReset={() =>
-                          onUpdateColorGrading({
-                            midtonesHue: DEFAULT_STUDIO_COLOR_GRADING.midtonesHue,
-                            midtonesAmount: 0,
-                          })
-                        }
-                      />
-                      <ColorWheelControl
-                        label="Hautes lum."
-                        hue={colorGrading.highlightsHue}
-                        amount={colorGrading.highlightsAmount}
-                        onChange={(hue, amount) =>
-                          onUpdateColorGrading({
-                            highlightsHue: hue,
-                            highlightsAmount: amount,
-                          })
-                        }
-                        onReset={() =>
-                          onUpdateColorGrading({
-                            highlightsHue: DEFAULT_STUDIO_COLOR_GRADING.highlightsHue,
-                            highlightsAmount: 0,
-                          })
-                        }
-                      />
-                    </div>
-
-                    <label className="grid grid-cols-[62px_1fr_32px] items-center gap-2 cursor-pointer">
-                      <span className="text-[10.5px] font-semibold text-[#565C58]">
-                        Balance
-                      </span>
+                {tier === 'advanced' && (
+                  <>
+                    <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
+                      <span className="text-[11px] font-semibold text-[#4F5551]">Clarté</span>
                       <input
                         type="range"
                         min={-100}
                         max={100}
                         step={1}
-                        value={colorGrading.gradingBalance}
+                        value={colorGrading.dehaze}
                         onChange={(e) =>
-                          onUpdateColorGrading({ gradingBalance: Number(e.target.value) })
+                          onUpdateColorGrading({ dehaze: Number(e.target.value) })
                         }
                         className="w-full studio-range-mint cursor-pointer"
                       />
-                      <span className="text-[10px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                        {colorGrading.gradingBalance}
+                      <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                        {colorGrading.dehaze}
                       </span>
                     </label>
-                  </div>
+                    <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
+                      <span className="text-[11px] font-semibold text-[#4F5551]">Flou</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={colorGrading.blur}
+                        onChange={(e) =>
+                          onUpdateColorGrading({ blur: Number(e.target.value) })
+                        }
+                        className="w-full studio-range-mint cursor-pointer"
+                      />
+                      <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                        {colorGrading.blur}
+                      </span>
+                    </label>
+                    <label className="grid grid-cols-[88px_1fr_34px] items-center gap-2 cursor-pointer">
+                      <span className="text-[11px] font-semibold text-[#4F5551]">Grain film</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={colorGrading.grain}
+                        onChange={(e) =>
+                          onUpdateColorGrading({ grain: Number(e.target.value) })
+                        }
+                        className="w-full studio-range-mint cursor-pointer"
+                      />
+                      <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                        {colorGrading.grain}
+                      </span>
+                    </label>
+                  </>
                 )}
               </div>
-            )}
+            </StudioCategoryBar>
+          </div>
+        )}
 
-            {/* Text Colors */}
-            {!isVoiceNoteMode && (
-              <div className="space-y-2 pt-3 border-t border-[#D4D1C8]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#1F2421]">
-                    Couleur d’écriture
-                  </span>
-                  {props.hasCustomTextColors && (
-                    <button
-                      type="button"
-                      data-testid="studio-text-color-reset-btn"
-                      onClick={props.onResetAllCustomTextColors}
-                      className="h-6 px-2 rounded-full studio-pill-raised text-[10px] font-semibold text-[#1D4ED8] cursor-pointer"
-                    >
-                      Couleur auto
-                    </button>
-                  )}
-                </div>
-
-                {!isQuizMode && (
-                  <div
-                    data-testid="studio-color-target-group"
-                    className="grid grid-cols-4 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold"
-                  >
-                    {[
-                      { id: 'all' as const, label: 'Tout', dotColor: null },
-                      {
-                        id: 'arabic' as const,
-                        label: 'Arabe',
-                        dotColor: props.arabicTextColor,
-                      },
-                      {
-                        id: 'phonetics' as const,
-                        label: 'Transcrit',
-                        dotColor: props.phoneticsTextColor,
-                      },
-                      {
-                        id: 'french' as const,
-                        label: 'Français',
-                        dotColor: props.frenchTextColor,
-                      },
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        data-testid={`studio-color-target-${t.id}`}
-                        onClick={() => props.onChangeColorTarget(t.id)}
-                        className={`h-6 px-1 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
-                          props.colorTarget === t.id
-                            ? 'studio-pill-mint'
-                            : 'text-[#4F5551] hover:text-[#1F2421]'
-                        }`}
-                      >
-                        <span>{t.label}</span>
-                        {t.dotColor && (
-                          <span
-                            className="w-2 h-2 rounded-full ring-1 ring-black/20 shrink-0"
-                            style={{ backgroundColor: t.dotColor }}
-                          />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div
-                  data-testid="studio-text-color-swatches"
-                  className="flex flex-wrap items-center gap-2 pt-0.5"
-                >
-                  {STUDIO_TEXT_COLOR_SWATCHES.map((sw, idx) => {
-                    const isSelected =
-                      props.activeTargetColorHex.toUpperCase() === sw.hex.toUpperCase();
-                    return (
-                      <button
-                        key={sw.hex}
-                        type="button"
-                        data-testid={`studio-color-swatch-${idx}`}
-                        aria-label={`Couleur ${sw.label}`}
-                        title={sw.label}
-                        onClick={() => props.onApplyCustomTextColor(sw.hex)}
-                        className={`w-6 h-6 rounded-full cursor-pointer transition-transform shadow-sm ${
-                          isSelected
-                            ? 'ring-2 ring-[#2563EB] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
-                            : 'ring-1 ring-[#B8B5AC] hover:scale-110'
-                        }`}
-                        style={{ backgroundColor: sw.hex }}
-                      />
-                    );
-                  })}
-
+        {/* ==================== TAB: COLOR ==================== */}
+        {activeTab === 'color' && (
+          <div className="space-y-2.5">
+            <StudioCategoryBar
+              id="col_balance"
+              title="Équilibrer la chaleur et la saturation de l’image"
+              summary={`Temp. ${colorGrading.temperature} • Teinte ${colorGrading.tint} • Sat. ${colorGrading.saturation}`}
+              icon={Sliders}
+              isOpen={openCategory === 'col_balance'}
+              onToggle={() => toggleCategory('col_balance')}
+            >
+              <div className="space-y-2">
+                {[
+                  {
+                    id: 'temperature',
+                    label: 'Température',
+                    cls: 'studio-range-temp',
+                    val: colorGrading.temperature,
+                    onChange: (v: number) => onUpdateColorGrading({ temperature: v }),
+                  },
+                  {
+                    id: 'tint',
+                    label: 'Teinte',
+                    cls: 'studio-range-tint',
+                    val: colorGrading.tint,
+                    onChange: (v: number) => onUpdateColorGrading({ tint: v }),
+                  },
+                  {
+                    id: 'vibrance',
+                    label: 'Vibrance',
+                    cls: 'studio-range-vibrance',
+                    val: colorGrading.vibrance,
+                    onChange: (v: number) => onUpdateColorGrading({ vibrance: v }),
+                  },
+                  {
+                    id: 'saturation',
+                    label: 'Saturation',
+                    cls: 'studio-range-saturation',
+                    val: colorGrading.saturation,
+                    onChange: (v: number) => onUpdateColorGrading({ saturation: v }),
+                  },
+                ].map((ctrl) => (
                   <label
-                    data-testid="studio-color-wheel-label"
-                    title="Cercle des couleurs"
-                    className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
-                    style={{
-                      background:
-                        'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
-                    }}
+                    key={ctrl.id}
+                    className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer"
                   >
-                    <span
-                      className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
-                      style={{ backgroundColor: props.activeTargetColorHex }}
-                    />
+                    <span className="text-[11px] font-semibold text-[#4F5551] truncate">
+                      {ctrl.label}
+                    </span>
                     <input
-                      type="color"
-                      data-testid="studio-color-wheel-input"
-                      aria-label="Choisir une couleur dans le cercle"
-                      value={props.activeTargetColorHex}
-                      onChange={(e) => props.onApplyCustomTextColor(e.target.value)}
-                      className="sr-only"
+                      type="range"
+                      min={-100}
+                      max={100}
+                      step={1}
+                      value={ctrl.val}
+                      onChange={(e) => ctrl.onChange(Number(e.target.value))}
+                      className={`w-full studio-range-spectrum ${ctrl.cls} cursor-pointer`}
                     />
+                    <span className="text-[10.5px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                      {ctrl.val}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </StudioCategoryBar>
+
+            {tier === 'advanced' && (
+              <StudioCategoryBar
+                id="col_wheels"
+                title="Teinter séparément les ombres, tons moyens et lumières"
+                summary={`Ombres ${colorGrading.shadowsAmount}% • Moyens ${colorGrading.midtonesAmount}% • Lum. ${colorGrading.highlightsAmount}%`}
+                icon={Palette}
+                isOpen={openCategory === 'col_wheels'}
+                onToggle={() => toggleCategory('col_wheels')}
+              >
+                <div className="space-y-3 rounded-2xl studio-input-inset p-2.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    <ColorWheelControl
+                      label="Ombres"
+                      hue={colorGrading.shadowsHue}
+                      amount={colorGrading.shadowsAmount}
+                      onChange={(hue, amount) =>
+                        onUpdateColorGrading({ shadowsHue: hue, shadowsAmount: amount })
+                      }
+                      onReset={() =>
+                        onUpdateColorGrading({
+                          shadowsHue: DEFAULT_STUDIO_COLOR_GRADING.shadowsHue,
+                          shadowsAmount: 0,
+                        })
+                      }
+                    />
+                    <ColorWheelControl
+                      label="Tons moyens"
+                      hue={colorGrading.midtonesHue}
+                      amount={colorGrading.midtonesAmount}
+                      onChange={(hue, amount) =>
+                        onUpdateColorGrading({
+                          midtonesHue: hue,
+                          midtonesAmount: amount,
+                        })
+                      }
+                      onReset={() =>
+                        onUpdateColorGrading({
+                          midtonesHue: DEFAULT_STUDIO_COLOR_GRADING.midtonesHue,
+                          midtonesAmount: 0,
+                        })
+                      }
+                    />
+                    <ColorWheelControl
+                      label="Hautes lum."
+                      hue={colorGrading.highlightsHue}
+                      amount={colorGrading.highlightsAmount}
+                      onChange={(hue, amount) =>
+                        onUpdateColorGrading({
+                          highlightsHue: hue,
+                          highlightsAmount: amount,
+                        })
+                      }
+                      onReset={() =>
+                        onUpdateColorGrading({
+                          highlightsHue: DEFAULT_STUDIO_COLOR_GRADING.highlightsHue,
+                          highlightsAmount: 0,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <label className="grid grid-cols-[62px_1fr_32px] items-center gap-2 cursor-pointer">
+                    <span className="text-[10.5px] font-semibold text-[#565C58]">
+                      Balance
+                    </span>
+                    <input
+                      type="range"
+                      min={-100}
+                      max={100}
+                      step={1}
+                      value={colorGrading.gradingBalance}
+                      onChange={(e) =>
+                        onUpdateColorGrading({ gradingBalance: Number(e.target.value) })
+                      }
+                      className="w-full studio-range-mint cursor-pointer"
+                    />
+                    <span className="text-[10px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
+                      {colorGrading.gradingBalance}
+                    </span>
                   </label>
                 </div>
-              </div>
+              </StudioCategoryBar>
             )}
 
-            {/* Luminous Text Contours */}
-            {!isQuizMode && !isVoiceNoteMode && (
-              <div
-                data-testid="studio-text-glow-contour-panel"
-                className="space-y-2.5 pt-3 border-t border-[#D4D1C8]"
+            {!isVoiceNoteMode && (
+              <StudioCategoryBar
+                id="col_text"
+                title="Changer la couleur des textes affichés à l’écran"
+                summary={
+                  props.hasCustomTextColors
+                    ? `Couleur personnalisée : ${props.activeTargetColorHex}`
+                    : 'Couleur automatique selon le fond'
+                }
+                icon={Palette}
+                isOpen={openCategory === 'col_text'}
+                onToggle={() => toggleCategory('col_text')}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#1F2421]">
-                    Contours lumineux
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="studio-text-glow-toggle-btn"
-                    aria-pressed={props.textOutlineGlowEnabled}
-                    onClick={props.onToggleTextOutlineGlow}
-                    className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                      props.textOutlineGlowEnabled
-                        ? 'studio-pill-mint'
-                        : 'studio-pill-raised text-[#4F5551]'
-                    }`}
-                  >
-                    {props.textOutlineGlowEnabled && <Check className="w-3 h-3" />}
-                    <span>{props.textOutlineGlowEnabled ? 'Activés' : 'Ajouter'}</span>
-                  </button>
-                </div>
-
-                <div
-                  data-testid="studio-glow-color-swatches"
-                  className="flex flex-wrap items-center gap-2"
-                >
-                  {STUDIO_GLOW_OUTLINE_SWATCHES.map((sw, idx) => {
-                    const resolvedCurrent =
-                      props.textOutlineColor ||
-                      (props.isLightSurface && !props.bgBlackBackdrop
-                        ? '#1D4ED8'
-                        : '#FBBF24');
-                    const isSelected =
-                      props.textOutlineGlowEnabled &&
-                      resolvedCurrent.toUpperCase() === sw.hex.toUpperCase();
-                    return (
+                <div className="space-y-2.5">
+                  {props.hasCustomTextColors && (
+                    <div className="flex justify-end">
                       <button
-                        key={sw.hex}
                         type="button"
-                        data-testid={`studio-glow-swatch-${idx}`}
-                        aria-label={`Contour lumineux ${sw.label}`}
-                        title={sw.label}
-                        onClick={() => props.onChangeTextOutlineColor(sw.hex)}
-                        className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
-                          isSelected
-                            ? 'ring-2 ring-[#2563EB] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
-                            : 'ring-1 ring-white/75 hover:scale-110'
-                        }`}
-                        style={{
-                          backgroundColor: sw.hex,
-                          boxShadow: `0 0 8px ${sw.hex}99`,
-                        }}
-                      />
-                    );
-                  })}
+                        data-testid="studio-text-color-reset-btn"
+                        onClick={props.onResetAllCustomTextColors}
+                        className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-semibold text-[#1D4ED8] cursor-pointer"
+                      >
+                        Couleur auto
+                      </button>
+                    </div>
+                  )}
 
-                  <label
-                    data-testid="studio-glow-color-wheel-label"
-                    className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
-                    style={{
-                      background:
-                        'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
-                    }}
+                  {!isQuizMode && (
+                    <div
+                      data-testid="studio-color-target-group"
+                      className="grid grid-cols-4 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold"
+                    >
+                      {[
+                        { id: 'all' as const, label: 'Tout', dotColor: null },
+                        {
+                          id: 'arabic' as const,
+                          label: 'Arabe',
+                          dotColor: props.arabicTextColor,
+                        },
+                        {
+                          id: 'phonetics' as const,
+                          label: 'Transcrit',
+                          dotColor: props.phoneticsTextColor,
+                        },
+                        {
+                          id: 'french' as const,
+                          label: 'Français',
+                          dotColor: props.frenchTextColor,
+                        },
+                      ].map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          data-testid={`studio-color-target-${t.id}`}
+                          onClick={() => props.onChangeColorTarget(t.id)}
+                          className={`h-6 px-1 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                            props.colorTarget === t.id
+                              ? 'studio-pill-mint'
+                              : 'text-[#4F5551] hover:text-[#1F2421]'
+                          }`}
+                        >
+                          <span>{t.label}</span>
+                          {t.dotColor && (
+                            <span
+                              className="w-2 h-2 rounded-full ring-1 ring-black/20 shrink-0"
+                              style={{ backgroundColor: t.dotColor }}
+                            />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div
+                    data-testid="studio-text-color-swatches"
+                    className="flex flex-wrap items-center gap-2 pt-0.5"
                   >
-                    <span
-                      className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
+                    {STUDIO_TEXT_COLOR_SWATCHES.map((sw, idx) => {
+                      const isSelected =
+                        props.activeTargetColorHex.toUpperCase() === sw.hex.toUpperCase();
+                      return (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          data-testid={`studio-color-swatch-${idx}`}
+                          aria-label={`Couleur ${sw.label}`}
+                          title={sw.label}
+                          onClick={() => props.onApplyCustomTextColor(sw.hex)}
+                          className={`w-6 h-6 rounded-full cursor-pointer transition-transform shadow-sm ${
+                            isSelected
+                              ? 'ring-2 ring-[#2563EB] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
+                              : 'ring-1 ring-[#B8B5AC] hover:scale-110'
+                          }`}
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                      );
+                    })}
+
+                    <label
+                      data-testid="studio-color-wheel-label"
+                      title="Cercle des couleurs"
+                      className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
                       style={{
-                        backgroundColor:
-                          props.textOutlineColor ||
-                          (props.isLightSurface && !props.bgBlackBackdrop
-                            ? '#1D4ED8'
-                            : '#FBBF24'),
+                        background:
+                          'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
                       }}
-                    />
-                    <input
-                      type="color"
-                      data-testid="studio-glow-color-wheel-input"
-                      value={
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
+                        style={{ backgroundColor: props.activeTargetColorHex }}
+                      />
+                      <input
+                        type="color"
+                        data-testid="studio-color-wheel-input"
+                        aria-label="Choisir une couleur dans le cercle"
+                        value={props.activeTargetColorHex}
+                        onChange={(e) => props.onApplyCustomTextColor(e.target.value)}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </StudioCategoryBar>
+            )}
+
+            {!isQuizMode && !isVoiceNoteMode && (
+              <StudioCategoryBar
+                id="col_glow"
+                title="Ajouter un contour lumineux autour des lettres"
+                summary={
+                  props.textOutlineGlowEnabled
+                    ? `Activé • ${props.textOutlineWidth}px • Intensité ${props.textGlowIntensity}%`
+                    : 'Désactivé'
+                }
+                icon={Sparkles}
+                isOpen={openCategory === 'col_glow'}
+                onToggle={() => toggleCategory('col_glow')}
+              >
+                <div
+                  data-testid="studio-text-glow-contour-panel"
+                  className="space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#1F2421]">
+                      Contours lumineux
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="studio-text-glow-toggle-btn"
+                      aria-pressed={props.textOutlineGlowEnabled}
+                      onClick={props.onToggleTextOutlineGlow}
+                      className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        props.textOutlineGlowEnabled
+                          ? 'studio-pill-mint'
+                          : 'studio-pill-raised text-[#4F5551]'
+                      }`}
+                    >
+                      {props.textOutlineGlowEnabled && <Check className="w-3 h-3" />}
+                      <span>{props.textOutlineGlowEnabled ? 'Activés' : 'Ajouter'}</span>
+                    </button>
+                  </div>
+
+                  <div
+                    data-testid="studio-glow-color-swatches"
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    {STUDIO_GLOW_OUTLINE_SWATCHES.map((sw, idx) => {
+                      const resolvedCurrent =
                         props.textOutlineColor ||
                         (props.isLightSurface && !props.bgBlackBackdrop
                           ? '#1D4ED8'
-                          : '#FBBF24')
-                      }
-                      onChange={(e) => props.onChangeTextOutlineColor(e.target.value)}
-                      className="sr-only"
-                    />
-                  </label>
-                </div>
+                          : '#FBBF24');
+                      const isSelected =
+                        props.textOutlineGlowEnabled &&
+                        resolvedCurrent.toUpperCase() === sw.hex.toUpperCase();
+                      return (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          data-testid={`studio-glow-swatch-${idx}`}
+                          aria-label={`Contour lumineux ${sw.label}`}
+                          title={sw.label}
+                          onClick={() => props.onChangeTextOutlineColor(sw.hex)}
+                          className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                            isSelected
+                              ? 'ring-2 ring-[#2563EB] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
+                              : 'ring-1 ring-white/75 hover:scale-110'
+                          }`}
+                          style={{
+                            backgroundColor: sw.hex,
+                            boxShadow: `0 0 8px ${sw.hex}99`,
+                          }}
+                        />
+                      );
+                    })}
 
-                {props.textOutlineGlowEnabled && (
-                  <div className="grid grid-cols-2 gap-2.5 pt-1">
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[10.5px] font-semibold">
-                        <span className="text-[#565C58]">Épaisseur</span>
-                        <span className="font-mono font-bold tabular-nums">
-                          {props.textOutlineWidth}px
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        data-testid="studio-glow-width-slider"
-                        min={1}
-                        max={8}
-                        step={1}
-                        value={props.textOutlineWidth}
-                        onChange={(e) =>
-                          props.onChangeTextOutlineWidth(Number(e.target.value))
-                        }
-                        className="w-full studio-range-mint cursor-pointer"
+                    <label
+                      data-testid="studio-glow-color-wheel-label"
+                      className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
+                      style={{
+                        background:
+                          'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
+                      }}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
+                        style={{
+                          backgroundColor:
+                            props.textOutlineColor ||
+                            (props.isLightSurface && !props.bgBlackBackdrop
+                              ? '#1D4ED8'
+                              : '#FBBF24'),
+                        }}
                       />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[10.5px] font-semibold">
-                        <span className="text-[#565C58]">Intensité</span>
-                        <span className="font-mono font-bold tabular-nums">
-                          {props.textGlowIntensity}%
-                        </span>
-                      </div>
                       <input
-                        type="range"
-                        data-testid="studio-glow-intensity-slider"
-                        min={10}
-                        max={100}
-                        step={5}
-                        value={props.textGlowIntensity}
-                        onChange={(e) =>
-                          props.onChangeTextGlowIntensity(Number(e.target.value))
+                        type="color"
+                        data-testid="studio-glow-color-wheel-input"
+                        value={
+                          props.textOutlineColor ||
+                          (props.isLightSurface && !props.bgBlackBackdrop
+                            ? '#1D4ED8'
+                            : '#FBBF24')
                         }
-                        className="w-full studio-range-mint cursor-pointer"
+                        onChange={(e) => props.onChangeTextOutlineColor(e.target.value)}
+                        className="sr-only"
                       />
-                    </div>
+                    </label>
                   </div>
-                )}
-              </div>
+
+                  {props.textOutlineGlowEnabled && (
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10.5px] font-semibold">
+                          <span className="text-[#565C58]">Épaisseur</span>
+                          <span className="font-mono font-bold tabular-nums">
+                            {props.textOutlineWidth}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          data-testid="studio-glow-width-slider"
+                          min={1}
+                          max={8}
+                          step={1}
+                          value={props.textOutlineWidth}
+                          onChange={(e) =>
+                            props.onChangeTextOutlineWidth(Number(e.target.value))
+                          }
+                          className="w-full studio-range-mint cursor-pointer"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10.5px] font-semibold">
+                          <span className="text-[#565C58]">Intensité</span>
+                          <span className="font-mono font-bold tabular-nums">
+                            {props.textGlowIntensity}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          data-testid="studio-glow-intensity-slider"
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={props.textGlowIntensity}
+                          onChange={(e) =>
+                            props.onChangeTextGlowIntensity(Number(e.target.value))
+                          }
+                          className="w-full studio-range-mint cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </StudioCategoryBar>
             )}
           </div>
         )}
 
-        {/* ==================== TAB: EFFECTS (Templates, Scale/Speed, Vignette/Transform, Veil, Logo, Overlay) ==================== */}
+        {/* ==================== TAB: EFFECTS ==================== */}
         {activeTab === 'effects' && (
-          <div className="space-y-4">
+          <div className="space-y-2.5">
             {isVoiceNoteMode && (
               <VoiceNoteDesignPanel
                 config={props.voiceNoteConfig}
@@ -1878,6 +1954,8 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 customMediaCount={props.customMediaCount}
                 onUseCustomMedia={props.onUseImportedMediaForBackdrop}
                 onImportMedia={props.onTriggerMediaImport}
+                openCategoryId={openCategory}
+                onToggleCategory={toggleCategory}
                 onChangeConfig={(patch) =>
                   props.onChangeVoiceNoteConfig((prev) => {
                     const next = { ...prev, ...patch };
@@ -1896,274 +1974,353 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
             )}
 
             {isQuizMode && (
-              <div className="space-y-3">
-                <QuizDesignPanel
-                  designs={props.allQuizDesigns}
-                  activeDesign={props.activeQuizDesign}
-                  onSelectDesign={props.onSelectQuizDesign}
-                  onChangeActiveDesign={props.onChangeActiveQuizDesign}
-                  onSaveAsNewDesign={props.onSaveAsNewQuizDesign}
-                  onDeleteCustomDesign={props.onDeleteCustomQuizDesign}
-                />
-                <button
-                  type="button"
-                  aria-pressed={props.showSurahHeader}
-                  onClick={props.onToggleShowSurahHeader}
-                  className={`h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
-                    props.showSurahHeader
-                      ? 'studio-pill-mint'
-                      : 'studio-pill-raised text-[#565C58]'
-                  }`}
-                >
-                  {props.showSurahHeader && <Check className="w-3.5 h-3.5" />}
-                  <span>En-tête du quiz</span>
-                </button>
-              </div>
+              <QuizDesignPanel
+                designs={props.allQuizDesigns}
+                activeDesign={props.activeQuizDesign}
+                onSelectDesign={props.onSelectQuizDesign}
+                onChangeActiveDesign={props.onChangeActiveQuizDesign}
+                onSaveAsNewDesign={props.onSaveAsNewQuizDesign}
+                onDeleteCustomDesign={props.onDeleteCustomQuizDesign}
+                openCategoryId={openCategory}
+                onToggleCategory={toggleCategory}
+              />
             )}
 
             {!isQuizMode && !isVoiceNoteMode && (
               <>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                      <span>Modèle de lecture</span>
-                    </span>
-                    <span className="text-[10.5px] font-mono text-[#565C58]">
-                      {VIDEO_TEMPLATE_PRESETS.length} styles
-                    </span>
-                  </div>
+                <StudioCategoryBar
+                  id="fx_coran_templates"
+                  title="Choisir le style d’affichage des versets"
+                  summary={`${
+                    VIDEO_TEMPLATE_PRESETS.find((t) => t.id === props.flowMode)?.name ||
+                    props.flowMode
+                  } (${VIDEO_TEMPLATE_PRESETS.length} styles)`}
+                  icon={Sparkles}
+                  isOpen={openCategory === 'fx_coran_templates'}
+                  onToggle={() => toggleCategory('fx_coran_templates')}
+                >
                   <StudioTemplateGrid
                     selectedTemplate={props.flowMode}
                     onSelect={props.onChangeFlowMode}
                     isLandscape={props.isLandscape}
                   />
-                </div>
+                </StudioCategoryBar>
 
-                <div className="pt-2 border-t border-[#D4D1C8] flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                  {[
-                    { label: 'Arabe', val: props.showArabic, toggle: props.onToggleShowArabic },
-                    { label: 'Tajweed', val: props.useTajweed, toggle: props.onToggleUseTajweed },
-                    {
-                      label: 'Phonétique',
-                      val: props.showPhonetics,
-                      toggle: props.onToggleShowPhonetics,
-                    },
-                    { label: 'Français', val: props.showFrench, toggle: props.onToggleShowFrench },
-                    {
-                      label: 'Titre',
-                      val: props.showSurahHeader,
-                      toggle: props.onToggleShowSurahHeader,
-                    },
-                  ].map((item) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      aria-pressed={item.val}
-                      onClick={item.toggle}
-                      className={`h-7 px-3 rounded-full inline-flex items-center gap-1 cursor-pointer ${
-                        item.val ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
-                      }`}
-                    >
-                      {item.val && <Check className="w-3 h-3" />}
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {/* Text Scale & Speed */}
-            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#D4D1C8]">
-              <div className="space-y-1">
-                <div className="text-[10.5px] font-semibold text-[#565C58]">Taille</div>
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
-                  {(['compact', 'standard', 'grand'] as const).map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      data-testid={`studio-text-scale-${sz}`}
-                      onClick={() => props.onChangeTextScale(sz)}
-                      className={`h-7 rounded-full cursor-pointer ${
-                        props.textScale === sz ? 'studio-pill-mint' : 'text-[#4F5551]'
-                      }`}
-                    >
-                      {sz === 'compact' ? 'S' : sz === 'standard' ? 'M' : 'L'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-[10.5px] font-semibold text-[#565C58]">Vitesse</div>
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold tabular-nums">
-                  {([0.9, 1.0, 1.15] as const).map((pace) => (
-                    <button
-                      key={pace}
-                      type="button"
-                      data-testid={`studio-pace-${pace}`}
-                      onClick={() => props.onChangePaceMultiplier(pace)}
-                      className={`h-7 rounded-full cursor-pointer ${
-                        props.paceMultiplier === pace ? 'studio-pill-mint' : 'text-[#4F5551]'
-                      }`}
-                    >
-                      {pace}x
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Vignette & Transform (Screenshot 1) */}
-            <div className="pt-2 border-t border-[#D4D1C8] space-y-2">
-              <div className="text-xs font-bold text-[#1F2421]">Optique &amp; Cadrage</div>
-              <label className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer">
-                <span className="text-[11px] font-semibold text-[#4F5551]">Vignette</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={colorGrading.vignette}
-                  onChange={(e) =>
-                    onUpdateColorGrading({ vignette: Number(e.target.value) })
+                <StudioCategoryBar
+                  id="fx_coran_langs"
+                  title="Choisir les langues et éléments affichés"
+                  summary={
+                    [
+                      props.showArabic && 'Arabe',
+                      props.useTajweed && 'Tajweed',
+                      props.showPhonetics && 'Phonétique',
+                      props.showFrench && 'Français',
+                      props.showSurahHeader && 'Titre',
+                    ]
+                      .filter(Boolean)
+                      .join(' • ') || 'Aucun élément actif'
                   }
-                  className="w-full studio-range-mint cursor-pointer"
-                />
-                <span className="text-[10.5px] font-mono font-bold tabular-nums text-right">
-                  {colorGrading.vignette}
-                </span>
-              </label>
-
-              {tier === 'advanced' && (
-                <>
-                  <label className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer">
-                    <span className="text-[11px] font-semibold text-[#4F5551]">Zoom fond</span>
-                    <input
-                      type="range"
-                      min={100}
-                      max={160}
-                      step={1}
-                      value={colorGrading.bgZoomScale}
-                      onChange={(e) =>
-                        onUpdateColorGrading({ bgZoomScale: Number(e.target.value) })
-                      }
-                      className="w-full studio-range-mint cursor-pointer"
-                    />
-                    <span className="text-[10.5px] font-mono font-bold tabular-nums text-right">
-                      {colorGrading.bgZoomScale}%
-                    </span>
-                  </label>
-                  <label className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer">
-                    <span className="text-[11px] font-semibold text-[#4F5551]">Rotation</span>
-                    <input
-                      type="range"
-                      min={-15}
-                      max={15}
-                      step={1}
-                      value={colorGrading.bgRotationDeg}
-                      onChange={(e) =>
-                        onUpdateColorGrading({ bgRotationDeg: Number(e.target.value) })
-                      }
-                      className="w-full studio-range-mint cursor-pointer"
-                    />
-                    <span className="text-[10.5px] font-mono font-bold tabular-nums text-right">
-                      {colorGrading.bgRotationDeg}°
-                    </span>
-                  </label>
-                </>
-              )}
-            </div>
-
-            {/* Bottom Readability + Veil + Logo + Free Text */}
-            <div
-              data-testid="studio-bottom-readability-panel"
-              className="pt-3 border-t border-[#D4D1C8] space-y-3"
-            >
-              {!isVoiceNoteMode && (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                  icon={BookOpen}
+                  isOpen={openCategory === 'fx_coran_langs'}
+                  onToggle={() => toggleCategory('fx_coran_langs')}
+                >
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
                     {[
-                      { id: 'auto' as const, label: 'Auto' },
-                      { id: 'light' as const, label: 'Blanc' },
-                      { id: 'dark' as const, label: 'Noir' },
-                    ].map((opt) => (
+                      { label: 'Arabe', val: props.showArabic, toggle: props.onToggleShowArabic },
+                      { label: 'Tajweed', val: props.useTajweed, toggle: props.onToggleUseTajweed },
+                      {
+                        label: 'Phonétique',
+                        val: props.showPhonetics,
+                        toggle: props.onToggleShowPhonetics,
+                      },
+                      { label: 'Français', val: props.showFrench, toggle: props.onToggleShowFrench },
+                      {
+                        label: 'Titre',
+                        val: props.showSurahHeader,
+                        toggle: props.onToggleShowSurahHeader,
+                      },
+                    ].map((item) => (
                       <button
-                        key={opt.id}
+                        key={item.label}
                         type="button"
-                        data-testid={`studio-text-polarity-${opt.id}`}
-                        onClick={() => props.onChangeTextColorOverride(opt.id)}
-                        className={`h-7 rounded-full cursor-pointer ${
-                          props.textColorOverride === opt.id && !props.hasCustomTextColors
-                            ? 'studio-pill-mint'
-                            : 'text-[#4F5551]'
+                        aria-pressed={item.val}
+                        onClick={item.toggle}
+                        className={`h-7 px-3 rounded-full inline-flex items-center gap-1 cursor-pointer ${
+                          item.val ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
                         }`}
                       >
-                        {opt.label}
+                        {item.val && <Check className="w-3 h-3" />}
+                        <span>{item.label}</span>
                       </button>
                     ))}
                   </div>
+                </StudioCategoryBar>
+              </>
+            )}
 
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
-                    <button
-                      type="button"
-                      data-testid="studio-black-backdrop-btn"
-                      aria-pressed={props.bgBlackBackdrop}
-                      onClick={props.onToggleBlackBackdrop}
-                      className={`h-8 px-2.5 rounded-full cursor-pointer truncate ${
-                        props.bgBlackBackdrop
-                          ? 'studio-pill-mint'
-                          : 'studio-pill-raised text-[#4F5551]'
-                      }`}
-                    >
-                      Contre-fond noir
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="studio-text-shadow-btn"
-                      aria-pressed={props.textShadowBoost}
-                      onClick={props.onToggleTextShadowBoost}
-                      className={`h-8 px-2.5 rounded-full cursor-pointer truncate ${
-                        props.textShadowBoost
-                          ? 'studio-pill-mint'
-                          : 'studio-pill-raised text-[#4F5551]'
-                      }`}
-                    >
-                      Ombre texte
-                    </button>
+            <StudioCategoryBar
+              id="fx_scale_speed"
+              title={
+                isQuizMode
+                  ? 'Régler la taille, la vitesse et l’en-tête du quiz'
+                  : 'Régler la taille du texte et la vitesse de lecture'
+              }
+              summary={`Taille ${
+                props.textScale === 'compact'
+                  ? 'S'
+                  : props.textScale === 'standard'
+                  ? 'M'
+                  : 'L'
+              } • Vitesse ${props.paceMultiplier}x${
+                isQuizMode
+                  ? ` • ${props.showSurahHeader ? 'En-tête visible' : 'Sans en-tête'}`
+                  : ''
+              }`}
+              icon={Sliders}
+              isOpen={openCategory === 'fx_scale_speed'}
+              onToggle={() => toggleCategory('fx_scale_speed')}
+            >
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <div className="text-[10.5px] font-semibold text-[#565C58]">Taille</div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                      {(['compact', 'standard', 'grand'] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          data-testid={`studio-text-scale-${sz}`}
+                          onClick={() => props.onChangeTextScale(sz)}
+                          className={`h-7 rounded-full cursor-pointer ${
+                            props.textScale === sz ? 'studio-pill-mint' : 'text-[#4F5551]'
+                          }`}
+                        >
+                          {sz === 'compact' ? 'S' : sz === 'standard' ? 'M' : 'L'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-[10.5px] font-semibold text-[#565C58]">Vitesse</div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold tabular-nums">
+                      {([0.9, 1.0, 1.15] as const).map((pace) => (
+                        <button
+                          key={pace}
+                          type="button"
+                          data-testid={`studio-pace-${pace}`}
+                          onClick={() => props.onChangePaceMultiplier(pace)}
+                          className={`h-7 rounded-full cursor-pointer ${
+                            props.paceMultiplier === pace ? 'studio-pill-mint' : 'text-[#4F5551]'
+                          }`}
+                        >
+                          {pace}x
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              )}
 
-              {(!isQuizMode || props.bgBlackBackdrop) && (
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[11px] font-semibold">
-                    <span className="text-[#565C58]">
-                      {props.bgBlackBackdrop ? 'Contre-fond noir' : 'Voile'}
-                    </span>
-                    <span className="font-mono font-bold tabular-nums">
-                      {Math.round(props.bgVeilOpacity * 100)}%
-                    </span>
-                  </div>
+                {isQuizMode && (
+                  <button
+                    type="button"
+                    aria-pressed={props.showSurahHeader}
+                    onClick={props.onToggleShowSurahHeader}
+                    className={`h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+                      props.showSurahHeader
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#565C58]'
+                    }`}
+                  >
+                    {props.showSurahHeader && <Check className="w-3.5 h-3.5" />}
+                    <span>En-tête du quiz</span>
+                  </button>
+                )}
+              </div>
+            </StudioCategoryBar>
+
+            <StudioCategoryBar
+              id="fx_framing"
+              title="Régler la vignette, le zoom et l’inclinaison du fond"
+              summary={`Vignette ${colorGrading.vignette}${
+                tier === 'advanced'
+                  ? ` • Zoom ${colorGrading.bgZoomScale}% • ${colorGrading.bgRotationDeg}°`
+                  : ''
+              }`}
+              icon={Film}
+              isOpen={openCategory === 'fx_framing'}
+              onToggle={() => toggleCategory('fx_framing')}
+            >
+              <div className="space-y-2">
+                <label className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer">
+                  <span className="text-[11px] font-semibold text-[#4F5551]">Vignette</span>
                   <input
                     type="range"
-                    data-testid="studio-veil-slider"
                     min={0}
-                    max={90}
+                    max={100}
                     step={1}
-                    value={Math.round(props.bgVeilOpacity * 100)}
+                    value={colorGrading.vignette}
                     onChange={(e) =>
-                      props.onChangeBgVeilOpacity(Number(e.target.value) / 100)
+                      onUpdateColorGrading({ vignette: Number(e.target.value) })
                     }
                     className="w-full studio-range-mint cursor-pointer"
                   />
-                </div>
-              )}
+                  <span className="text-[10.5px] font-mono font-bold tabular-nums text-right">
+                    {colorGrading.vignette}
+                  </span>
+                </label>
 
-              {/* Custom Logo */}
+                {tier === 'advanced' && (
+                  <>
+                    <label className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer">
+                      <span className="text-[11px] font-semibold text-[#4F5551]">Zoom fond</span>
+                      <input
+                        type="range"
+                        min={100}
+                        max={160}
+                        step={1}
+                        value={colorGrading.bgZoomScale}
+                        onChange={(e) =>
+                          onUpdateColorGrading({ bgZoomScale: Number(e.target.value) })
+                        }
+                        className="w-full studio-range-mint cursor-pointer"
+                      />
+                      <span className="text-[10.5px] font-mono font-bold tabular-nums text-right">
+                        {colorGrading.bgZoomScale}%
+                      </span>
+                    </label>
+                    <label className="grid grid-cols-[84px_1fr_34px] items-center gap-2 cursor-pointer">
+                      <span className="text-[11px] font-semibold text-[#4F5551]">Rotation</span>
+                      <input
+                        type="range"
+                        min={-15}
+                        max={15}
+                        step={1}
+                        value={colorGrading.bgRotationDeg}
+                        onChange={(e) =>
+                          onUpdateColorGrading({ bgRotationDeg: Number(e.target.value) })
+                        }
+                        className="w-full studio-range-mint cursor-pointer"
+                      />
+                      <span className="text-[10.5px] font-mono font-bold tabular-nums text-right">
+                        {colorGrading.bgRotationDeg}°
+                      </span>
+                    </label>
+                  </>
+                )}
+              </div>
+            </StudioCategoryBar>
+
+            <StudioCategoryBar
+              id="fx_readability"
+              title="Assombrir le fond et améliorer la lisibilité du texte"
+              summary={`${props.bgBlackBackdrop ? 'Contre-fond noir' : 'Voile'} ${Math.round(
+                props.bgVeilOpacity * 100
+              )}%${!isVoiceNoteMode && props.textShadowBoost ? ' • Ombre texte' : ''}`}
+              icon={Eye}
+              isOpen={openCategory === 'fx_readability'}
+              onToggle={() => toggleCategory('fx_readability')}
+            >
+              <div data-testid="studio-bottom-readability-panel" className="space-y-3">
+                {!isVoiceNoteMode && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
+                      {[
+                        { id: 'auto' as const, label: 'Auto' },
+                        { id: 'light' as const, label: 'Blanc' },
+                        { id: 'dark' as const, label: 'Noir' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`studio-text-polarity-${opt.id}`}
+                          onClick={() => props.onChangeTextColorOverride(opt.id)}
+                          className={`h-7 rounded-full cursor-pointer ${
+                            props.textColorOverride === opt.id && !props.hasCustomTextColors
+                              ? 'studio-pill-mint'
+                              : 'text-[#4F5551]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        data-testid="studio-black-backdrop-btn"
+                        aria-pressed={props.bgBlackBackdrop}
+                        onClick={props.onToggleBlackBackdrop}
+                        className={`h-8 px-2.5 rounded-full cursor-pointer truncate ${
+                          props.bgBlackBackdrop
+                            ? 'studio-pill-mint'
+                            : 'studio-pill-raised text-[#4F5551]'
+                        }`}
+                      >
+                        Contre-fond noir
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="studio-text-shadow-btn"
+                        aria-pressed={props.textShadowBoost}
+                        onClick={props.onToggleTextShadowBoost}
+                        className={`h-8 px-2.5 rounded-full cursor-pointer truncate ${
+                          props.textShadowBoost
+                            ? 'studio-pill-mint'
+                            : 'studio-pill-raised text-[#4F5551]'
+                        }`}
+                      >
+                        Ombre texte
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(!isQuizMode || props.bgBlackBackdrop) && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-semibold">
+                      <span className="text-[#565C58]">
+                        {props.bgBlackBackdrop ? 'Contre-fond noir' : 'Voile'}
+                      </span>
+                      <span className="font-mono font-bold tabular-nums">
+                        {Math.round(props.bgVeilOpacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      data-testid="studio-veil-slider"
+                      min={0}
+                      max={90}
+                      step={1}
+                      value={Math.round(props.bgVeilOpacity * 100)}
+                      onChange={(e) =>
+                        props.onChangeBgVeilOpacity(Number(e.target.value) / 100)
+                      }
+                      className="w-full studio-range-mint cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+            </StudioCategoryBar>
+
+            <StudioCategoryBar
+              id="fx_logo"
+              title="Ajouter ou modifier votre logo sur la vidéo"
+              summary={
+                props.customLogoUrl && planRules.allowCustomLogo
+                  ? props.customLogoName || 'Logo actif'
+                  : planRules.allowCustomLogo
+                  ? 'Aucun logo ajouté'
+                  : 'Disponible dès le forfait Basique'
+              }
+              icon={ImageIcon}
+              isOpen={openCategory === 'fx_logo'}
+              onToggle={() => toggleCategory('fx_logo')}
+            >
               <div
                 data-testid="studio-logo-panel"
-                className="pt-2 border-t border-[#D4D1C8] flex items-center justify-between gap-2"
+                className="flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {props.customLogoUrl && planRules.allowCustomLogo ? (
@@ -2238,352 +2395,368 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                   )}
                 </div>
               </div>
+            </StudioCategoryBar>
 
-              {/* Free Custom Overlay Text (Coran mode) */}
-              {!isQuizMode && !isVoiceNoteMode && (
-                <div className="pt-2 border-t border-[#D4D1C8] space-y-2">
-                  <button
-                    type="button"
-                    data-testid="coran-custom-overlay-toggle"
-                    onClick={props.onToggleCustomOverlayOpen}
-                    className="w-full h-8 px-3 rounded-xl studio-pill-raised flex items-center justify-between gap-2 text-[11px] font-bold text-[#1F2421] cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-1.5 truncate">
-                      <MessageSquareQuote className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-                      <span className="truncate">
-                        Texte libre{' '}
-                        {props.customOverlayText.trim()
-                          ? `(${props.customOverlayText.trim().length} car.)`
-                          : '(optionnel)'}
-                      </span>
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform ${
-                        props.isCustomOverlayOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {props.isCustomOverlayOpen && (
-                    <div className="space-y-2">
-                      <textarea
-                        rows={3}
-                        data-testid="coran-custom-overlay-input"
-                        value={props.customOverlayText}
-                        onPaste={() => {
-                          justPastedCustomOverlayRef.current = true;
-                        }}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          props.onChangeCustomOverlayText(nextVal);
-                          if (justPastedCustomOverlayRef.current) {
-                            justPastedCustomOverlayRef.current = false;
-                            if (
-                              (props.autoSyncSubtitlesOnPaste ?? true) &&
-                              props.hasAudioForSubtitles &&
-                              nextVal.trim().length >= 3
-                            ) {
-                              void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
-                            }
-                          }
-                        }}
-                        placeholder="Ajoutez un rappel, commentaire ou script..."
-                        className="w-full px-2.5 py-2 rounded-xl studio-input-inset text-xs text-[#1F2421]"
-                      />
-                      {props.onSyncScriptToSubtitles && props.customOverlayText.trim() && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={
-                              !props.hasAudioForSubtitles ||
-                              props.scriptSyncStatus?.phase === 'loading_model' ||
-                              props.scriptSyncStatus?.phase === 'transcribing' ||
-                              props.scriptSyncStatus?.phase === 'syncing_vad'
-                            }
-                            onClick={() =>
-                              void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'ai')
-                            }
-                            className="flex-1 h-7 px-2.5 rounded-xl studio-pill-mint text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-                          >
-                            <Wand2 className="w-3 h-3 shrink-0" />
-                            <span>
-                              {props.hasCachedAiWords
-                                ? 'Caler en sous-titres (Exact)'
-                                : 'Caler en sous-titres (IA)'}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              !props.hasAudioForSubtitles ||
-                              props.scriptSyncStatus?.phase === 'syncing_vad'
-                            }
-                            onClick={() =>
-                              void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'vad')
-                            }
-                            className="h-7 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                          >
-                            <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
-                            <span>Rapide</span>
-                          </button>
-                        </div>
-                      )}
-                      <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10px] font-semibold">
-                        {(
-                          [
-                            { id: 'auto_pages', label: 'Pages' },
-                            { id: 'scroll', label: 'Défilement' },
-                            { id: 'static', label: 'Fixe' },
-                          ] as Array<{ id: VoiceNoteLongTextMode; label: string }>
-                        ).map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => props.onChangeCustomOverlayMode(m.id)}
-                            className={`h-6 rounded-full cursor-pointer ${
-                              props.customOverlayMode === m.id
-                                ? 'studio-pill-mint'
-                                : 'text-[#4F5551]'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-semibold">
-                          {(['top', 'bottom'] as const).map((pos) => (
-                            <button
-                              key={pos}
-                              type="button"
-                              onClick={() => props.onChangeCustomOverlayPosition(pos)}
-                              className={`h-6 rounded-full cursor-pointer ${
-                                props.customOverlayPosition === pos
-                                  ? 'studio-pill-mint'
-                                  : 'text-[#4F5551]'
-                              }`}
-                            >
-                              {pos === 'top' ? 'Haut' : 'Bas'}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-semibold">
-                          {(
-                            [
-                              { id: 'discreet', label: 'Fin' },
-                              { id: 'normal', label: 'Moyen' },
-                              { id: 'large', label: 'Grand' },
-                            ] as Array<{ id: VoiceNoteTextDiscretion; label: string }>
-                          ).map((sz) => (
-                            <button
-                              key={sz.id}
-                              type="button"
-                              onClick={() => props.onChangeCustomOverlayDiscretion(sz.id)}
-                              className={`h-6 rounded-full cursor-pointer ${
-                                props.customOverlayDiscretion === sz.id
-                                  ? 'studio-pill-mint'
-                                  : 'text-[#4F5551]'
-                              }`}
-                            >
-                              {sz.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ==================== TAB: SUBTITLES (13 Models + Precision Trigger) ==================== */}
-        {activeTab === 'subtitles' && (
-          <div className="space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Captions className="w-4 h-4 text-[#1D4ED8]" />
-                <span className="text-xs font-bold text-[#1F2421]">
-                  Sous-titres ({subtitleCues.length})
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-pressed={subtitleStyle.enabled}
-                onClick={() =>
-                  onChangeSubtitleStyle({ enabled: !subtitleStyle.enabled })
+            {!isQuizMode && !isVoiceNoteMode && (
+              <StudioCategoryBar
+                id="fx_coran_overlay"
+                title="Ajouter un texte libre ou un rappel sur la vidéo"
+                summary={
+                  props.customOverlayText.trim()
+                    ? `${props.customOverlayText.trim().length} caractère(s) • ${
+                        props.customOverlayPosition === 'top' ? 'Haut' : 'Bas'
+                      }`
+                    : 'Aucun texte ajouté (optionnel)'
                 }
-                className={`h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer ${
-                  subtitleStyle.enabled
-                    ? 'studio-pill-mint'
-                    : 'studio-pill-raised text-[#565C58]'
-                }`}
+                icon={MessageSquareQuote}
+                testId="coran-custom-overlay-toggle"
+                isOpen={openCategory === 'fx_coran_overlay'}
+                onToggle={() => toggleCategory('fx_coran_overlay')}
               >
-                {subtitleStyle.enabled ? 'Affichés' : 'Masqués'}
-              </button>
-            </div>
-
-            <button
-              type="button"
-              data-testid="coran-open-subtitles-btn"
-              onClick={onOpenSubtitleDrawer}
-              className="w-full h-9 px-3 rounded-2xl studio-pill-mint flex items-center justify-between gap-2 text-xs font-bold cursor-pointer"
-            >
-              <span>Éditeur complet (Script / Audio / SRT)</span>
-              <ChevronRight className="w-4 h-4 shrink-0" />
-            </button>
-
-            {/* Quick Script-to-Audio Subtitle Fill Card */}
-            {props.onSyncScriptToSubtitles && (
-              <div
-                data-testid="inspector-subtitle-script-card"
-                className="rounded-2xl bg-[#F4F2EC] border border-[#CECBC2] p-2.5 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-                    <span>Coller le script → Remplir sur l’audio</span>
-                  </span>
-                  {props.onToggleAutoSyncSubtitlesOnPaste && (
-                    <button
-                      type="button"
-                      aria-pressed={props.autoSyncSubtitlesOnPaste ?? true}
-                      onClick={props.onToggleAutoSyncSubtitlesOnPaste}
-                      className={`h-5 px-2 rounded-full text-[9.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                        props.autoSyncSubtitlesOnPaste ?? true
-                          ? 'studio-pill-mint'
-                          : 'studio-pill-raised text-[#565C58]'
-                      }`}
-                    >
-                      {(props.autoSyncSubtitlesOnPaste ?? true) && (
-                        <Check className="w-2.5 h-2.5" />
-                      )}
-                      <span>Auto collage</span>
-                    </button>
-                  )}
-                </div>
-
-                <textarea
-                  rows={3}
-                  data-testid="inspector-subtitle-script-input"
-                  value={inspectorScriptDraft}
-                  onPaste={() => {
-                    justPastedInspectorSubRef.current = true;
-                  }}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setInspectorScriptDraft(nextVal);
-                    if (justPastedInspectorSubRef.current) {
-                      justPastedInspectorSubRef.current = false;
-                      if (
-                        (props.autoSyncSubtitlesOnPaste ?? true) &&
-                        props.hasAudioForSubtitles &&
-                        nextVal.trim().length >= 3
-                      ) {
-                        void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
+                <div className="space-y-2">
+                  <textarea
+                    rows={3}
+                    data-testid="coran-custom-overlay-input"
+                    value={props.customOverlayText}
+                    onPaste={() => {
+                      justPastedCustomOverlayRef.current = true;
+                    }}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      props.onChangeCustomOverlayText(nextVal);
+                      if (justPastedCustomOverlayRef.current) {
+                        justPastedCustomOverlayRef.current = false;
+                        if (
+                          (props.autoSyncSubtitlesOnPaste ?? true) &&
+                          props.hasAudioForSubtitles &&
+                          nextVal.trim().length >= 3
+                        ) {
+                          void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
+                        }
                       }
-                    }
-                  }}
-                  placeholder="Collez ici le texte du script : tous les sous-titres seront remplis au bon moment de l’audio..."
-                  className="w-full min-h-[70px] max-h-[160px] px-2.5 py-2 rounded-xl studio-input-inset text-[11.5px] text-[#1F2421] leading-relaxed resize-y"
-                />
-
-                {!props.hasAudioForSubtitles ? (
-                  <div className="text-[10.5px] text-[#784A14] bg-[#FFF8EB] border border-[#D4A373]/40 rounded-xl px-2.5 py-1.5">
-                    Chargez un audio ou une vidéo sonore pour synchroniser ce script.
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      data-testid="inspector-subtitle-sync-ai-btn"
-                      disabled={
-                        !inspectorScriptDraft.trim() ||
-                        props.scriptSyncStatus?.phase === 'loading_model' ||
-                        props.scriptSyncStatus?.phase === 'transcribing' ||
-                        props.scriptSyncStatus?.phase === 'syncing_vad'
-                      }
-                      onClick={() =>
-                        void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'ai')
-                      }
-                      className="flex-1 h-8 px-2.5 rounded-xl studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {props.scriptSyncStatus?.phase === 'loading_model' ||
-                      props.scriptSyncStatus?.phase === 'transcribing' ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                          <span>{props.scriptSyncStatus.progressPct ?? 0}%...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {props.hasCachedAiWords
-                              ? 'Caler mot à mot (Instantané)'
-                              : 'Caler mot à mot (IA)'}
-                          </span>
-                        </>
-                      )}
-                    </button>
-
-                    {props.scriptSyncStatus?.phase === 'loading_model' ||
-                    props.scriptSyncStatus?.phase === 'transcribing' ? (
-                      props.onCancelScriptSync && (
-                        <button
-                          type="button"
-                          onClick={props.onCancelScriptSync}
-                          className="h-8 px-2.5 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Square className="w-3 h-3 fill-current" />
-                        </button>
-                      )
-                    ) : (
+                    }}
+                    placeholder="Ajoutez un rappel, commentaire ou script..."
+                    className="w-full px-2.5 py-2 rounded-xl studio-input-inset text-xs text-[#1F2421]"
+                  />
+                  {props.onSyncScriptToSubtitles && props.customOverlayText.trim() && (
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        data-testid="inspector-subtitle-sync-vad-btn"
                         disabled={
-                          !inspectorScriptDraft.trim() ||
+                          !props.hasAudioForSubtitles ||
+                          props.scriptSyncStatus?.phase === 'loading_model' ||
+                          props.scriptSyncStatus?.phase === 'transcribing' ||
                           props.scriptSyncStatus?.phase === 'syncing_vad'
                         }
                         onClick={() =>
-                          void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'vad')
+                          void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'ai')
                         }
-                        className="h-8 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        className="flex-1 h-7 px-2.5 rounded-xl studio-pill-mint text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Wand2 className="w-3 h-3 shrink-0" />
+                        <span>
+                          {props.hasCachedAiWords
+                            ? 'Caler en sous-titres (Exact)'
+                            : 'Caler en sous-titres (IA)'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !props.hasAudioForSubtitles ||
+                          props.scriptSyncStatus?.phase === 'syncing_vad'
+                        }
+                        onClick={() =>
+                          void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'vad')
+                        }
+                        className="h-7 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
                         <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
                         <span>Rapide</span>
                       </button>
-                    )}
-                  </div>
-                )}
-
-                {props.scriptSyncStatus &&
-                  props.scriptSyncStatus.phase !== 'idle' &&
-                  props.scriptSyncStatus.detail && (
-                    <div
-                      className={`rounded-xl px-2.5 py-1.5 text-[10.5px] font-semibold flex items-center gap-1.5 ${
-                        props.scriptSyncStatus.phase === 'error'
-                          ? 'bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B]'
-                          : 'bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A]'
-                      }`}
-                    >
-                      {props.scriptSyncStatus.phase === 'error' ? (
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">{props.scriptSyncStatus.detail}</span>
                     </div>
                   )}
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10px] font-semibold">
+                    {(
+                      [
+                        { id: 'auto_pages', label: 'Pages' },
+                        { id: 'scroll', label: 'Défilement' },
+                        { id: 'static', label: 'Fixe' },
+                      ] as Array<{ id: VoiceNoteLongTextMode; label: string }>
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => props.onChangeCustomOverlayMode(m.id)}
+                        className={`h-6 rounded-full cursor-pointer ${
+                          props.customOverlayMode === m.id
+                            ? 'studio-pill-mint'
+                            : 'text-[#4F5551]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-semibold">
+                      {(['top', 'bottom'] as const).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => props.onChangeCustomOverlayPosition(pos)}
+                          className={`h-6 rounded-full cursor-pointer ${
+                            props.customOverlayPosition === pos
+                              ? 'studio-pill-mint'
+                              : 'text-[#4F5551]'
+                          }`}
+                        >
+                          {pos === 'top' ? 'Haut' : 'Bas'}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-semibold">
+                      {(
+                        [
+                          { id: 'discreet', label: 'Fin' },
+                          { id: 'normal', label: 'Moyen' },
+                          { id: 'large', label: 'Grand' },
+                        ] as Array<{ id: VoiceNoteTextDiscretion; label: string }>
+                      ).map((sz) => (
+                        <button
+                          key={sz.id}
+                          type="button"
+                          onClick={() => props.onChangeCustomOverlayDiscretion(sz.id)}
+                          className={`h-6 rounded-full cursor-pointer ${
+                            props.customOverlayDiscretion === sz.id
+                              ? 'studio-pill-mint'
+                              : 'text-[#4F5551]'
+                          }`}
+                        >
+                          {sz.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </StudioCategoryBar>
+            )}
+          </div>
+        )}
+
+        {/* ==================== TAB: SUBTITLES ==================== */}
+        {activeTab === 'subtitles' && (
+          <div className="space-y-2.5">
+            <StudioCategoryBar
+              id="sub_toggle_editor"
+              title="Activer les sous-titres et ouvrir l’éditeur complet"
+              summary={`${subtitleStyle.enabled ? 'Affichés' : 'Masqués'} • ${
+                subtitleCues.length
+              } segment(s)`}
+              icon={Captions}
+              isOpen={openCategory === 'sub_toggle_editor'}
+              onToggle={() => toggleCategory('sub_toggle_editor')}
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#1F2421]">
+                    Visibilité sur la vidéo
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={subtitleStyle.enabled}
+                    onClick={() =>
+                      onChangeSubtitleStyle({ enabled: !subtitleStyle.enabled })
+                    }
+                    className={`h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer ${
+                      subtitleStyle.enabled
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#565C58]'
+                    }`}
+                  >
+                    {subtitleStyle.enabled ? 'Affichés' : 'Masqués'}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="coran-open-subtitles-btn"
+                  onClick={onOpenSubtitleDrawer}
+                  className="w-full h-9 px-3 rounded-2xl studio-pill-mint flex items-center justify-between gap-2 text-xs font-bold cursor-pointer"
+                >
+                  <span>Éditeur complet (Script / Audio / SRT)</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
               </div>
+            </StudioCategoryBar>
+
+            {props.onSyncScriptToSubtitles && (
+              <StudioCategoryBar
+                id="sub_script_sync"
+                title="Coller le script pour placer les sous-titres sur l’audio"
+                summary={
+                  inspectorScriptDraft.trim()
+                    ? `Script prêt (${inspectorScriptDraft.trim().split(/\s+/).length} mots)`
+                    : 'Collez votre texte pour synchroniser automatiquement'
+                }
+                icon={FileText}
+                isOpen={openCategory === 'sub_script_sync'}
+                onToggle={() => toggleCategory('sub_script_sync')}
+              >
+                <div
+                  data-testid="inspector-subtitle-script-card"
+                  className="space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#1F2421]">
+                      Synchronisation script → audio
+                    </span>
+                    {props.onToggleAutoSyncSubtitlesOnPaste && (
+                      <button
+                        type="button"
+                        aria-pressed={props.autoSyncSubtitlesOnPaste ?? true}
+                        onClick={props.onToggleAutoSyncSubtitlesOnPaste}
+                        className={`h-5 px-2 rounded-full text-[9.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          props.autoSyncSubtitlesOnPaste ?? true
+                            ? 'studio-pill-mint'
+                            : 'studio-pill-raised text-[#565C58]'
+                        }`}
+                      >
+                        {(props.autoSyncSubtitlesOnPaste ?? true) && (
+                          <Check className="w-2.5 h-2.5" />
+                        )}
+                        <span>Auto collage</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    data-testid="inspector-subtitle-script-input"
+                    value={inspectorScriptDraft}
+                    onPaste={() => {
+                      justPastedInspectorSubRef.current = true;
+                    }}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setInspectorScriptDraft(nextVal);
+                      if (justPastedInspectorSubRef.current) {
+                        justPastedInspectorSubRef.current = false;
+                        if (
+                          (props.autoSyncSubtitlesOnPaste ?? true) &&
+                          props.hasAudioForSubtitles &&
+                          nextVal.trim().length >= 3
+                        ) {
+                          void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
+                        }
+                      }
+                    }}
+                    placeholder="Collez ici le texte du script : tous les sous-titres seront remplis au bon moment de l’audio..."
+                    className="w-full min-h-[70px] max-h-[160px] px-2.5 py-2 rounded-xl studio-input-inset text-[11.5px] text-[#1F2421] leading-relaxed resize-y"
+                  />
+
+                  {!props.hasAudioForSubtitles ? (
+                    <div className="text-[10.5px] text-[#784A14] bg-[#FFF8EB] border border-[#D4A373]/40 rounded-xl px-2.5 py-1.5">
+                      Chargez un audio ou une vidéo sonore pour synchroniser ce script.
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="inspector-subtitle-sync-ai-btn"
+                        disabled={
+                          !inspectorScriptDraft.trim() ||
+                          props.scriptSyncStatus?.phase === 'loading_model' ||
+                          props.scriptSyncStatus?.phase === 'transcribing' ||
+                          props.scriptSyncStatus?.phase === 'syncing_vad'
+                        }
+                        onClick={() =>
+                          void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'ai')
+                        }
+                        className="flex-1 h-8 px-2.5 rounded-xl studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {props.scriptSyncStatus?.phase === 'loading_model' ||
+                        props.scriptSyncStatus?.phase === 'transcribing' ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <span>{props.scriptSyncStatus.progressPct ?? 0}%...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {props.hasCachedAiWords
+                                ? 'Caler mot à mot (Instantané)'
+                                : 'Caler mot à mot (IA)'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      {props.scriptSyncStatus?.phase === 'loading_model' ||
+                      props.scriptSyncStatus?.phase === 'transcribing' ? (
+                        props.onCancelScriptSync && (
+                          <button
+                            type="button"
+                            onClick={props.onCancelScriptSync}
+                            className="h-8 px-2.5 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Square className="w-3 h-3 fill-current" />
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="inspector-subtitle-sync-vad-btn"
+                          disabled={
+                            !inspectorScriptDraft.trim() ||
+                            props.scriptSyncStatus?.phase === 'syncing_vad'
+                          }
+                          onClick={() =>
+                            void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'vad')
+                          }
+                          className="h-8 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
+                          <span>Rapide</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {props.scriptSyncStatus &&
+                    props.scriptSyncStatus.phase !== 'idle' &&
+                    props.scriptSyncStatus.detail && (
+                      <div
+                        className={`rounded-xl px-2.5 py-1.5 text-[10.5px] font-semibold flex items-center gap-1.5 ${
+                          props.scriptSyncStatus.phase === 'error'
+                            ? 'bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B]'
+                            : 'bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A]'
+                        }`}
+                      >
+                        {props.scriptSyncStatus.phase === 'error' ? (
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{props.scriptSyncStatus.detail}</span>
+                      </div>
+                    )}
+                </div>
+              </StudioCategoryBar>
             )}
 
-            {/* 13 Visual Subtitle Templates */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-[#565C58]">
-                Modèles de sous-titres ({SUBTITLE_DESIGN_TEMPLATES.length})
-              </div>
+            <StudioCategoryBar
+              id="sub_templates"
+              title="Choisir le style visuel des sous-titres"
+              summary={`Modèle actif : ${
+                SUBTITLE_DESIGN_TEMPLATES.find((t) => t.id === normalizedSub.templateId)
+                  ?.name || normalizedSub.templateId
+              } (${SUBTITLE_DESIGN_TEMPLATES.length} modèles)`}
+              icon={Sparkles}
+              isOpen={openCategory === 'sub_templates'}
+              onToggle={() => toggleCategory('sub_templates')}
+            >
               <div
                 data-testid="inspector-subtitle-templates-grid"
                 className="grid grid-cols-2 gap-1.5"
@@ -2621,85 +2794,93 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                   );
                 })}
               </div>
-            </div>
+            </StudioCategoryBar>
 
-            {/* Font & Animation */}
-            <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
-              <div className="text-[10.5px] font-semibold text-[#565C58]">Police</div>
-              <div className="flex flex-wrap gap-1">
-                {(
-                  [
-                    { id: 'sans', label: 'Moderne' },
-                    { id: 'rounded', label: 'Ronde' },
-                    { id: 'serif', label: 'Classique' },
-                    { id: 'editorial', label: 'Éditorial' },
-                    { id: 'mono', label: 'Tech' },
-                  ] as Array<{ id: SubtitleFontFamily; label: string }>
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => onChangeSubtitleStyle({ fontFamily: f.id })}
-                    className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
-                      normalizedSub.fontFamily === f.id
-                        ? 'studio-pill-mint'
-                        : 'studio-pill-raised text-[#4F5551]'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+            <StudioCategoryBar
+              id="sub_typo_anim"
+              title="Régler la police, l’animation des mots et la position"
+              summary={`Police ${normalizedSub.fontFamily} • Marge ${normalizedSub.verticalOffsetPct}%`}
+              icon={Sliders}
+              isOpen={openCategory === 'sub_typo_anim'}
+              onToggle={() => toggleCategory('sub_typo_anim')}
+            >
+              <div className="space-y-2">
+                <div className="text-[10.5px] font-semibold text-[#565C58]">Police</div>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'sans', label: 'Moderne' },
+                      { id: 'rounded', label: 'Ronde' },
+                      { id: 'serif', label: 'Classique' },
+                      { id: 'editorial', label: 'Éditorial' },
+                      { id: 'mono', label: 'Tech' },
+                    ] as Array<{ id: SubtitleFontFamily; label: string }>
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => onChangeSubtitleStyle({ fontFamily: f.id })}
+                      className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
+                        normalizedSub.fontFamily === f.id
+                          ? 'studio-pill-mint'
+                          : 'studio-pill-raised text-[#4F5551]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="text-[10.5px] font-semibold text-[#565C58] pt-1">
-                Animation des mots
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {(
-                  [
-                    { id: 'karaoke_highlight', label: 'Mot surligné' },
-                    { id: 'karaoke_fill', label: 'Mot coloré' },
-                    { id: 'pop', label: 'Pop' },
-                    { id: 'fade', label: 'Fondu' },
-                    { id: 'slide_up', label: 'Glissement' },
-                    { id: 'none', label: 'Fixe' },
-                  ] as Array<{ id: SubtitleAnimationStyle; label: string }>
-                ).map((anim) => (
-                  <button
-                    key={anim.id}
-                    type="button"
-                    onClick={() => onChangeSubtitleStyle({ animationStyle: anim.id })}
-                    className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
-                      normalizedSub.animationStyle === anim.id
-                        ? 'studio-pill-mint'
-                        : 'studio-pill-raised text-[#4F5551]'
-                    }`}
-                  >
-                    {anim.label}
-                  </button>
-                ))}
-              </div>
+                <div className="text-[10.5px] font-semibold text-[#565C58] pt-1">
+                  Animation des mots
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'karaoke_highlight', label: 'Mot surligné' },
+                      { id: 'karaoke_fill', label: 'Mot coloré' },
+                      { id: 'pop', label: 'Pop' },
+                      { id: 'fade', label: 'Fondu' },
+                      { id: 'slide_up', label: 'Glissement' },
+                      { id: 'none', label: 'Fixe' },
+                    ] as Array<{ id: SubtitleAnimationStyle; label: string }>
+                  ).map((anim) => (
+                    <button
+                      key={anim.id}
+                      type="button"
+                      onClick={() => onChangeSubtitleStyle({ animationStyle: anim.id })}
+                      className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
+                        normalizedSub.animationStyle === anim.id
+                          ? 'studio-pill-mint'
+                          : 'studio-pill-raised text-[#4F5551]'
+                      }`}
+                    >
+                      {anim.label}
+                    </button>
+                  ))}
+                </div>
 
-              <label className="grid grid-cols-[78px_1fr_34px] items-center gap-2 pt-1 cursor-pointer">
-                <span className="text-[10.5px] font-semibold text-[#565C58]">Marge bord</span>
-                <input
-                  type="range"
-                  min={4}
-                  max={28}
-                  step={1}
-                  value={normalizedSub.verticalOffsetPct}
-                  onChange={(e) =>
-                    onChangeSubtitleStyle({
-                      verticalOffsetPct: Number(e.target.value),
-                    })
-                  }
-                  className="w-full studio-range-mint cursor-pointer"
-                />
-                <span className="text-[10px] font-mono font-bold tabular-nums text-right">
-                  {normalizedSub.verticalOffsetPct}%
-                </span>
-              </label>
-            </div>
+                <label className="grid grid-cols-[78px_1fr_34px] items-center gap-2 pt-1 cursor-pointer">
+                  <span className="text-[10.5px] font-semibold text-[#565C58]">Marge bord</span>
+                  <input
+                    type="range"
+                    min={4}
+                    max={28}
+                    step={1}
+                    value={normalizedSub.verticalOffsetPct}
+                    onChange={(e) =>
+                      onChangeSubtitleStyle({
+                        verticalOffsetPct: Number(e.target.value),
+                      })
+                    }
+                    className="w-full studio-range-mint cursor-pointer"
+                  />
+                  <span className="text-[10px] font-mono font-bold tabular-nums text-right">
+                    {normalizedSub.verticalOffsetPct}%
+                  </span>
+                </label>
+              </div>
+            </StudioCategoryBar>
           </div>
         )}
       </div>

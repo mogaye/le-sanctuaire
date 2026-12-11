@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Library,
+  ListChecks,
   Loader2,
   Lock,
   Mic,
@@ -21,6 +22,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { StudioCategoryBar } from './StudioCategoryAccordion';
 import {
   ISLAMIC_QUIZ_BANK,
   ISLAMIC_QUIZ_PACKS,
@@ -310,10 +312,10 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   onApplyParsedQuestions,
   onApplyParsedScript,
 }) => {
-  const [isBankOpen, setIsBankOpen] = useState(false);
-  const [isAutoFillOpen, setIsAutoFillOpen] = useState(true);
-  const [isOptionsOpen, setIsOptionsOpen] = useState(false);
-  const [isNarratorOpen, setIsNarratorOpen] = useState(true);
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const toggleCategory = (id: string) =>
+    setOpenCategory((prev) => (prev === id ? null : id));
+  const isAutoFillOpen = openCategory === 'autofill';
   const [voiceFilter, setVoiceFilter] = useState<'all' | 'free' | 'gemini'>('all');
   const [bankCategory, setBankCategory] = useState<QuizCategoryId | 'all'>('all');
   const [autoFillTab, setAutoFillTab] = useState<'paste' | 'bank'>('paste');
@@ -512,97 +514,28 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   };
 
   return (
-    <div data-testid="studio-quiz-builder" className="space-y-4">
-      {/* Compact Top Bar: Count + Drawers (Banque & Packs / Minuteur & Options / Voix Narrateur) */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              data-testid="studio-quiz-toggle-autofill-btn"
-              aria-expanded={isAutoFillOpen}
-              onClick={() => {
-                setIsAutoFillOpen((v) => !v);
-                setIsBankOpen(false);
-                setIsOptionsOpen(false);
-              }}
-              className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                isAutoFillOpen ? 'studio-pill-mint' : 'studio-pill-raised text-[#1F2421]'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5 shrink-0" />
-              <span>Remplir auto</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="studio-quiz-toggle-bank-btn"
-              aria-expanded={isBankOpen}
-              onClick={() => {
-                setIsBankOpen((v) => !v);
-                setIsAutoFillOpen(false);
-                setIsOptionsOpen(false);
-              }}
-              className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                isBankOpen ? 'studio-pill-mint' : 'studio-pill-raised text-[#1F2421]'
-              }`}
-            >
-              <Library className="w-3.5 h-3.5 shrink-0" />
-              <span>Packs &amp; Banque ({ISLAMIC_QUIZ_BANK.length})</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="studio-quiz-toggle-options-btn"
-              aria-expanded={isOptionsOpen}
-              onClick={() => {
-                setIsOptionsOpen((v) => !v);
-                setIsAutoFillOpen(false);
-                setIsBankOpen(false);
-              }}
-              className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                isOptionsOpen ? 'studio-pill-mint' : 'studio-pill-raised text-[#1F2421]'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-              <span>Minuteur · {thinkSec}s</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="studio-quiz-toggle-narrator-drawer-btn"
-              aria-expanded={isNarratorOpen}
-              onClick={() => setIsNarratorOpen((v) => !v)}
-              className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                isNarratorOpen && narrator.enabled
-                  ? 'studio-pill-mint'
-                  : 'studio-pill-raised text-[#1F2421]'
-              }`}
-            >
-              <Mic className="w-3.5 h-3.5 shrink-0" />
-              <span>Voix · {narrator.enabled ? activeVoiceMeta.shortLabel : 'Désactivée'}</span>
-            </button>
-          </div>
-
-          <span className="text-[11px] font-semibold text-[#565C58] tabular-nums whitespace-nowrap">
-            {questions.length} {questions.length > 1 ? 'questions' : 'question'}
-            {isCapped ? ` / max ${maxQuestions} (${activePlanName})` : ''}
-          </span>
-        </div>
-
-        {/* Paste Script & Auto-Fill Drawer (Gemini IA + Local + Banque auto) */}
-        {isAutoFillOpen && (
-          <div
-            data-testid="studio-quiz-autofill-drawer"
-            className="rounded-2xl studio-input-inset p-3.5 space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-                <span className="text-xs font-extrabold text-[#1F2421]">
-                  Coller un script &amp; Remplissage auto (Gemini IA + Local)
-                </span>
-              </div>
+    <div data-testid="studio-quiz-builder" className="space-y-2.5">
+      {/* 1. Paste Script / Auto-Fill */}
+      <StudioCategoryBar
+        id="autofill"
+        title="Coller un script ou générer des questions automatiquement"
+        summary={`Texte libre (Gemini IA / local) ou ${totalBankAutoCount} questions prêtes`}
+        icon={Zap}
+        testId="studio-quiz-toggle-autofill-btn"
+        isOpen={openCategory === 'autofill'}
+        onToggle={() => toggleCategory('autofill')}
+      >
+        <div
+          data-testid="studio-quiz-autofill-drawer"
+          className="space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+              <span className="text-xs font-extrabold text-[#1F2421]">
+                Mode de remplissage
+              </span>
+            </div>
 
               <div className="inline-flex items-center gap-1 p-0.5 rounded-full studio-well-inset text-[11px] font-bold">
                 <button
@@ -1110,13 +1043,21 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               </div>
             )}
           </div>
-        )}
+        </StudioCategoryBar>
 
-        {/* Narrator Voice Controls Panel */}
-        {isNarratorOpen && (
+        {/* 2. Narrator Voice Controls Category */}
+        <StudioCategoryBar
+          id="narrator"
+          title="Choisir la voix qui lit les questions et réponses"
+          summary={`${narrator.enabled ? activeVoiceMeta.shortLabel : 'Voix désactivée'} · ${QUIZ_NARRATOR_VOICES.length} voix disponibles`}
+          icon={Mic}
+          testId="studio-quiz-toggle-narrator-drawer-btn"
+          isOpen={openCategory === 'narrator'}
+          onToggle={() => toggleCategory('narrator')}
+        >
           <div
             data-testid="studio-quiz-narrator-panel"
-            className="rounded-2xl studio-input-inset p-3 space-y-2.5"
+            className="space-y-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1323,13 +1264,21 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               </>
             )}
           </div>
-        )}
+        </StudioCategoryBar>
 
-        {/* Collapsible Bank & Packs Drawer */}
-        {isBankOpen && (
+        {/* 3. Packs & Question Bank Category */}
+        <StudioCategoryBar
+          id="bank"
+          title="Choisir un pack tout prêt ou ajouter des questions"
+          summary={`${ISLAMIC_QUIZ_PACKS.length} packs thématiques · ${ISLAMIC_QUIZ_BANK.length} questions`}
+          icon={Library}
+          testId="studio-quiz-toggle-bank-btn"
+          isOpen={openCategory === 'bank'}
+          onToggle={() => toggleCategory('bank')}
+        >
           <div
             data-testid="studio-quiz-bank-drawer"
-            className="rounded-2xl studio-input-inset p-3 space-y-3"
+            className="space-y-3"
           >
             <div className="space-y-1.5">
               <div className="text-[11px] font-bold text-[#565C58]">
@@ -1425,13 +1374,21 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               </div>
             </div>
           </div>
-        )}
+        </StudioCategoryBar>
 
-        {/* Collapsible Timing, Title & Audio Options Drawer */}
-        {isOptionsOpen && (
+        {/* 4. Timing, Title & Audio Options Category */}
+        <StudioCategoryBar
+          id="options"
+          title="Régler le titre du quiz, le minuteur et les sons"
+          summary={`${thinkSec}s réflexion · ${revealSec}s réponse · ${soundEnabled ? 'Sons activés' : 'Muet'}`}
+          icon={SlidersHorizontal}
+          testId="studio-quiz-toggle-options-btn"
+          isOpen={openCategory === 'options'}
+          onToggle={() => toggleCategory('options')}
+        >
           <div
             data-testid="studio-quiz-options-drawer"
-            className="rounded-2xl studio-input-inset p-3 space-y-3"
+            className="space-y-3"
           >
             <div className="space-y-1.5">
               <label
@@ -1532,11 +1489,21 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               </button>
             </div>
           </div>
-        )}
-      </div>
+        </StudioCategoryBar>
 
-      {/* Video Opening Narration Blocks + Add CTA */}
-      <div className="space-y-2">
+      {/* 5. Questions & Inline Narration Category */}
+      <StudioCategoryBar
+        id="questions"
+        title="Écrire et modifier les questions, choix et narrations"
+        summary={`${questions.length} ${questions.length > 1 ? 'questions' : 'question'}${isCapped ? ` / max ${maxQuestions} (${activePlanName})` : ''}`}
+        icon={ListChecks}
+        testId="studio-quiz-toggle-questions-btn"
+        isOpen={openCategory === 'questions'}
+        onToggle={() => toggleCategory('questions')}
+      >
+        <div className="space-y-4">
+          {/* Video Opening Narration Blocks + Add CTA */}
+          <div className="space-y-2">
         {openingBlocks.map((block) => (
           <NarrationBlockCard
             key={block.id}
@@ -1863,6 +1830,8 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         )}
         <span>Ajouter une question</span>
       </button>
+        </div>
+      </StudioCategoryBar>
     </div>
   );
 };

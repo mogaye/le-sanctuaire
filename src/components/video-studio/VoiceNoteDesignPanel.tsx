@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AudioLines,
   Check,
@@ -21,6 +21,7 @@ import {
   VoiceNoteThemeId,
   normalizeVoiceNoteConfig,
 } from '../../utils/voiceNoteUtils';
+import { StudioCategoryBar } from './StudioCategoryAccordion';
 
 interface VoiceNoteDesignPanelProps {
   config: VoiceNoteConfig;
@@ -29,6 +30,8 @@ interface VoiceNoteDesignPanelProps {
   customMediaCount?: number;
   onUseCustomMedia?: () => void;
   onImportMedia?: () => void;
+  openCategoryId?: string | null;
+  onToggleCategory?: (id: string) => void;
 }
 
 export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
@@ -38,17 +41,47 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
   customMediaCount = 0,
   onUseCustomMedia,
   onImportMedia,
+  openCategoryId,
+  onToggleCategory,
 }) => {
+  const [localOpenId, setLocalOpenId] = useState<string | null>(null);
+  const currentOpenId = openCategoryId !== undefined ? openCategoryId : localOpenId;
+  const toggleCategory = (id: string) => {
+    if (onToggleCategory) {
+      onToggleCategory(id);
+    } else {
+      setLocalOpenId((prev) => (prev === id ? null : id));
+    }
+  };
+
   const vn = normalizeVoiceNoteConfig(config);
+  const activeTheme =
+    VOICE_NOTE_THEMES.find((t) => t.id === vn.themeId) || VOICE_NOTE_THEMES[0];
+  const activeWaveLabel =
+    VOICE_NOTE_WAVE_STYLES.find((w) => w.id === vn.waveStyle)?.label || vn.waveStyle;
+  const activeCardLabel =
+    VOICE_NOTE_CARD_STYLES.find((c) => c.id === vn.cardStyle)?.label || vn.cardStyle;
+  const activeLayoutLabel =
+    VOICE_NOTE_LAYOUT_STYLES.find((l) => l.id === vn.layoutStyle)?.label || vn.layoutStyle;
 
   return (
-    <div className="space-y-5" data-testid="voice-note-design-panel">
-      {/* Backdrop choice: Imported images/photos OR Theme color */}
-      <div className="rounded-2xl studio-input-inset p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-            <ImageIcon className="w-3.5 h-3.5 text-[#1D4ED8]" />
-            <span>Arrière-plan</span>
+    <div className="space-y-2.5" data-testid="voice-note-design-panel">
+      {/* 1. Backdrop choice */}
+      <StudioCategoryBar
+        id="fx_vn_backdrop"
+        title="Choisir l’arrière-plan (vos photos ou couleur unie)"
+        summary={
+          isUsingMediaBackdrop
+            ? `Images / Photos en fond${customMediaCount > 0 ? ` · ${customMediaCount} importées` : ''}`
+            : 'Couleur de fond du thème choisi'
+        }
+        icon={ImageIcon}
+        isOpen={currentOpenId === 'fx_vn_backdrop'}
+        onToggle={() => toggleCategory('fx_vn_backdrop')}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-[#565C58]">
+            Afficher vos photos derrière la carte ou garder la couleur unie du design.
           </span>
           <div className="flex items-center gap-1.5">
             {customMediaCount > 0 && onUseCustomMedia && (
@@ -56,7 +89,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 type="button"
                 data-testid="voice-note-use-custom-media-btn"
                 onClick={onUseCustomMedia}
-                className="h-6 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="h-7 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <ImageIcon className="w-3 h-3 shrink-0" />
                 <span>Mes images ({customMediaCount})</span>
@@ -67,7 +100,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 type="button"
                 data-testid="voice-note-quick-import-bg-btn"
                 onClick={onImportMedia}
-                className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="h-7 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3 h-3 shrink-0" />
                 <span>Importer</span>
@@ -102,20 +135,17 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
             Couleur du design
           </button>
         </div>
-      </div>
+      </StudioCategoryBar>
 
-      {/* 14 Distinct Themes */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-            <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-            <span>Designs de Note Audio</span>
-          </div>
-          <span className="text-[11px] font-mono font-semibold text-[#565C58]">
-            {VOICE_NOTE_THEMES.length} styles
-          </span>
-        </div>
-
+      {/* 2. 14 Distinct Themes */}
+      <StudioCategoryBar
+        id="fx_vn_themes"
+        title="Choisir le style visuel complet de la Note Audio"
+        summary={`Style actif : ${activeTheme.name} · ${VOICE_NOTE_THEMES.length} thèmes`}
+        icon={Sparkles}
+        isOpen={currentOpenId === 'fx_vn_themes'}
+        onToggle={() => toggleCategory('fx_vn_themes')}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[280px] overflow-y-auto no-scrollbar pr-0.5 py-0.5">
           {VOICE_NOTE_THEMES.map((theme) => {
             const active = vn.themeId === theme.id;
@@ -142,7 +172,6 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                   active ? 'studio-pill-mint' : 'studio-pill-raised'
                 }`}
               >
-                {/* Mini Theme Preview (borderless inside) */}
                 <div
                   className="w-12 h-10 rounded-xl shrink-0 border border-black/10 flex flex-col items-center justify-center px-1.5 gap-1 overflow-hidden relative"
                   style={{ background: previewBg }}
@@ -211,10 +240,17 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
             );
           })}
         </div>
-      </div>
+      </StudioCategoryBar>
 
-      {/* Card / Contour Mode + Layout Style */}
-      <div className="pt-4 border-t border-[#D4D1C8] grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {/* 3. Frame, Font & Layout */}
+      <StudioCategoryBar
+        id="fx_vn_card_font"
+        title="Changer le contour du bloc, la police et le placement"
+        summary={`Contour ${activeCardLabel} · Disposition ${activeLayoutLabel}`}
+        icon={LayoutTemplate}
+        isOpen={currentOpenId === 'fx_vn_card_font'}
+        onToggle={() => toggleCategory('fx_vn_card_font')}
+      >
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
             <Square className="w-3.5 h-3.5 text-[#1D4ED8]" />
@@ -262,33 +298,6 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
             ))}
           </div>
         </div>
-      </div>
-
-      {/* Waveform Style + Position Layout */}
-      <div className="pt-3 border-t border-[#D4D1C8] space-y-3">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-            <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8]" />
-            <span>Style d’onde sonore</span>
-          </div>
-          <div className="grid grid-cols-5 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
-            {VOICE_NOTE_WAVE_STYLES.map((ws) => (
-              <button
-                key={ws.id}
-                type="button"
-                data-testid={`voice-note-wave-${ws.id}`}
-                onClick={() => onChangeConfig({ waveStyle: ws.id })}
-                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
-                  vn.waveStyle === ws.id
-                    ? 'studio-pill-mint'
-                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                {ws.label}
-              </button>
-            ))}
-          </div>
-        </div>
 
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
@@ -313,66 +322,99 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
             ))}
           </div>
         </div>
-      </div>
+      </StudioCategoryBar>
 
-      {/* Accent Color + Speed Badge Toggle */}
-      <div className="pt-4 border-t border-[#D4D1C8] space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-            <Palette className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-            <span>Couleur d’onde &amp; barre</span>
+      {/* 4. Waveform Style, Accent Color & Speed Badge */}
+      <StudioCategoryBar
+        id="fx_vn_wave_color"
+        title="Personnaliser l’onde sonore, sa couleur et le badge vitesse"
+        summary={`Onde ${activeWaveLabel} · Couleur ${vn.accentColor.toUpperCase()}`}
+        icon={AudioLines}
+        isOpen={currentOpenId === 'fx_vn_wave_color'}
+        onToggle={() => toggleCategory('fx_vn_wave_color')}
+      >
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+            <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            <span>Style d’onde sonore</span>
           </div>
-          <button
-            type="button"
-            aria-pressed={vn.showSpeedBadge}
-            onClick={() => onChangeConfig({ showSpeedBadge: !vn.showSpeedBadge })}
-            className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-              vn.showSpeedBadge ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
-            }`}
-          >
-            {vn.showSpeedBadge && <Check className="w-3 h-3 stroke-[2.5]" />}
-            <span>Badge vitesse (1x)</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {VOICE_NOTE_ACCENT_SWATCHES.map((sw) => {
-            const active = vn.accentColor.toUpperCase() === sw.hex.toUpperCase();
-            return (
+          <div className="grid grid-cols-5 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+            {VOICE_NOTE_WAVE_STYLES.map((ws) => (
               <button
-                key={sw.hex}
+                key={ws.id}
                 type="button"
-                title={sw.label}
-                aria-label={`Couleur ${sw.label}`}
-                onClick={() => onChangeConfig({ accentColor: sw.hex })}
-                className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
-                  active
-                    ? 'scale-110 border-[#2563EB] ring-2 ring-[#2563EB]/25'
-                    : 'border-white/80 hover:scale-105'
+                data-testid={`voice-note-wave-${ws.id}`}
+                onClick={() => onChangeConfig({ waveStyle: ws.id })}
+                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
+                  vn.waveStyle === ws.id
+                    ? 'studio-pill-mint'
+                    : 'text-[#4F5551] hover:text-[#1F2421]'
                 }`}
-                style={{ backgroundColor: sw.hex }}
-              />
-            );
-          })}
-
-          <label
-            title="Couleur personnalisée"
-            className="w-7 h-7 rounded-full border-2 border-white shadow-sm cursor-pointer overflow-hidden relative flex items-center justify-center"
-            style={{
-              background:
-                'conic-gradient(from 0deg, #EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)',
-            }}
-          >
-            <input
-              type="color"
-              aria-label="Choisir une couleur personnalisée"
-              value={vn.accentColor}
-              onChange={(e) => onChangeConfig({ accentColor: e.target.value })}
-              className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-            />
-          </label>
+              >
+                {ws.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+
+        <div className="pt-2 border-t border-[#E4E1D8] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
+              <Palette className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+              <span>Couleur d’onde &amp; barre</span>
+            </div>
+            <button
+              type="button"
+              aria-pressed={vn.showSpeedBadge}
+              onClick={() => onChangeConfig({ showSpeedBadge: !vn.showSpeedBadge })}
+              className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                vn.showSpeedBadge ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
+              }`}
+            >
+              {vn.showSpeedBadge && <Check className="w-3 h-3 stroke-[2.5]" />}
+              <span>Badge vitesse (1x)</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {VOICE_NOTE_ACCENT_SWATCHES.map((sw) => {
+              const active = vn.accentColor.toUpperCase() === sw.hex.toUpperCase();
+              return (
+                <button
+                  key={sw.hex}
+                  type="button"
+                  title={sw.label}
+                  aria-label={`Couleur ${sw.label}`}
+                  onClick={() => onChangeConfig({ accentColor: sw.hex })}
+                  className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
+                    active
+                      ? 'scale-110 border-[#2563EB] ring-2 ring-[#2563EB]/25'
+                      : 'border-white/80 hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: sw.hex }}
+                />
+              );
+            })}
+
+            <label
+              title="Couleur personnalisée"
+              className="w-7 h-7 rounded-full border-2 border-white shadow-sm cursor-pointer overflow-hidden relative flex items-center justify-center"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, #EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)',
+              }}
+            >
+              <input
+                type="color"
+                aria-label="Choisir une couleur personnalisée"
+                value={vn.accentColor}
+                onChange={(e) => onChangeConfig({ accentColor: e.target.value })}
+                className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
+              />
+            </label>
+          </div>
+        </div>
+      </StudioCategoryBar>
     </div>
   );
 };

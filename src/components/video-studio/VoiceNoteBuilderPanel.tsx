@@ -16,11 +16,13 @@ import {
   RotateCcw,
   Scissors,
   Square,
+  Tag,
   Trash2,
   Upload,
   Wand2,
 } from 'lucide-react';
 import type { ScriptSubtitleSyncStatus } from './SubtitleStudioDrawer';
+import { StudioCategoryBar } from './StudioCategoryAccordion';
 import { ALL_114_SURAHS } from '../../data/quranSurahs';
 import { RECITERS } from '../../data/islamicData';
 import { Reciter } from '../../types';
@@ -186,6 +188,9 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const justPastedMessageRef = useRef<boolean>(false);
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const toggleCategory = (id: string) =>
+    setOpenCategory((prev) => (prev === id ? null : id));
   const vn = normalizeVoiceNoteConfig(config);
   const isQuranSource = vn.audioSource === 'quran';
   const primarySel = selectedSurahs[0];
@@ -235,7 +240,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   };
 
   return (
-    <div className="space-y-5" data-testid="voice-note-builder-panel">
+    <div className="space-y-2.5" data-testid="voice-note-builder-panel">
       <input
         ref={fileInputRef}
         type="file"
@@ -245,57 +250,71 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
         className="hidden"
       />
 
-      {/* Audio Source Switcher: Téléphone vs Coran */}
-      <div className="space-y-2">
-        <div className="text-xs font-bold text-[#1F2421]">Source audio de la Note</div>
-        <div
-          role="tablist"
-          aria-label="Source audio"
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-full studio-well-inset text-xs font-semibold"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!isQuranSource}
-            data-testid="voice-note-source-phone"
-            onClick={() => onChangeConfig({ audioSource: 'phone' })}
-            className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate ${
-              !isQuranSource ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
-            }`}
+      {/* 1. Audio Source (Phone or Quran) */}
+      <StudioCategoryBar
+        id="audio_source"
+        title="Choisir ou importer l’audio de la vidéo"
+        summary={
+          !isQuranSource
+            ? audioLibrary.length > 0
+              ? `Audio téléphone · ${audioLibrary.length} fichier${audioLibrary.length > 1 ? 's' : ''}`
+              : 'Importer un fichier audio ou une vidéo sonore'
+            : `Récitation du Coran · ${playlistSummaryLabel}`
+        }
+        icon={AudioLines}
+        isOpen={openCategory === 'audio_source'}
+        onToggle={() => toggleCategory('audio_source')}
+      >
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-[#1F2421]">Source audio de la Note</div>
+          <div
+            role="tablist"
+            aria-label="Source audio"
+            className="grid grid-cols-2 gap-1.5 p-1 rounded-full studio-well-inset text-xs font-semibold"
           >
-            <AudioLines className="w-3.5 h-3.5 shrink-0" />
-            <span>Audio téléphone</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={isQuranSource}
-            data-testid="voice-note-source-quran"
-            onClick={() => onChangeConfig({ audioSource: 'quran' })}
-            className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate ${
-              isQuranSource ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>Coran (Récitation)</span>
-          </button>
-        </div>
-      </div>
-
-      {/* SOURCE 1: PHONE AUDIO IMPORT */}
-      {!isQuranSource && (
-        <section className="space-y-3 pt-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-              <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-              <span>Audio depuis votre téléphone</span>
-            </div>
-            {audioLibrary.length > 0 && (
-              <span className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums">
-                {audioLibrary.length} audio{audioLibrary.length > 1 ? 's' : ''}
-              </span>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isQuranSource}
+              data-testid="voice-note-source-phone"
+              onClick={() => onChangeConfig({ audioSource: 'phone' })}
+              className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate ${
+                !isQuranSource ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
+              }`}
+            >
+              <AudioLines className="w-3.5 h-3.5 shrink-0" />
+              <span>Audio téléphone</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isQuranSource}
+              data-testid="voice-note-source-quran"
+              onClick={() => onChangeConfig({ audioSource: 'quran' })}
+              className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate ${
+                isQuranSource ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Coran (Récitation)</span>
+            </button>
           </div>
+        </div>
+
+        {/* SOURCE 1: PHONE AUDIO IMPORT */}
+        {!isQuranSource && (
+          <section className="space-y-3 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
+                <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span>Audio depuis votre téléphone</span>
+              </div>
+              {audioLibrary.length > 0 && (
+                <span className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums">
+                  {audioLibrary.length} audio{audioLibrary.length > 1 ? 's' : ''}
+                </span>
+              )}
+            </div>
 
           <button
             type="button"
@@ -411,35 +430,12 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             </div>
           )}
 
-          {onOpenSubtitlesDrawer && (
-            <button
-              type="button"
-              data-testid="voice-note-top-subtitles-btn"
-              onClick={onOpenSubtitlesDrawer}
-              className="w-full h-10 px-3 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Captions className="w-4 h-4 text-[#1D4ED8] shrink-0" />
-                <span className="text-xs font-bold text-[#1F2421] truncate">
-                  Sous-titres (FR / EN) • Auto VAD, Direct, Manuel
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0">
-                {subtitleCount > 0 && (
-                  <span className="h-5 px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] text-[10.5px] font-mono font-bold inline-flex items-center">
-                    {subtitleCount}
-                  </span>
-                )}
-                <ChevronRight className="w-4 h-4 text-[#565C58]" />
-              </span>
-            </button>
-          )}
         </section>
-      )}
+        )}
 
-      {/* SOURCE 2: QURAN SURAH + VERSES + RECITER */}
-      {isQuranSource && (
-        <section className="space-y-3.5 pt-1" data-testid="voice-note-quran-section">
+        {/* SOURCE 2: QURAN SURAH + VERSES + RECITER */}
+        {isQuranSource && (
+          <section className="space-y-3.5 pt-1" data-testid="voice-note-quran-section">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -641,14 +637,23 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             )}
           </div>
         </section>
-      )}
+        )}
+      </StudioCategoryBar>
 
-      {/* TIME INTERVAL SELECTOR (for active Phone Audio OR Quran Audio) */}
+      {/* 2. TIME INTERVAL SELECTOR (for active Phone Audio OR Quran Audio) */}
       {activeAudioTotalSec > 0.6 && (
-        <section
-          data-testid="voice-note-intervals-panel"
-          className="pt-4 border-t border-[#D4D1C8] space-y-3"
+        <StudioCategoryBar
+          id="audio_trim"
+          title="Couper et garder certains passages de l’audio"
+          summary={`${formatVoiceNoteElapsedTime(selectedTotalSec)} sélectionnés sur ${formatVoiceNoteElapsedTime(activeAudioTotalSec)}`}
+          icon={Scissors}
+          isOpen={openCategory === 'audio_trim'}
+          onToggle={() => toggleCategory('audio_trim')}
         >
+          <section
+            data-testid="voice-note-intervals-panel"
+            className="space-y-3"
+          >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F2421]">
               <Scissors className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
@@ -857,13 +862,25 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               );
             })}
           </div>
-        </section>
+          </section>
+        </StudioCategoryBar>
       )}
 
-      {/* Message & Captions Section */}
-      <section className="pt-4 border-t border-[#D4D1C8] space-y-3.5">
-        {(!isQuranSource || vn.quranDisplayMode === 'custom_message') && (
-          <>
+      {/* 3. Message & Captions Sync Category */}
+      {(!isQuranSource || vn.quranDisplayMode === 'custom_message') && (
+        <StudioCategoryBar
+          id="screen_text"
+          title="Écrire le texte sur la vidéo et caler les sous-titres"
+          summary={
+            vn.messageText.trim()
+              ? `${messageCharCount} caractères · Prêt à afficher ou caler en sous-titres`
+              : 'Coller un script ou écrire un message à l’écran'
+          }
+          icon={MessageSquareQuote}
+          isOpen={openCategory === 'screen_text'}
+          onToggle={() => toggleCategory('screen_text')}
+        >
+          <section className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
                 <MessageSquareQuote className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
@@ -1150,17 +1167,28 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                 </div>
               </div>
             </div>
-          </>
-        )}
+          </section>
+        </StudioCategoryBar>
+      )}
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="voice-note-header-input"
-              className="text-[11px] font-semibold text-[#565C58]"
-            >
-              En-tête discret
-            </label>
+      {/* 4. Header, Transcript Label & Signature */}
+      <StudioCategoryBar
+        id="card_labels"
+        title="Modifier le titre en haut, le libellé et la signature"
+        summary={`${vn.headerLabel || 'Sans en-tête'} · ${vn.footerLabel || 'Sans signature'}`}
+        icon={Tag}
+        isOpen={openCategory === 'card_labels'}
+        onToggle={() => toggleCategory('card_labels')}
+      >
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="voice-note-header-input"
+                className="text-[11px] font-semibold text-[#565C58]"
+              >
+                En-tête discret
+              </label>
             <div className="flex items-center gap-1">
               {['TODAY', "AUJOURD'HUI", 'RAPPEL', ''].map((chip) => (
                 <button
@@ -1236,47 +1264,48 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             />
           </div>
         </div>
-      </section>
+        </div>
+      </StudioCategoryBar>
 
+      {/* 5. Open Full Subtitles Editor */}
       {onOpenSubtitlesDrawer && (
-        <section className="pt-4 border-t border-[#D4D1C8]">
+        <StudioCategoryBar
+          id="subtitles_drawer"
+          title="Gérer et éditer tous les sous-titres (FR / EN)"
+          summary={
+            subtitleCount > 0
+              ? `${subtitleCount} sous-titres actifs · Manuel, Audio ou SRT`
+              : 'Créer, modifier les temps ou importer un fichier SRT / VTT'
+          }
+          icon={Captions}
+          isOpen={openCategory === 'subtitles_drawer'}
+          onToggle={() => toggleCategory('subtitles_drawer')}
+        >
+          <p className="text-[11px] text-[#565C58] leading-relaxed">
+            Ouvrez l’éditeur complet pour modifier chaque phrase, ajuster les temps sur l’audio ou importer un fichier .SRT / .VTT.
+          </p>
           <button
             type="button"
             data-testid="voice-note-open-subtitles-btn"
             onClick={onOpenSubtitlesDrawer}
-            className="w-full h-11 px-3.5 rounded-2xl studio-pill-raised flex items-center justify-between gap-2.5 cursor-pointer transition-all"
+            className="w-full h-10 px-3.5 rounded-2xl studio-pill-mint flex items-center justify-between gap-2.5 cursor-pointer transition-all"
           >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
-                  subtitlesEnabled && subtitleCount > 0 ? 'studio-pill-mint' : 'studio-well-inset'
-                }`}
-              >
-                <Captions
-                  className={`w-3.5 h-3.5 ${
-                    subtitlesEnabled && subtitleCount > 0 ? 'text-white' : 'text-[#1D4ED8]'
-                  }`}
-                />
-              </span>
-              <span className="text-left min-w-0">
-                <span className="block text-xs font-bold text-[#1F2421] truncate">
-                  Sous-titres synchronisés (FR / EN)
-                </span>
-                <span className="block text-[10.5px] text-[#565C58] truncate">
-                  Manuel, Auto Script (VAD), En direct, .SRT / .VTT
-                </span>
+            <span className="flex items-center gap-2 min-w-0">
+              <Captions className="w-4 h-4 text-white shrink-0" />
+              <span className="text-xs font-bold text-white truncate">
+                Ouvrir l’éditeur de sous-titres
               </span>
             </span>
             <span className="flex items-center gap-1.5 shrink-0">
               {subtitleCount > 0 && (
-                <span className="h-5 px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] text-[10.5px] font-mono font-bold inline-flex items-center">
+                <span className="h-5 px-2 rounded-full bg-white/25 text-white text-[10.5px] font-mono font-bold inline-flex items-center">
                   {subtitleCount}
                 </span>
               )}
-              <ChevronRight className="w-4 h-4 text-[#565C58]" />
+              <ChevronRight className="w-4 h-4 text-white" />
             </span>
           </button>
-        </section>
+        </StudioCategoryBar>
       )}
     </div>
   );
