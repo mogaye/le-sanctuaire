@@ -1064,6 +1064,154 @@ export function detectSpeechSegmentsFromDecodedSequence(
   return merged;
 }
 
+export function detectEnergyValleysFromPcm(
+  samples: Float32Array,
+  sampleRate: number,
+  timeOffsetSec: number = 0,
+  maxDurationSec?: number,
+  paceMultiplier: number = 1
+): number[] {
+  if (!samples || samples.length === 0 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    return [];
+  }
+
+  const frameSec = 0.025; // 25ms window
+  const frameLen = Math.max(80, Math.round(sampleRate * frameSec));
+  const totalSamples =
+    typeof maxDurationSec === 'number' && maxDurationSec > 0
+      ? Math.min(samples.length, Math.floor(maxDurationSec * sampleRate))
+      : samples.length;
+
+  const frameCount = Math.floor(totalSamples / frameLen);
+  if (frameCount < 12) return [];
+
+  const rms = new Float32Array(frameCount);
+  let maxRms = 0;
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * frameLen;
+    const end = Math.min(totalSamples, start + frameLen);
+    let sumSq = 0;
+    for (let i = start; i < end; i++) {
+      const s = samples[i];
+      sumSq += s * s;
+    }
+    const val = Math.sqrt(sumSq / Math.max(1, end - start));
+    rms[f] = val;
+    if (val > maxRms) maxRms = val;
+  }
+
+  if (maxRms < 0.0012) return [];
+
+  // Smooth over 3 frames (75ms) to suppress single-cycle consonant dips
+  const smooth = new Float32Array(frameCount);
+  for (let f = 0; f < frameCount; f++) {
+    const prev = f > 0 ? rms[f - 1] : rms[f];
+    const next = f < frameCount - 1 ? rms[f + 1] : rms[f];
+    smooth[f] = (prev + rms[f] * 2 + next) / 4;
+  }
+
+  // Local neighborhood average (+/- 14 frames ~ 0.7s) to detect relative breath/pause dips
+  const valleys: number[] = [];
+  const halfWin = 14;
+  const minValleyGapFrames = Math.round(0.45 / frameSec);
+  let lastValleyFrame = -minValleyGapFrames;
+  const safePace = Math.max(0.25, paceMultiplier || 1);
+
+  for (let f = 3; f < frameCount - 3; f++) {
+    if (f - lastValleyFrame < minValleyGapFrames) continue;
+    const cur = smooth[f];
+    if (cur > smooth[f - 1] || cur > smooth[f + 1]) continue;
+
+    const wStart = Math.max(0, f - halfWin);
+    const wEnd = Math.min(frameCount - 1, f + halfWin);
+    let sum = 0;
+    let localPeak = 0;
+    for (let k = wStart; k <= wEnd; k++) {
+      sum += smooth[k];
+      if (smooth[k] > localPeak) localPeak = smooth[k];
+    }
+    const localAvg = sum / Math.max(1, wEnd - wStart + 1);
+    if (localPeak < maxRms * 0.08) continue;
+
+    // A dip below 52% of surrounding speech energy indicates a micro-pause / clause boundary
+    if (cur <= localAvg * 0.52) {
+      const tSec = timeOffsetSec + ((f + 0.5) * frameSec) / safePace;
+      valleys.push(Number(tSec.toFixed(3)));
+      lastValleyFrame = f;
+    }
+  }
+
+  return valleys;
+}
+
+export function detectEnergyValleysFromAudioBuffer(
+  buffer: AudioBuffer,
+  trimStartSec: number = 0,
+  timelineOffsetSec: number = 0,
+  maxPlaybackDurationSec?: number,
+  paceMultiplier: number = 1
+): number[] {
+  if (!buffer || buffer.length === 0 || buffer.sampleRate <= 0) {
+    return [];
+  }
+  const numChannels = Math.max(1, buffer.numberOfChannels);
+  const sr = buffer.sampleRate;
+  const startSample = Math.max(0, Math.floor(Math.max(0, trimStartSec) * sr));
+  const len = Math.max(0, buffer.length - startSample);
+  if (len === 0) return [];
+
+  const mono = new Float32Array(len);
+  for (let c = 0; c < numChannels; c++) {
+    const ch = buffer.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      mono[i] += ch[startSample + i] / numChannels;
+    }
+  }
+
+  const safePace = Math.max(0.25, paceMultiplier || 1);
+  const rawDurationLimit =
+    typeof maxPlaybackDurationSec === 'number' && maxPlaybackDurationSec > 0
+      ? maxPlaybackDurationSec * safePace
+      : undefined;
+
+  return detectEnergyValleysFromPcm(
+    mono,
+    sr,
+    timelineOffsetSec,
+    rawDurationLimit,
+    safePace
+  );
+}
+
+export function detectEnergyValleysFromDecodedSequence(
+  items: Array<{
+    buffer: AudioBuffer | null;
+    trimStartSec?: number;
+    effectiveDurationSec?: number;
+  }>,
+  timeline: ContinuousTimeline,
+  paceMultiplier: number = 1
+): number[] {
+  const valleys: number[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item?.buffer) continue;
+    const segMeta = timeline.segments[i];
+    const timelineOffset = segMeta ? segMeta.startSec : 0;
+    const playbackCap = segMeta ? segMeta.durationSec : undefined;
+    valleys.push(
+      ...detectEnergyValleysFromAudioBuffer(
+        item.buffer,
+        item.trimStartSec || 0,
+        timelineOffset,
+        playbackCap,
+        paceMultiplier
+      )
+    );
+  }
+  return valleys.sort((a, b) => a - b);
+}
+
 export async function decodeAudioBufferFromMediaUrl(
   url: string,
   audioCtx?: AudioContext | null
@@ -1174,6 +1322,48 @@ export function splitScriptIntoReadableChunks(
   return chunks;
 }
 
+function estimateSpokenChunkWeight(text: string): number {
+  const clean = (text || '').trim();
+  if (!clean) return 1;
+  const vowelClusters = clean.match(/[aeiouyàâäéèêëîïôöùûüœæ]+/gi)?.length ?? 0;
+  const alphaChars = clean.replace(/[^\p{L}\p{N}]/gu, '').length;
+  const sentencePauseBonus = /[.!?…؛؟]$/.test(clean)
+    ? 2.4
+    : /[,;:]$/.test(clean)
+    ? 1.1
+    : 0;
+  return Math.max(1.5, vowelClusters * 1.45 + alphaChars * 0.28 + sentencePauseBonus);
+}
+
+function buildProportionalWordsForChunk(
+  text: string,
+  startSec: number,
+  endSec: number
+): SubtitleWordToken[] {
+  const rawWords = text.trim().split(/\s+/).filter(Boolean);
+  if (rawWords.length === 0) return [];
+  const weights = rawWords.map((w) => {
+    const letters = w.replace(/[.,!?;:…'’"()[\]-]/g, '');
+    const vowels = letters.match(/[aeiouyàâäéèêëîïôöùûüœæ]+/gi)?.length ?? 0;
+    const pauseAfter = /[.!?…؛؟]$/.test(w) ? 1.6 : /[,;:]$/.test(w) ? 0.7 : 0;
+    return Math.max(1.2, vowels * 1.3 + letters.length * 0.35 + pauseAfter);
+  });
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  const span = Math.max(0.12, endSec - startSec);
+  let cursor = startSec;
+  return rawWords.map((w, idx) => {
+    const dur = (weights[idx] / totalW) * span;
+    const ws = Number(cursor.toFixed(3));
+    const we = Number((idx === rawWords.length - 1 ? endSec : cursor + dur).toFixed(3));
+    cursor += dur;
+    return {
+      text: w,
+      startSec: ws,
+      endSec: Math.max(ws + 0.03, we),
+    };
+  });
+}
+
 function splitLongSpeechSegment(
   seg: SpeechSegmentRange,
   targetChunkSec: number = 4.2
@@ -1195,14 +1385,39 @@ function splitLongSpeechSegment(
   return parts;
 }
 
+function findNearestEnergyValley(
+  valleys: number[] | undefined,
+  targetSec: number,
+  minSec: number,
+  maxSec: number,
+  maxRadiusSec: number = 0.55
+): number | null {
+  if (!valleys || valleys.length === 0) return null;
+  let best: number | null = null;
+  let bestDist = maxRadiusSec;
+  for (const v of valleys) {
+    if (v <= minSec || v >= maxSec) continue;
+    const dist = Math.abs(v - targetSec);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = v;
+    }
+  }
+  return best;
+}
+
 export function alignScriptToSpeechSegments(
   scriptText: string,
   speechSegments: SpeechSegmentRange[],
   totalDurationSec: number,
-  maxCharsPerCue: number = 66
+  maxCharsPerCue: number = 66,
+  options?: {
+    energyValleysSec?: number[];
+  }
 ): SubtitleCue[] {
   const safeTotal = Math.max(1, Number.isFinite(totalDurationSec) ? totalDurationSec : 12);
   const chunks = splitScriptIntoReadableChunks(scriptText, maxCharsPerCue);
+  const valleys = options?.energyValleysSec;
 
   // Case 1: No script provided -> generate empty timestamped slots ready to fill
   if (chunks.length === 0) {
@@ -1221,35 +1436,42 @@ export function alignScriptToSpeechSegments(
     );
   }
 
-  // Case 2: Script provided, no speech regions detected -> weight evenly across timeline
+  // Case 2: Script provided, no speech regions detected -> weight by spoken syllables & energy valleys
   if (speechSegments.length === 0) {
-    const weights = chunks.map((c) => Math.max(1, c.length));
+    const weights = chunks.map((c) => estimateSpokenChunkWeight(c));
     const sumWeights = weights.reduce((a, b) => a + b, 0);
     let cursor = 0;
     const cues: SubtitleCue[] = chunks.map((text, idx) => {
       const sliceDur = (weights[idx] / sumWeights) * safeTotal;
       const startSec = Number(cursor.toFixed(3));
-      const endSec = Number(
-        (idx === chunks.length - 1 ? safeTotal : cursor + sliceDur).toFixed(3)
-      );
-      cursor += sliceDur;
+      let rawEnd = idx === chunks.length - 1 ? safeTotal : cursor + sliceDur;
+      if (idx < chunks.length - 1 && valleys && valleys.length > 0) {
+        const snapped = findNearestEnergyValley(
+          valleys,
+          rawEnd,
+          startSec + 0.35,
+          safeTotal - (chunks.length - 1 - idx) * 0.25,
+          0.55
+        );
+        if (snapped !== null) rawEnd = snapped;
+      }
+      const endSec = Number(Math.max(startSec + 0.25, rawEnd).toFixed(3));
+      cursor = endSec;
       return {
         id: createSubtitleCueId(),
         startSec,
-        endSec: Math.max(startSec + 0.25, endSec),
+        endSec,
         text,
+        words: buildProportionalWordsForChunk(text, startSec, endSec),
       };
     });
     return sortAndNormalizeSubtitleCues(cues);
   }
 
   // Case 3: Align script chunks across detected VAD speech segments
-  // First: if there are fewer chunks than speech segments, merge closest speech pairs
-  // or take the most significant speech segments so every chunk maps cleanly.
-  const targetSegments = [...speechSegments];
+  const targetSegments = speechSegments.map((s) => ({ ...s }));
   if (chunks.length < targetSegments.length) {
     while (targetSegments.length > chunks.length && targetSegments.length > 1) {
-      // Find smallest gap between consecutive segments to merge
       let bestIdx = 0;
       let bestGap = Infinity;
       for (let i = 0; i < targetSegments.length - 1; i++) {
@@ -1266,8 +1488,6 @@ export function alignScriptToSpeechSegments(
     }
   }
 
-  // Now chunks.length >= targetSegments.length.
-  // Distribute chunks proportionally to each speech segment's duration, guaranteeing >= 1 chunk per segment.
   const segDurations = targetSegments.map((s) => Math.max(0.2, s.endSec - s.startSec));
   const totalSpeechDur = segDurations.reduce((a, b) => a + b, 0);
   const counts = new Array(targetSegments.length).fill(1);
@@ -1297,28 +1517,646 @@ export function alignScriptToSpeechSegments(
     const segChunks = chunks.slice(chunkCursor, chunkCursor + count);
     chunkCursor += count;
 
-    const segWeights = segChunks.map((c) => Math.max(1, c.length));
+    const segWeights = segChunks.map((c) => estimateSpokenChunkWeight(c));
     const totalW = segWeights.reduce((a, b) => a + b, 0);
     const segDur = Math.max(0.25, seg.endSec - seg.startSec);
     let innerCursor = seg.startSec;
 
     for (let j = 0; j < segChunks.length; j++) {
-      const partDur = (segWeights[j] / totalW) * segDur;
+      const remainingWeight = segWeights.slice(j).reduce((a, b) => a + b, 0);
+      const remainingDur = Math.max(0.18 * (segChunks.length - j), seg.endSec - innerCursor);
+      const partDur = (segWeights[j] / Math.max(0.01, remainingWeight)) * remainingDur;
       const startSec = Number(innerCursor.toFixed(3));
-      const endSec = Number(
-        (j === segChunks.length - 1 ? seg.endSec : innerCursor + partDur).toFixed(3)
-      );
-      innerCursor += partDur;
+      let rawEnd = j === segChunks.length - 1 ? seg.endSec : innerCursor + partDur;
+
+      if (j < segChunks.length - 1 && valleys && valleys.length > 0) {
+        const minBoundary = startSec + Math.max(0.24, partDur * 0.45);
+        const maxBoundary = seg.endSec - (segChunks.length - 1 - j) * 0.24;
+        const snapped = findNearestEnergyValley(
+          valleys,
+          rawEnd,
+          minBoundary,
+          maxBoundary,
+          Math.min(0.6, Math.max(0.25, segDur * 0.14))
+        );
+        if (snapped !== null) {
+          rawEnd = snapped;
+        }
+      }
+
+      const endSec = Number(Math.max(startSec + 0.18, Math.min(seg.endSec, rawEnd)).toFixed(3));
+      innerCursor = endSec;
       aligned.push({
         id: createSubtitleCueId(),
         startSec,
-        endSec: Math.max(startSec + 0.18, endSec),
+        endSec,
         text: segChunks[j],
+        words: buildProportionalWordsForChunk(segChunks[j], startSec, endSec),
       });
     }
   }
 
   return sortAndNormalizeSubtitleCues(aligned);
+}
+
+// =========================================================================
+// FORCED SCRIPT-TO-AUDIO ALIGNMENT (EXACT PASTED SCRIPT + AUDIO WORD TIMESTAMPS)
+// =========================================================================
+
+export function extractRecognizedWordsFromCues(
+  cues: SubtitleCue[]
+): SubtitleWordToken[] {
+  if (!Array.isArray(cues) || cues.length === 0) return [];
+  const words: SubtitleWordToken[] = [];
+  const sorted = sortAndNormalizeSubtitleCues(cues);
+  for (const cue of sorted) {
+    const tokens = getSubtitleWordTokens(cue);
+    for (const tok of tokens) {
+      if (tok.text.trim()) {
+        words.push({
+          text: tok.text.trim(),
+          startSec: tok.startSec,
+          endSec: tok.endSec,
+        });
+      }
+    }
+  }
+  return words.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+}
+
+function normalizeWordForAlignment(raw: string): string {
+  return (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+function buildPhoneticKey(norm: string): string {
+  if (!norm) return '';
+  let k = norm
+    .replace(/ph/g, 'f')
+    .replace(/qu/g, 'k')
+    .replace(/q/g, 'k')
+    .replace(/eau/g, 'o')
+    .replace(/au/g, 'o')
+    .replace(/ai|ei|ay|ey|et$/g, 'e')
+    .replace(/ou/g, 'u')
+    .replace(/ch/g, 'sh')
+    .replace(/gn/g, 'n')
+    .replace(/([a-z0-9])\1+/g, '$1');
+  if (k.length > 3) {
+    k = k.replace(/[stdezx]+$/, '');
+  }
+  return k;
+}
+
+function normalizedLevenshteinSimilarity(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const la = a.length;
+  const lb = b.length;
+  const maxLen = Math.max(la, lb);
+  if (Math.abs(la - lb) > Math.ceil(maxLen * 0.6)) return 0;
+
+  let prev = new Array<number>(lb + 1);
+  let curr = new Array<number>(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+
+  for (let i = 1; i <= la; i++) {
+    curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= lb; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+
+  return Math.max(0, 1 - prev[lb] / maxLen);
+}
+
+function scoreAlignmentTokenPair(
+  aNorm: string,
+  aPhon: string,
+  bNorm: string,
+  bPhon: string
+): number {
+  if (!aNorm || !bNorm) return -1.5;
+  if (aNorm === bNorm) return 3.6;
+  if (aPhon && aPhon === bPhon) return 2.9;
+
+  const sim = normalizedLevenshteinSimilarity(aNorm, bNorm);
+  if (sim >= 0.72) return 2.3 * sim;
+
+  const phonSim =
+    aPhon && bPhon ? normalizedLevenshteinSimilarity(aPhon, bPhon) : 0;
+  if (phonSim >= 0.72) return 1.9 * phonSim;
+
+  if (
+    Math.min(aNorm.length, bNorm.length) >= 4 &&
+    (aNorm.startsWith(bNorm) || bNorm.startsWith(aNorm))
+  ) {
+    return 1.6;
+  }
+
+  if (sim >= 0.5) return 0.75 * sim;
+  return -1.35;
+}
+
+interface MatchSubToken {
+  norm: string;
+  phon: string;
+  parentIdx: number;
+}
+
+function expandDisplayWordToSubTokens(
+  rawText: string,
+  parentIdx: number
+): MatchSubToken[] {
+  const parts = rawText
+    .split(/['’\-–—/]+/)
+    .map((p) => normalizeWordForAlignment(p))
+    .filter(Boolean);
+  if (parts.length === 0) {
+    const fallback = normalizeWordForAlignment(rawText);
+    return fallback
+      ? [{ norm: fallback, phon: buildPhoneticKey(fallback), parentIdx }]
+      : [];
+  }
+  return parts.map((norm) => ({
+    norm,
+    phon: buildPhoneticKey(norm),
+    parentIdx,
+  }));
+}
+
+export function alignScriptToRecognizedWords(
+  scriptText: string,
+  recognizedWords: SubtitleWordToken[],
+  options?: {
+    speechSegments?: SpeechSegmentRange[];
+    totalDurationSec?: number;
+    maxCharsPerCue?: number;
+    vadSnapMaxSec?: number;
+    energyValleysSec?: number[];
+  }
+): SubtitleCue[] {
+  const maxChars = options?.maxCharsPerCue ?? 58;
+  const chunks = splitScriptIntoReadableChunks(scriptText, maxChars);
+  if (chunks.length === 0) return [];
+
+  const speechSegments = options?.speechSegments || [];
+  const lastSpeechEnd =
+    speechSegments.length > 0 ? speechSegments[speechSegments.length - 1].endSec : 0;
+  const lastRecEnd =
+    recognizedWords.length > 0 ? recognizedWords[recognizedWords.length - 1].endSec : 0;
+  const safeTotal = Math.max(
+    1,
+    options?.totalDurationSec || 0,
+    lastSpeechEnd,
+    lastRecEnd
+  );
+
+  if (!Array.isArray(recognizedWords) || recognizedWords.length === 0) {
+    return alignScriptToSpeechSegments(scriptText, speechSegments, safeTotal, maxChars, {
+      energyValleysSec: options?.energyValleysSec,
+    });
+  }
+
+  interface ScriptDisplayWord {
+    rawText: string;
+    chunkIndex: number;
+    weight: number;
+    matchedStartSec: number | null;
+    matchedEndSec: number | null;
+    finalStartSec: number;
+    finalEndSec: number;
+  }
+
+  const displayWords: ScriptDisplayWord[] = [];
+  const scriptSubTokens: MatchSubToken[] = [];
+
+  for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+    const wordsInChunk = chunks[cIdx].trim().split(/\s+/).filter(Boolean);
+    for (const raw of wordsInChunk) {
+      const parentIdx = displayWords.length;
+      const letters = raw.replace(/[^\p{L}\p{N}]/gu, '');
+      const vowels = letters.match(/[aeiouyàâäéèêëîïôöùûüœæ]+/gi)?.length ?? 0;
+      const pauseAfter = /[.!?…؛؟]$/.test(raw) ? 1.5 : /[,;:]$/.test(raw) ? 0.65 : 0;
+      displayWords.push({
+        rawText: raw,
+        chunkIndex: cIdx,
+        weight: Math.max(1.2, vowels * 1.3 + letters.length * 0.35 + pauseAfter),
+        matchedStartSec: null,
+        matchedEndSec: null,
+        finalStartSec: 0,
+        finalEndSec: 0,
+      });
+      scriptSubTokens.push(...expandDisplayWordToSubTokens(raw, parentIdx));
+    }
+  }
+
+  if (displayWords.length === 0) return [];
+
+  // Build normalized sub-tokens for recognized audio words
+  const recClean = recognizedWords
+    .map((w) => ({
+      text: w.text,
+      startSec: Math.max(0, w.startSec),
+      endSec: Math.max(w.startSec + 0.04, w.endSec),
+    }))
+    .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+
+  const recSubTokens: Array<MatchSubToken & { startSec: number; endSec: number }> = [];
+  for (let rIdx = 0; rIdx < recClean.length; rIdx++) {
+    const rw = recClean[rIdx];
+    const subs = expandDisplayWordToSubTokens(rw.text, rIdx);
+    if (subs.length <= 1) {
+      for (const s of subs) {
+        recSubTokens.push({ ...s, startSec: rw.startSec, endSec: rw.endSec });
+      }
+    } else {
+      const span = Math.max(0.05, rw.endSec - rw.startSec);
+      const totalChars = subs.reduce((acc, s) => acc + Math.max(1, s.norm.length), 0);
+      let cur = rw.startSec;
+      for (let k = 0; k < subs.length; k++) {
+        const part = (Math.max(1, subs[k].norm.length) / totalChars) * span;
+        const end = k === subs.length - 1 ? rw.endSec : cur + part;
+        recSubTokens.push({
+          ...subs[k],
+          startSec: Number(cur.toFixed(3)),
+          endSec: Number(Math.max(cur + 0.03, end).toFixed(3)),
+        });
+        cur = end;
+      }
+    }
+  }
+
+  // Global sequence alignment (Needleman-Wunsch) between script sub-tokens and recognized audio sub-tokens
+  const N = scriptSubTokens.length;
+  const M = recSubTokens.length;
+
+  if (N > 0 && M > 0) {
+    const GAP_SCRIPT = -0.75;
+    const GAP_REC = -0.65;
+    const NEG_INF = -1e9;
+    // Use banded alignment if matrices would exceed ~1.2M cells so alignment always completes in <15ms
+    const useBand = N * M > 1_200_000;
+    const bandHalf = useBand ? Math.max(180, Math.abs(N - M) + 140) : Math.max(N, M) + 2;
+
+    const cols = M + 1;
+    const dp = new Float32Array((N + 1) * cols);
+    const trace = new Uint8Array((N + 1) * cols); // 1: diag, 2: up (skip script), 3: left (skip rec)
+    dp.fill(NEG_INF);
+    dp[0] = 0;
+
+    for (let i = 1; i <= Math.min(N, bandHalf); i++) {
+      dp[i * cols] = i * GAP_SCRIPT;
+      trace[i * cols] = 2;
+    }
+    for (let j = 1; j <= Math.min(M, bandHalf); j++) {
+      dp[j] = j * GAP_REC;
+      trace[j] = 3;
+    }
+
+    for (let i = 1; i <= N; i++) {
+      const sTok = scriptSubTokens[i - 1];
+      const expectedJ = Math.round((i / N) * M);
+      const jMin = Math.max(1, expectedJ - bandHalf);
+      const jMax = Math.min(M, expectedJ + bandHalf);
+      const rowOffset = i * cols;
+      const prevRowOffset = (i - 1) * cols;
+
+      for (let j = jMin; j <= jMax; j++) {
+        const rTok = recSubTokens[j - 1];
+        const diagScore =
+          dp[prevRowOffset + (j - 1)] +
+          scoreAlignmentTokenPair(sTok.norm, sTok.phon, rTok.norm, rTok.phon);
+        const upScore = dp[prevRowOffset + j] + GAP_SCRIPT;
+        const leftScore = dp[rowOffset + (j - 1)] + GAP_REC;
+
+        if (diagScore >= upScore && diagScore >= leftScore) {
+          dp[rowOffset + j] = diagScore;
+          trace[rowOffset + j] = 1;
+        } else if (upScore >= leftScore) {
+          dp[rowOffset + j] = upScore;
+          trace[rowOffset + j] = 2;
+        } else {
+          dp[rowOffset + j] = leftScore;
+          trace[rowOffset + j] = 3;
+        }
+      }
+    }
+
+    // Backtrack matched pairs (filtering only genuine positive matches)
+    let i = N;
+    let j = M;
+    const rawMatches: Array<{ scriptSubIdx: number; recSubIdx: number }> = [];
+    while (i > 0 || j > 0) {
+      const dir = trace[i * cols + j];
+      if (dir === 1 && i > 0 && j > 0) {
+        const sTok = scriptSubTokens[i - 1];
+        const rTok = recSubTokens[j - 1];
+        if (scoreAlignmentTokenPair(sTok.norm, sTok.phon, rTok.norm, rTok.phon) > 0) {
+          rawMatches.push({ scriptSubIdx: i - 1, recSubIdx: j - 1 });
+        }
+        i--;
+        j--;
+      } else if (dir === 2 && i > 0) {
+        i--;
+      } else if (j > 0) {
+        j--;
+      } else {
+        break;
+      }
+    }
+
+    rawMatches.reverse();
+    for (const m of rawMatches) {
+      const sTok = scriptSubTokens[m.scriptSubIdx];
+      const rTok = recSubTokens[m.recSubIdx];
+      const dw = displayWords[sTok.parentIdx];
+      if (dw.matchedStartSec === null || rTok.startSec < dw.matchedStartSec) {
+        dw.matchedStartSec = rTok.startSec;
+      }
+      if (dw.matchedEndSec === null || rTok.endSec > dw.matchedEndSec) {
+        dw.matchedEndSec = rTok.endSec;
+      }
+    }
+  }
+
+  // Enforce monotonic anchors in case sub-token merging created an inversion
+  let anchorIndices: number[] = [];
+  for (let k = 0; k < displayWords.length; k++) {
+    if (displayWords[k].matchedStartSec !== null && displayWords[k].matchedEndSec !== null) {
+      if (anchorIndices.length > 0) {
+        const prevIdx = anchorIndices[anchorIndices.length - 1];
+        const prevWord = displayWords[prevIdx];
+        const curWord = displayWords[k];
+        if ((curWord.matchedStartSec as number) < (prevWord.matchedStartSec as number)) {
+          curWord.matchedStartSec = null;
+          curWord.matchedEndSec = null;
+          continue;
+        }
+      }
+      anchorIndices.push(k);
+    }
+  }
+
+  // If almost nothing matched (e.g., wrong language selected or completely different text),
+  // fall back cleanly to VAD + speech span alignment while preserving every pasted chunk
+  if (anchorIndices.length === 0) {
+    const recSpanSegments: SpeechSegmentRange[] =
+      speechSegments.length > 0
+        ? speechSegments
+        : [
+            {
+              startSec: recClean[0].startSec,
+              endSec: Math.max(recClean[0].startSec + 0.5, recClean[recClean.length - 1].endSec),
+            },
+          ];
+    return alignScriptToSpeechSegments(scriptText, recSpanSegments, safeTotal, maxChars, {
+      energyValleysSec: options?.energyValleysSec,
+    });
+  }
+
+  // Estimate average sec per weight unit from matched anchors
+  const firstAnchorIdx = anchorIndices[0];
+  const lastAnchorIdx = anchorIndices[anchorIndices.length - 1];
+  const firstAnchorStart = displayWords[firstAnchorIdx].matchedStartSec as number;
+  const lastAnchorEnd = displayWords[lastAnchorIdx].matchedEndSec as number;
+  let anchoredWeight = 0;
+  for (let k = firstAnchorIdx; k <= lastAnchorIdx; k++) {
+    anchoredWeight += displayWords[k].weight;
+  }
+  const avgSecPerWeight = Math.max(
+    0.04,
+    Math.min(
+      0.24,
+      (lastAnchorEnd - firstAnchorStart) / Math.max(1, anchoredWeight)
+    )
+  );
+
+  // Fill anchored word timings directly
+  for (const idx of anchorIndices) {
+    const dw = displayWords[idx];
+    dw.finalStartSec = dw.matchedStartSec as number;
+    dw.finalEndSec = Math.max(dw.finalStartSec + 0.06, dw.matchedEndSec as number);
+  }
+
+  // Leading unmatched words before first anchor
+  if (firstAnchorIdx > 0) {
+    const earliestFloor = Math.max(
+      0,
+      Math.min(
+        firstAnchorStart,
+        speechSegments[0]?.startSec ?? recClean[0]?.startSec ?? 0
+      )
+    );
+    const leadingWords = displayWords.slice(0, firstAnchorIdx);
+    const leadingWeight = leadingWords.reduce((a, w) => a + w.weight, 0);
+    const desiredDur = leadingWeight * avgSecPerWeight;
+    const availSpan = Math.max(0.08 * leadingWords.length, firstAnchorStart - earliestFloor);
+    const useSpan = Math.min(availSpan, Math.max(0.08 * leadingWords.length, desiredDur));
+    let cur = Math.max(0, firstAnchorStart - useSpan);
+    for (let k = 0; k < leadingWords.length; k++) {
+      const dur = (leadingWords[k].weight / Math.max(0.1, leadingWeight)) * useSpan;
+      leadingWords[k].finalStartSec = Number(cur.toFixed(3));
+      leadingWords[k].finalEndSec = Number(
+        (k === leadingWords.length - 1 ? firstAnchorStart : cur + dur).toFixed(3)
+      );
+      cur += dur;
+    }
+  }
+
+  // Gaps between consecutive anchors
+  for (let a = 0; a < anchorIndices.length - 1; a++) {
+    const leftIdx = anchorIndices[a];
+    const rightIdx = anchorIndices[a + 1];
+    if (rightIdx - leftIdx <= 1) {
+      if (displayWords[leftIdx].finalEndSec > displayWords[rightIdx].finalStartSec) {
+        displayWords[leftIdx].finalEndSec = displayWords[rightIdx].finalStartSec;
+      }
+      continue;
+    }
+    const gapStart = displayWords[leftIdx].finalEndSec;
+    const gapEnd = Math.max(
+      gapStart + 0.04 * (rightIdx - leftIdx - 1),
+      displayWords[rightIdx].finalStartSec
+    );
+    const span = gapEnd - gapStart;
+    const gapWords = displayWords.slice(leftIdx + 1, rightIdx);
+    const leftChunk = displayWords[leftIdx].chunkIndex;
+    const rightChunk = displayWords[rightIdx].chunkIndex;
+
+    const effectiveWeights = gapWords.map((w) => {
+      const hasAlnum = /[\p{L}\p{N}]/u.test(w.rawText);
+      return hasAlnum ? w.weight : 0.08;
+    });
+    const gapWeight = effectiveWeights.reduce((sum, w) => sum + w, 0);
+    const expectedNaturalDur = gapWords.reduce((sum, w) => {
+      const hasAlnum = /[\p{L}\p{N}]/u.test(w.rawText);
+      return sum + (hasAlnum ? w.weight * avgSecPerWeight : 0.04);
+    }, 0);
+
+    // If there is a real pause between two different cues (e.g. silent gap between sentences),
+    // anchor left-chunk trailing words near gapStart and right-chunk leading words near gapEnd
+    // instead of stretching trailing punctuation/words across the entire silence.
+    if (leftChunk !== rightChunk && span > expectedNaturalDur * 1.45 + 0.25) {
+      const leftTail = gapWords.filter((w) => w.chunkIndex === leftChunk);
+      const rightHead = gapWords.filter((w) => w.chunkIndex === rightChunk);
+      const middle = gapWords.filter(
+        (w) => w.chunkIndex !== leftChunk && w.chunkIndex !== rightChunk
+      );
+
+      let leftCur = gapStart;
+      for (const w of leftTail) {
+        const hasAlnum = /[\p{L}\p{N}]/u.test(w.rawText);
+        const dur = hasAlnum
+          ? Math.min(span * 0.45, Math.max(0.08, w.weight * avgSecPerWeight))
+          : 0.03;
+        w.finalStartSec = Number(leftCur.toFixed(3));
+        w.finalEndSec = Number(Math.min(gapEnd, leftCur + dur).toFixed(3));
+        leftCur = w.finalEndSec;
+      }
+
+      const rightDurs = rightHead.map((w) => {
+        const hasAlnum = /[\p{L}\p{N}]/u.test(w.rawText);
+        return hasAlnum
+          ? Math.min(span * 0.45, Math.max(0.08, w.weight * avgSecPerWeight))
+          : 0.03;
+      });
+      const totalRightDur = rightDurs.reduce((acc, d) => acc + d, 0);
+      const maxRightSpan = Math.max(0.04 * rightHead.length, gapEnd - leftCur);
+      const rightScale = totalRightDur > maxRightSpan ? maxRightSpan / totalRightDur : 1;
+      let rightCur = Math.max(leftCur, gapEnd - totalRightDur * rightScale);
+      for (let k = 0; k < rightHead.length; k++) {
+        const w = rightHead[k];
+        const dur = rightDurs[k] * rightScale;
+        w.finalStartSec = Number(rightCur.toFixed(3));
+        w.finalEndSec = Number(
+          (k === rightHead.length - 1 ? gapEnd : rightCur + dur).toFixed(3)
+        );
+        rightCur += dur;
+      }
+
+      if (middle.length > 0) {
+        const midStart = leftCur;
+        const midEnd = Math.max(midStart + 0.06 * middle.length, rightCur - totalRightDur * rightScale);
+        const midSpan = Math.max(0.06 * middle.length, midEnd - midStart);
+        const midW = middle.reduce(
+          (acc, w) => acc + (/[\p{L}\p{N}]/u.test(w.rawText) ? w.weight : 0.08),
+          0
+        );
+        let midCur = midStart;
+        for (let k = 0; k < middle.length; k++) {
+          const w = middle[k];
+          const ww = /[\p{L}\p{N}]/u.test(w.rawText) ? w.weight : 0.08;
+          const dur = (ww / Math.max(0.08, midW)) * midSpan;
+          w.finalStartSec = Number(midCur.toFixed(3));
+          w.finalEndSec = Number(
+            (k === middle.length - 1 ? midEnd : midCur + dur).toFixed(3)
+          );
+          midCur += dur;
+        }
+      }
+      continue;
+    }
+
+    let cur = gapStart;
+    for (let k = 0; k < gapWords.length; k++) {
+      const dur = (effectiveWeights[k] / Math.max(0.08, gapWeight)) * span;
+      gapWords[k].finalStartSec = Number(cur.toFixed(3));
+      gapWords[k].finalEndSec = Number(
+        (k === gapWords.length - 1 ? gapEnd : cur + dur).toFixed(3)
+      );
+      cur += dur;
+    }
+  }
+
+  // Trailing unmatched words after last anchor
+  if (lastAnchorIdx < displayWords.length - 1) {
+    const trailingCeiling = Math.max(
+      lastAnchorEnd + 0.1,
+      safeTotal,
+      lastSpeechEnd,
+      lastRecEnd
+    );
+    const trailingWords = displayWords.slice(lastAnchorIdx + 1);
+    const trailingWeight = trailingWords.reduce((a, w) => a + w.weight, 0);
+    const desiredDur = trailingWeight * avgSecPerWeight;
+    const availSpan = Math.max(0.08 * trailingWords.length, trailingCeiling - lastAnchorEnd);
+    const useSpan = Math.min(availSpan, Math.max(0.08 * trailingWords.length, desiredDur));
+    let cur = lastAnchorEnd;
+    for (let k = 0; k < trailingWords.length; k++) {
+      const dur = (trailingWords[k].weight / Math.max(0.1, trailingWeight)) * useSpan;
+      trailingWords[k].finalStartSec = Number(cur.toFixed(3));
+      trailingWords[k].finalEndSec = Number(
+        (k === trailingWords.length - 1 ? lastAnchorEnd + useSpan : cur + dur).toFixed(3)
+      );
+      cur += dur;
+    }
+  }
+
+  // Assemble SubtitleCue[] per chunk with word-level timestamps
+  const cues: SubtitleCue[] = [];
+  for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+    const chunkWords = displayWords.filter((w) => w.chunkIndex === cIdx);
+    if (chunkWords.length === 0) continue;
+
+    const startSec = Number(Math.max(0, chunkWords[0].finalStartSec).toFixed(3));
+    const endSec = Number(
+      Math.max(startSec + 0.22, chunkWords[chunkWords.length - 1].finalEndSec).toFixed(3)
+    );
+
+    const words: SubtitleWordToken[] = chunkWords.map((w, idx) => {
+      const ws = Number(Math.max(startSec, Math.min(endSec - 0.03, w.finalStartSec)).toFixed(3));
+      const we = Number(
+        Math.max(
+          ws + 0.03,
+          Math.min(endSec, idx === chunkWords.length - 1 ? endSec : w.finalEndSec)
+        ).toFixed(3)
+      );
+      return {
+        text: w.rawText,
+        startSec: ws,
+        endSec: we,
+      };
+    });
+
+    cues.push({
+      id: createSubtitleCueId(),
+      startSec,
+      endSec,
+      text: chunks[cIdx],
+      words,
+    });
+  }
+
+  // Prevent sequential overlap
+  for (let i = 1; i < cues.length; i++) {
+    if (cues[i].startSec < cues[i - 1].endSec) {
+      cues[i - 1].endSec = Number(
+        Math.max(cues[i - 1].startSec + 0.14, cues[i].startSec).toFixed(3)
+      );
+      if (cues[i - 1].endSec > cues[i].startSec) {
+        cues[i].startSec = cues[i - 1].endSec;
+      }
+    }
+  }
+
+  const normalized = sortAndNormalizeSubtitleCues(cues);
+  if (speechSegments.length > 0 && (options?.vadSnapMaxSec ?? 0.25) > 0) {
+    return refineSubtitleCuesWithVad(
+      normalized,
+      speechSegments,
+      options?.vadSnapMaxSec ?? 0.25
+    );
+  }
+  return normalized;
 }
 
 // =========================================================================

@@ -1,5 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
+  AlertCircle,
   BookOpen,
   Captions,
   Check,
@@ -10,6 +12,7 @@ import {
   Droplets,
   Eye,
   EyeOff,
+  FileText,
   Film,
   Headphones,
   Image as ImageIcon,
@@ -22,12 +25,14 @@ import {
   RotateCcw,
   Sliders,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   Upload,
   Wand2,
   X,
 } from 'lucide-react';
+import type { ScriptSubtitleSyncStatus } from './SubtitleStudioDrawer';
 import { ALL_114_SURAHS, CompleteSurahItem } from '../../data/quranSurahs';
 import { RECITERS } from '../../data/islamicData';
 import { Reciter } from '../../types';
@@ -370,6 +375,17 @@ interface StudioRightInspectorProps {
   onChangeSubtitleStyle: (patch: Partial<SubtitleStyleConfig>) => void;
   onOpenSubtitleDrawer: () => void;
   onJumpToMedia: () => void;
+  defaultVideoScriptText?: string;
+  hasAudioForSubtitles?: boolean;
+  autoSyncSubtitlesOnPaste?: boolean;
+  onToggleAutoSyncSubtitlesOnPaste?: () => void;
+  onSyncScriptToSubtitles?: (
+    scriptText: string,
+    mode: 'auto' | 'vad' | 'ai'
+  ) => Promise<void> | void;
+  onCancelScriptSync?: () => void;
+  scriptSyncStatus?: ScriptSubtitleSyncStatus;
+  hasCachedAiWords?: boolean;
   // Media / Animations / Transitions Panel (Opposite Side Browser)
   mediaBrowserProps: StudioMediaBrowserPanelProps;
 }
@@ -418,6 +434,22 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
   const [lightSectionOpen, setLightSectionOpen] = useState(true);
   const [detailSectionOpen, setDetailSectionOpen] = useState(true);
   const [colorWheelsOpen, setColorWheelsOpen] = useState(true);
+
+  const [inspectorScriptDraft, setInspectorScriptDraft] = useState(
+    props.defaultVideoScriptText || ''
+  );
+  const lastInspectorDefaultRef = useRef<string>(props.defaultVideoScriptText || '');
+  const justPastedInspectorSubRef = useRef<boolean>(false);
+  const justPastedCustomOverlayRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const nextDef = props.defaultVideoScriptText || '';
+    const prevDef = lastInspectorDefaultRef.current;
+    lastInspectorDefaultRef.current = nextDef;
+    if (nextDef && (!inspectorScriptDraft.trim() || inspectorScriptDraft.trim() === prevDef.trim())) {
+      setInspectorScriptDraft(nextDef);
+    }
+  }, [props.defaultVideoScriptText]);
 
   if (isCollapsed) return null;
 
@@ -648,6 +680,13 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 subtitleCount={subtitleCues.length}
                 subtitlesEnabled={subtitleStyle.enabled}
                 onOpenSubtitlesDrawer={onOpenSubtitleDrawer}
+                hasAudioForSubtitles={props.hasAudioForSubtitles}
+                autoSyncSubtitlesOnPaste={props.autoSyncSubtitlesOnPaste}
+                onToggleAutoSyncSubtitlesOnPaste={props.onToggleAutoSyncSubtitlesOnPaste}
+                onSyncScriptToSubtitles={props.onSyncScriptToSubtitles}
+                onCancelScriptSync={props.onCancelScriptSync}
+                scriptSyncStatus={props.scriptSyncStatus}
+                hasCachedAiWords={props.hasCachedAiWords}
               />
             ) : isQuizMode ? (
               <QuizBuilderPanel
@@ -2231,10 +2270,64 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                         rows={3}
                         data-testid="coran-custom-overlay-input"
                         value={props.customOverlayText}
-                        onChange={(e) => props.onChangeCustomOverlayText(e.target.value)}
-                        placeholder="Ajoutez un rappel ou commentaire…"
+                        onPaste={() => {
+                          justPastedCustomOverlayRef.current = true;
+                        }}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          props.onChangeCustomOverlayText(nextVal);
+                          if (justPastedCustomOverlayRef.current) {
+                            justPastedCustomOverlayRef.current = false;
+                            if (
+                              (props.autoSyncSubtitlesOnPaste ?? true) &&
+                              props.hasAudioForSubtitles &&
+                              nextVal.trim().length >= 3
+                            ) {
+                              void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
+                            }
+                          }
+                        }}
+                        placeholder="Ajoutez un rappel, commentaire ou script..."
                         className="w-full px-2.5 py-2 rounded-xl studio-input-inset text-xs text-[#1F2421]"
                       />
+                      {props.onSyncScriptToSubtitles && props.customOverlayText.trim() && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={
+                              !props.hasAudioForSubtitles ||
+                              props.scriptSyncStatus?.phase === 'loading_model' ||
+                              props.scriptSyncStatus?.phase === 'transcribing' ||
+                              props.scriptSyncStatus?.phase === 'syncing_vad'
+                            }
+                            onClick={() =>
+                              void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'ai')
+                            }
+                            className="flex-1 h-7 px-2.5 rounded-xl studio-pill-mint text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Wand2 className="w-3 h-3 shrink-0" />
+                            <span>
+                              {props.hasCachedAiWords
+                                ? 'Caler en sous-titres (Exact)'
+                                : 'Caler en sous-titres (IA)'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              !props.hasAudioForSubtitles ||
+                              props.scriptSyncStatus?.phase === 'syncing_vad'
+                            }
+                            onClick={() =>
+                              void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'vad')
+                            }
+                            className="h-7 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
+                            <span>Rapide</span>
+                          </button>
+                        </div>
+                      )}
                       <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10px] font-semibold">
                         {(
                           [
@@ -2337,9 +2430,154 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
               onClick={onOpenSubtitleDrawer}
               className="w-full h-9 px-3 rounded-2xl studio-pill-mint flex items-center justify-between gap-2 text-xs font-bold cursor-pointer"
             >
-              <span>Éditeur complet (Auto Whisper / VAD / SRT)</span>
+              <span>Éditeur complet (Script / Audio / SRT)</span>
               <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
+
+            {/* Quick Script-to-Audio Subtitle Fill Card */}
+            {props.onSyncScriptToSubtitles && (
+              <div
+                data-testid="inspector-subtitle-script-card"
+                className="rounded-2xl bg-[#F4F2EC] border border-[#CECBC2] p-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                    <span>Coller le script → Remplir sur l’audio</span>
+                  </span>
+                  {props.onToggleAutoSyncSubtitlesOnPaste && (
+                    <button
+                      type="button"
+                      aria-pressed={props.autoSyncSubtitlesOnPaste ?? true}
+                      onClick={props.onToggleAutoSyncSubtitlesOnPaste}
+                      className={`h-5 px-2 rounded-full text-[9.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                        props.autoSyncSubtitlesOnPaste ?? true
+                          ? 'studio-pill-mint'
+                          : 'studio-pill-raised text-[#565C58]'
+                      }`}
+                    >
+                      {(props.autoSyncSubtitlesOnPaste ?? true) && (
+                        <Check className="w-2.5 h-2.5" />
+                      )}
+                      <span>Auto collage</span>
+                    </button>
+                  )}
+                </div>
+
+                <textarea
+                  rows={3}
+                  data-testid="inspector-subtitle-script-input"
+                  value={inspectorScriptDraft}
+                  onPaste={() => {
+                    justPastedInspectorSubRef.current = true;
+                  }}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setInspectorScriptDraft(nextVal);
+                    if (justPastedInspectorSubRef.current) {
+                      justPastedInspectorSubRef.current = false;
+                      if (
+                        (props.autoSyncSubtitlesOnPaste ?? true) &&
+                        props.hasAudioForSubtitles &&
+                        nextVal.trim().length >= 3
+                      ) {
+                        void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
+                      }
+                    }
+                  }}
+                  placeholder="Collez ici le texte du script : tous les sous-titres seront remplis au bon moment de l’audio..."
+                  className="w-full min-h-[70px] max-h-[160px] px-2.5 py-2 rounded-xl studio-input-inset text-[11.5px] text-[#1F2421] leading-relaxed resize-y"
+                />
+
+                {!props.hasAudioForSubtitles ? (
+                  <div className="text-[10.5px] text-[#784A14] bg-[#FFF8EB] border border-[#D4A373]/40 rounded-xl px-2.5 py-1.5">
+                    Chargez un audio ou une vidéo sonore pour synchroniser ce script.
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="inspector-subtitle-sync-ai-btn"
+                      disabled={
+                        !inspectorScriptDraft.trim() ||
+                        props.scriptSyncStatus?.phase === 'loading_model' ||
+                        props.scriptSyncStatus?.phase === 'transcribing' ||
+                        props.scriptSyncStatus?.phase === 'syncing_vad'
+                      }
+                      onClick={() =>
+                        void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'ai')
+                      }
+                      className="flex-1 h-8 px-2.5 rounded-xl studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {props.scriptSyncStatus?.phase === 'loading_model' ||
+                      props.scriptSyncStatus?.phase === 'transcribing' ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          <span>{props.scriptSyncStatus.progressPct ?? 0}%...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {props.hasCachedAiWords
+                              ? 'Caler mot à mot (Instantané)'
+                              : 'Caler mot à mot (IA)'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+
+                    {props.scriptSyncStatus?.phase === 'loading_model' ||
+                    props.scriptSyncStatus?.phase === 'transcribing' ? (
+                      props.onCancelScriptSync && (
+                        <button
+                          type="button"
+                          onClick={props.onCancelScriptSync}
+                          className="h-8 px-2.5 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="inspector-subtitle-sync-vad-btn"
+                        disabled={
+                          !inspectorScriptDraft.trim() ||
+                          props.scriptSyncStatus?.phase === 'syncing_vad'
+                        }
+                        onClick={() =>
+                          void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'vad')
+                        }
+                        className="h-8 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
+                        <span>Rapide</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {props.scriptSyncStatus &&
+                  props.scriptSyncStatus.phase !== 'idle' &&
+                  props.scriptSyncStatus.detail && (
+                    <div
+                      className={`rounded-xl px-2.5 py-1.5 text-[10.5px] font-semibold flex items-center gap-1.5 ${
+                        props.scriptSyncStatus.phase === 'error'
+                          ? 'bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B]'
+                          : 'bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A]'
+                      }`}
+                    >
+                      {props.scriptSyncStatus.phase === 'error' ? (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">{props.scriptSyncStatus.detail}</span>
+                    </div>
+                  )}
+              </div>
+            )}
 
             {/* 13 Visual Subtitle Templates */}
             <div className="space-y-1.5">

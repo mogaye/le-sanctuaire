@@ -159,6 +159,7 @@ import {
   sliceDecodedSequenceByTimeIntervals,
 } from '../utils/voiceNoteUtils';
 import {
+  ScriptSubtitleSyncStatus,
   SubtitleStudioDrawer,
   VadAudioSourceInfo,
 } from './video-studio/SubtitleStudioDrawer';
@@ -166,13 +167,24 @@ import {
   DEFAULT_SUBTITLE_STYLE,
   SubtitleCue,
   SubtitleStyleConfig,
+  SubtitleWordToken,
+  VadAnalysisOptions,
+  alignScriptToRecognizedWords,
+  alignScriptToSpeechSegments,
   decodeAudioBufferFromMediaUrl,
+  detectEnergyValleysFromAudioBuffer,
+  detectEnergyValleysFromDecodedSequence,
   detectSpeechSegmentsFromAudioBuffer,
   detectSpeechSegmentsFromDecodedSequence,
   extract16kSliceFromAudioBuffer,
   extract16kSlicesFromDecodedSequence,
+  extractRecognizedWordsFromCues,
   normalizeSubtitleStyle,
 } from '../utils/subtitleUtils';
+import {
+  WhisperQualityPreset,
+  transcribeTimelineAudioSlices,
+} from '../utils/whisperSubtitleTranscriber';
 import {
   DEFAULT_STUDIO_COLOR_GRADING,
   STUDIO_COLOR_PRESETS,
@@ -2323,6 +2335,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           label: activeVoiceAudio.name || 'Audio téléphone',
           hasAudio: true,
           totalDurationSec: voiceNoteTimeline.totalDurationSec,
+          cacheKey: `voice_${activeVoiceAudio.id}_${activeVoiceIntervalsSig}`,
           detectSpeechSegments: async (vadOpts) => {
             if (voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0) {
               return detectSpeechSegmentsFromDecodedSequence(
@@ -2335,6 +2348,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             return detectSpeechSegmentsFromAudioBuffer(
               activeVoiceAudio.buffer,
               vadOpts,
+              0,
+              0,
+              undefined,
+              paceMultiplier
+            );
+          },
+          detectEnergyValleys: async () => {
+            if (voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0) {
+              return detectEnergyValleysFromDecodedSequence(
+                voiceNoteSlicedPlan.decodedItems,
+                voiceNoteSlicedPlan.timeline,
+                paceMultiplier
+              );
+            }
+            return detectEnergyValleysFromAudioBuffer(
+              activeVoiceAudio.buffer,
               0,
               0,
               undefined,
@@ -2366,6 +2395,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           hasAudio: true,
           totalDurationSec:
             activeCustomMedia.durationSec || voiceNoteTimeline.totalDurationSec,
+          cacheKey: `video_${activeCustomMedia.id}`,
           detectSpeechSegments: async (vadOpts) => {
             const videoBuf = await decodeAudioBufferFromMediaUrl(
               activeCustomMedia.url,
@@ -2375,6 +2405,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             return detectSpeechSegmentsFromAudioBuffer(
               videoBuf,
               vadOpts,
+              0,
+              0,
+              undefined,
+              paceMultiplier
+            );
+          },
+          detectEnergyValleys: async () => {
+            const videoBuf = await decodeAudioBufferFromMediaUrl(
+              activeCustomMedia.url,
+              audioCtxRef.current
+            );
+            if (!videoBuf || videoBuf.duration <= 0) return [];
+            return detectEnergyValleysFromAudioBuffer(
+              videoBuf,
               0,
               0,
               undefined,
@@ -2402,7 +2446,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         label: 'Audio téléphone',
         hasAudio: false,
         totalDurationSec: voiceNoteTimeline.totalDurationSec,
+        cacheKey: 'voice_none',
         detectSpeechSegments: async () => [],
+        detectEnergyValleys: async () => [],
         extractTimelineAudioSlices: async () => [],
       };
     }
@@ -2450,9 +2496,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         label: playlistSummaryLabel,
         hasAudio: baseVideoSequence.length > 0,
         totalDurationSec: voiceNoteTimeline.totalDurationSec,
+        cacheKey: `voice_quran_${sequenceSignature}_${reciterId}_${activeVoiceIntervalsSig}`,
         detectSpeechSegments: async (vadOpts) => {
           const { items, tl } = await decodeQuranVoiceItems();
           return detectSpeechSegmentsFromDecodedSequence(items, tl, paceMultiplier, vadOpts);
+        },
+        detectEnergyValleys: async () => {
+          const { items, tl } = await decodeQuranVoiceItems();
+          return detectEnergyValleysFromDecodedSequence(items, tl, paceMultiplier);
         },
         extractTimelineAudioSlices: async () => {
           const { items, tl } = await decodeQuranVoiceItems();
@@ -2505,6 +2556,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         label: activeCustomMedia.name,
         hasAudio: true,
         totalDurationSec: activeTimeline.totalDurationSec,
+        cacheKey: `video_${activeCustomMedia.id}`,
         detectSpeechSegments: async (vadOpts) => {
           const res = await resolveVideoOrSequence();
           if (res.videoBuf) {
@@ -2517,6 +2569,21 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               res.tl,
               paceMultiplier,
               vadOpts
+            );
+          }
+          return [];
+        },
+        detectEnergyValleys: async () => {
+          const res = await resolveVideoOrSequence();
+          if (res.videoBuf) {
+            const vals = detectEnergyValleysFromAudioBuffer(res.videoBuf);
+            if (vals.length > 0) return vals;
+          }
+          if (res.decoded && res.decoded.length > 0) {
+            return detectEnergyValleysFromDecodedSequence(
+              res.decoded,
+              res.tl,
+              paceMultiplier
             );
           }
           return [];
@@ -2598,10 +2665,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         decodedBuffersRef.current.length > 0 ||
         (isQuizMode && quizQuestions.length > 0),
       totalDurationSec: activeTimeline.totalDurationSec,
+      cacheKey: isQuizMode
+        ? `quiz_${quizTitle}_${quizQuestions.length}`
+        : `quran_${sequenceSignature}_${reciterId}`,
       detectSpeechSegments: async (vadOpts) => {
         const { items, tl } = await resolveDefaultBuffers();
         if (items.length === 0) return [];
         return detectSpeechSegmentsFromDecodedSequence(items, tl, paceMultiplier, vadOpts);
+      },
+      detectEnergyValleys: async () => {
+        const { items, tl } = await resolveDefaultBuffers();
+        if (items.length === 0) return [];
+        return detectEnergyValleysFromDecodedSequence(items, tl, paceMultiplier);
       },
       extractTimelineAudioSlices: async () => {
         const { items, tl } = await resolveDefaultBuffers();
@@ -2629,6 +2704,281 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     quizThinkSec,
     quizRevealSec,
     quizSoundEnabled,
+    activeVoiceIntervalsSig,
+    sequenceSignature,
+  ]);
+
+  const recognizedWordsCacheRef = useRef<Map<string, SubtitleWordToken[]>>(new Map());
+  const [aiWordsCacheTick, setAiWordsCacheTick] = useState(0);
+  const scriptSyncAbortRef = useRef<AbortController | null>(null);
+  const [scriptSyncStatus, setScriptSyncStatus] = useState<ScriptSubtitleSyncStatus>({
+    phase: 'idle',
+  });
+  const [autoSyncSubtitlesOnPaste, setAutoSyncSubtitlesOnPaste] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('sanctuaire_studio_auto_sub_on_paste_v1');
+      return saved === '0' ? false : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleAutoSyncSubtitlesOnPaste = useCallback(() => {
+    setAutoSyncSubtitlesOnPaste((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sanctuaire_studio_auto_sub_on_paste_v1', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const currentAudioWordsCacheKey = useMemo(
+    () =>
+      `${subtitleVadAudioSource.cacheKey || subtitleVadAudioSource.label}__${subtitleStyle.language}__${Math.round(
+        (subtitleVadAudioSource.totalDurationSec || 0) * 10
+      )}__${paceMultiplier}`,
+    [
+      subtitleVadAudioSource.cacheKey,
+      subtitleVadAudioSource.label,
+      subtitleVadAudioSource.totalDurationSec,
+      subtitleStyle.language,
+      paceMultiplier,
+    ]
+  );
+
+  const hasCachedAiWords = useMemo(
+    () => (recognizedWordsCacheRef.current.get(currentAudioWordsCacheKey)?.length || 0) > 0,
+    [currentAudioWordsCacheKey, aiWordsCacheTick]
+  );
+
+  useEffect(() => {
+    setScriptSyncStatus({ phase: 'idle' });
+  }, [currentAudioWordsCacheKey]);
+
+  const handleCacheRecognizedCues = useCallback(
+    (cuesToCache: SubtitleCue[]) => {
+      const words = extractRecognizedWordsFromCues(cuesToCache);
+      if (words.length > 0) {
+        recognizedWordsCacheRef.current.set(currentAudioWordsCacheKey, words);
+        setAiWordsCacheTick((v) => v + 1);
+      }
+    },
+    [currentAudioWordsCacheKey]
+  );
+
+  const handleCancelScriptSync = useCallback(() => {
+    scriptSyncAbortRef.current?.abort();
+    scriptSyncAbortRef.current = null;
+    setScriptSyncStatus({ phase: 'idle' });
+  }, []);
+
+  const handleSyncScriptToSubtitles = useCallback(
+    async (
+      rawScript: string,
+      mode: 'auto' | 'vad' | 'ai',
+      opts?: {
+        vadOptions?: VadAnalysisOptions;
+        whisperQuality?: WhisperQualityPreset;
+      }
+    ) => {
+      const cleanScript = (rawScript || '').trim();
+      if (!cleanScript) {
+        setScriptSyncStatus({
+          phase: 'error',
+          detail: 'Collez d’abord le texte du script.',
+        });
+        return;
+      }
+      if (!subtitleVadAudioSource.hasAudio) {
+        setScriptSyncStatus({
+          phase: 'error',
+          detail: 'Importez d’abord un audio ou une vidéo sonore.',
+        });
+        return;
+      }
+
+      const vadOpts: VadAnalysisOptions = opts?.vadOptions || {
+        threshold: 0.028,
+        minSpeechSec: 0.18,
+        minSilenceSec: 0.16,
+        mergeGapSec: 0.1,
+      };
+      const cachedWords = recognizedWordsCacheRef.current.get(currentAudioWordsCacheKey);
+
+      try {
+        setScriptSyncStatus({
+          phase: 'syncing_vad',
+          mode: 'vad',
+          detail: 'Analyse des pauses et rythmes de l’audio...',
+        });
+
+        const [speechSegments, energyValleys] = await Promise.all([
+          subtitleVadAudioSource.detectSpeechSegments(vadOpts),
+          subtitleVadAudioSource.detectEnergyValleys
+            ? subtitleVadAudioSource.detectEnergyValleys().catch(() => [])
+            : Promise.resolve([]),
+        ]);
+
+        const effectiveDur = Math.max(
+          activeTimeline.totalDurationSec,
+          subtitleVadAudioSource.totalDurationSec,
+          speechSegments[speechSegments.length - 1]?.endSec || 0
+        );
+
+        // If AI word timestamps are already cached for this audio, align instantaneously in <5ms
+        if ((mode === 'ai' || mode === 'auto') && cachedWords && cachedWords.length > 0) {
+          const aligned = alignScriptToRecognizedWords(cleanScript, cachedWords, {
+            speechSegments,
+            totalDurationSec: effectiveDur,
+            maxCharsPerCue: 58,
+            energyValleysSec: energyValleys,
+          });
+          handleUpdateActiveSubtitleCues(aligned);
+          handleUpdateSubtitleStyle({ enabled: true });
+          setScriptSyncStatus({
+            phase: 'done',
+            mode: 'ai',
+            cueCount: aligned.length,
+            detail: `${aligned.length} sous-titre${aligned.length > 1 ? 's' : ''} calé${aligned.length > 1 ? 's' : ''} mot à mot sur l’audio`,
+          });
+          return;
+        }
+
+        // Fast offline alignment (VAD + energy valleys + syllable weights)
+        const vadCues = alignScriptToSpeechSegments(
+          cleanScript,
+          speechSegments,
+          effectiveDur,
+          58,
+          { energyValleysSec: energyValleys }
+        );
+        handleUpdateActiveSubtitleCues(vadCues);
+        handleUpdateSubtitleStyle({ enabled: true });
+
+        if (mode === 'vad' || mode === 'auto' || !subtitleVadAudioSource.extractTimelineAudioSlices) {
+          setScriptSyncStatus({
+            phase: 'done',
+            mode: 'vad',
+            cueCount: vadCues.length,
+            detail: `${vadCues.length} sous-titre${vadCues.length > 1 ? 's' : ''} rempli${vadCues.length > 1 ? 's' : ''} sur les pauses audio`,
+          });
+          return;
+        }
+
+        // Exact AI forced alignment: run Whisper once, cache words, then align pasted script
+        scriptSyncAbortRef.current?.abort();
+        const abortCtrl = new AbortController();
+        scriptSyncAbortRef.current = abortCtrl;
+
+        setScriptSyncStatus({
+          phase: 'loading_model',
+          mode: 'ai',
+          progressPct: 4,
+          detail: 'Extraction de la piste audio pour alignement exact...',
+        });
+
+        const slices = await subtitleVadAudioSource.extractTimelineAudioSlices();
+        if (abortCtrl.signal.aborted) return;
+
+        if (!slices || slices.length === 0) {
+          setScriptSyncStatus({
+            phase: 'done',
+            mode: 'vad',
+            cueCount: vadCues.length,
+            detail: `${vadCues.length} sous-titres synchronisés sur les pauses audio`,
+          });
+          return;
+        }
+
+        const transcribed = await transcribeTimelineAudioSlices({
+          slices,
+          language: subtitleStyle.language,
+          quality: opts?.whisperQuality || 'accurate',
+          signal: abortCtrl.signal,
+          onProgress: (info) => {
+            if (!abortCtrl.signal.aborted) {
+              setScriptSyncStatus({
+                phase: info.stage,
+                mode: 'ai',
+                progressPct: info.progress,
+                detail: info.detail,
+              });
+            }
+          },
+        });
+
+        if (abortCtrl.signal.aborted) return;
+
+        const recWords = extractRecognizedWordsFromCues(transcribed);
+        if (recWords.length > 0) {
+          recognizedWordsCacheRef.current.set(currentAudioWordsCacheKey, recWords);
+          setAiWordsCacheTick((v) => v + 1);
+          const aligned = alignScriptToRecognizedWords(cleanScript, recWords, {
+            speechSegments,
+            totalDurationSec: effectiveDur,
+            maxCharsPerCue: 58,
+            energyValleysSec: energyValleys,
+          });
+          handleUpdateActiveSubtitleCues(aligned);
+          handleUpdateSubtitleStyle({ enabled: true });
+          setScriptSyncStatus({
+            phase: 'done',
+            mode: 'ai',
+            cueCount: aligned.length,
+            detail: `${aligned.length} sous-titre${aligned.length > 1 ? 's' : ''} calé${aligned.length > 1 ? 's' : ''} mot à mot sur la voix !`,
+          });
+        } else {
+          setScriptSyncStatus({
+            phase: 'done',
+            mode: 'vad',
+            cueCount: vadCues.length,
+            detail: `${vadCues.length} sous-titre${vadCues.length > 1 ? 's' : ''} synchronisé${vadCues.length > 1 ? 's' : ''} sur les pauses audio`,
+          });
+        }
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === 'AbortError') {
+          setScriptSyncStatus({ phase: 'idle' });
+          return;
+        }
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Impossible de synchroniser ce script sur la piste audio.';
+        setScriptSyncStatus({
+          phase: 'error',
+          detail: message,
+        });
+      }
+    },
+    [
+      subtitleVadAudioSource,
+      currentAudioWordsCacheKey,
+      activeTimeline.totalDurationSec,
+      subtitleStyle.language,
+      handleUpdateActiveSubtitleCues,
+      handleUpdateSubtitleStyle,
+    ]
+  );
+
+  const activeVideoScriptText = useMemo(() => {
+    if (isVoiceNoteMode) {
+      if (!isVoiceNoteQuranSource || voiceNoteConfig.quranDisplayMode === 'custom_message') {
+        return voiceNoteConfig.messageText;
+      }
+      return '';
+    }
+    if (!isQuizMode) {
+      return customOverlayText;
+    }
+    return '';
+  }, [
+    isVoiceNoteMode,
+    isVoiceNoteQuranSource,
+    voiceNoteConfig.quranDisplayMode,
+    voiceNoteConfig.messageText,
+    isQuizMode,
+    customOverlayText,
   ]);
 
   const quizRenderConfig: QuizCanvasRenderConfig = useMemo(
@@ -4662,6 +5012,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           subtitleStyle={subtitleStyle}
           onChangeSubtitleStyle={handleUpdateSubtitleStyle}
           onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+          defaultVideoScriptText={activeVideoScriptText}
+          hasAudioForSubtitles={subtitleVadAudioSource.hasAudio}
+          autoSyncSubtitlesOnPaste={autoSyncSubtitlesOnPaste}
+          onToggleAutoSyncSubtitlesOnPaste={handleToggleAutoSyncSubtitlesOnPaste}
+          onSyncScriptToSubtitles={handleSyncScriptToSubtitles}
+          onCancelScriptSync={handleCancelScriptSync}
+          scriptSyncStatus={scriptSyncStatus}
+          hasCachedAiWords={hasCachedAiWords}
           onJumpToMedia={() => {
             setIsInspectorCollapsed(false);
             setRightTab('media');
@@ -4856,9 +5214,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
         vadAudioSource={subtitleVadAudioSource}
         onLiveInterimTextChange={setLiveSubtitleInterimText}
-        defaultScriptText={
-          isVoiceNoteMode && !isVoiceNoteQuranSource ? voiceNoteConfig.messageText : ''
-        }
+        defaultScriptText={activeVideoScriptText}
+        onSyncScriptToSubtitles={handleSyncScriptToSubtitles}
+        onCacheRecognizedCues={handleCacheRecognizedCues}
+        hasCachedAiWords={hasCachedAiWords}
+        scriptSyncStatus={scriptSyncStatus}
+        onCancelScriptSync={handleCancelScriptSync}
+        autoSyncOnPaste={autoSyncSubtitlesOnPaste}
+        onToggleAutoSyncOnPaste={handleToggleAutoSyncSubtitlesOnPaste}
       />
     </div>
   );

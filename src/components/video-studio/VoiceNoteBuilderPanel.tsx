@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
+  AlertCircle,
   AudioLines,
   BookOpen,
   Captions,
@@ -13,9 +15,12 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  Square,
   Trash2,
   Upload,
+  Wand2,
 } from 'lucide-react';
+import type { ScriptSubtitleSyncStatus } from './SubtitleStudioDrawer';
 import { ALL_114_SURAHS } from '../../data/quranSurahs';
 import { RECITERS } from '../../data/islamicData';
 import { Reciter } from '../../types';
@@ -131,6 +136,16 @@ interface VoiceNoteBuilderPanelProps {
   subtitleCount?: number;
   subtitlesEnabled?: boolean;
   onOpenSubtitlesDrawer?: () => void;
+  hasAudioForSubtitles?: boolean;
+  autoSyncSubtitlesOnPaste?: boolean;
+  onToggleAutoSyncSubtitlesOnPaste?: () => void;
+  onSyncScriptToSubtitles?: (
+    scriptText: string,
+    mode: 'auto' | 'vad' | 'ai'
+  ) => Promise<void> | void;
+  onCancelScriptSync?: () => void;
+  scriptSyncStatus?: ScriptSubtitleSyncStatus;
+  hasCachedAiWords?: boolean;
 }
 
 export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
@@ -161,8 +176,16 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   subtitleCount = 0,
   subtitlesEnabled = true,
   onOpenSubtitlesDrawer,
+  hasAudioForSubtitles = false,
+  autoSyncSubtitlesOnPaste = true,
+  onToggleAutoSyncSubtitlesOnPaste,
+  onSyncScriptToSubtitles,
+  onCancelScriptSync,
+  scriptSyncStatus,
+  hasCachedAiWords = false,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const justPastedMessageRef = useRef<boolean>(false);
   const vn = normalizeVoiceNoteConfig(config);
   const isQuranSource = vn.audioSource === 'quran';
   const primarySel = selectedSurahs[0];
@@ -890,10 +913,151 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               data-testid="voice-note-message-input"
               aria-label="Message affiché sur la vidéo"
               value={vn.messageText}
-              onChange={(e) => onChangeConfig({ messageText: e.target.value })}
-              placeholder="Écrivez votre texte, citation ou discours de n’importe quelle longueur..."
+              onPaste={() => {
+                justPastedMessageRef.current = true;
+              }}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                onChangeConfig({ messageText: nextVal });
+                if (justPastedMessageRef.current) {
+                  justPastedMessageRef.current = false;
+                  if (
+                    autoSyncSubtitlesOnPaste &&
+                    hasAudioForSubtitles &&
+                    nextVal.trim().length >= 3
+                  ) {
+                    void onSyncScriptToSubtitles?.(nextVal, 'auto');
+                  }
+                }
+              }}
+              placeholder="Collez ou écrivez votre script ici : les sous-titres peuvent être remplis et calés automatiquement sur l’audio..."
               className="w-full min-h-[96px] max-h-[260px] px-3.5 py-2.5 rounded-2xl studio-input-inset text-xs sm:text-sm text-[#1F2421] leading-relaxed resize-y"
             />
+
+            {/* Auto-Fill & Sync Subtitles from Video Script */}
+            {onSyncScriptToSubtitles && (
+              <div
+                data-testid="voice-note-subtitle-sync-card"
+                className="rounded-2xl bg-[#F4F2EC] border border-[#CECBC2] p-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
+                    <Captions className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                    <span>Sous-titres depuis ce script</span>
+                  </span>
+                  {onToggleAutoSyncSubtitlesOnPaste && (
+                    <button
+                      type="button"
+                      data-testid="voice-note-auto-sub-toggle"
+                      aria-pressed={autoSyncSubtitlesOnPaste}
+                      onClick={onToggleAutoSyncSubtitlesOnPaste}
+                      className={`h-6 px-2.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                        autoSyncSubtitlesOnPaste
+                          ? 'studio-pill-mint'
+                          : 'studio-pill-raised text-[#565C58]'
+                      }`}
+                    >
+                      {autoSyncSubtitlesOnPaste && <Check className="w-2.5 h-2.5" />}
+                      <span>Auto au collage</span>
+                    </button>
+                  )}
+                </div>
+
+                {!hasAudioForSubtitles ? (
+                  <div className="text-[10.5px] text-[#784A14] bg-[#FFF8EB] border border-[#D4A373]/40 rounded-xl px-2.5 py-1.5">
+                    Importez d’abord un audio ou une vidéo sonore pour caler ce script au bon moment.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="voice-note-sync-subtitles-ai-btn"
+                      disabled={
+                        !vn.messageText.trim() ||
+                        scriptSyncStatus?.phase === 'loading_model' ||
+                        scriptSyncStatus?.phase === 'transcribing' ||
+                        scriptSyncStatus?.phase === 'syncing_vad'
+                      }
+                      onClick={() => void onSyncScriptToSubtitles(vn.messageText, 'ai')}
+                      className="flex-1 min-w-[165px] h-8 px-3 rounded-xl studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {scriptSyncStatus?.phase === 'loading_model' ||
+                      scriptSyncStatus?.phase === 'transcribing' ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          <span>Calage vocal ({scriptSyncStatus.progressPct ?? 0}%)...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {hasCachedAiWords
+                              ? 'Remplir mot à mot (Instantané)'
+                              : 'Remplir & caler sur la voix (IA)'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+
+                    {scriptSyncStatus?.phase === 'loading_model' ||
+                    scriptSyncStatus?.phase === 'transcribing' ? (
+                      onCancelScriptSync && (
+                        <button
+                          type="button"
+                          onClick={onCancelScriptSync}
+                          className="h-8 px-2.5 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>Annuler</span>
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="voice-note-sync-subtitles-vad-btn"
+                        disabled={!vn.messageText.trim() || scriptSyncStatus?.phase === 'syncing_vad'}
+                        onClick={() => void onSyncScriptToSubtitles(vn.messageText, 'vad')}
+                        className="h-8 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="Calage instantané sur les pauses de la voix"
+                      >
+                        <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
+                        <span>Rapide (Pauses)</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {scriptSyncStatus &&
+                  scriptSyncStatus.phase !== 'idle' &&
+                  scriptSyncStatus.detail && (
+                    <div
+                      className={`rounded-xl px-2.5 py-1.5 text-[10.5px] font-semibold flex items-center justify-between gap-2 ${
+                        scriptSyncStatus.phase === 'error'
+                          ? 'bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B]'
+                          : 'bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                        {scriptSyncStatus.phase === 'error' ? (
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{scriptSyncStatus.detail}</span>
+                      </span>
+                      {onOpenSubtitlesDrawer && subtitleCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={onOpenSubtitlesDrawer}
+                          className="text-[10px] font-bold underline shrink-0 cursor-pointer"
+                        >
+                          Éditer ({subtitleCount})
+                        </button>
+                      )}
+                    </div>
+                  )}
+              </div>
+            )}
 
             {/* Long Text Flow + Unobtrusive Placement + Discretion */}
             <div className="space-y-2.5 pt-1">

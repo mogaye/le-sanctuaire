@@ -73,13 +73,23 @@ import {
 
 type SubtitleCreatorTab = 'vad' | 'manual' | 'live';
 
+export interface ScriptSubtitleSyncStatus {
+  phase: 'idle' | 'syncing_vad' | 'loading_model' | 'transcribing' | 'done' | 'error';
+  mode?: 'vad' | 'ai';
+  progressPct?: number;
+  detail?: string;
+  cueCount?: number;
+}
+
 export interface VadAudioSourceInfo {
   label: string;
   hasAudio: boolean;
   totalDurationSec: number;
+  cacheKey?: string;
   detectSpeechSegments: (
     options: VadAnalysisOptions
   ) => Promise<Array<{ startSec: number; endSec: number }>>;
+  detectEnergyValleys?: () => Promise<number[]>;
   extractTimelineAudioSlices?: () => Promise<TimelineAudioSlice[]>;
 }
 
@@ -96,6 +106,20 @@ interface SubtitleStudioDrawerProps {
   vadAudioSource: VadAudioSourceInfo;
   onLiveInterimTextChange?: (interimText: string) => void;
   defaultScriptText?: string;
+  onSyncScriptToSubtitles?: (
+    scriptText: string,
+    mode: 'auto' | 'vad' | 'ai',
+    opts?: {
+      vadOptions?: VadAnalysisOptions;
+      whisperQuality?: WhisperQualityPreset;
+    }
+  ) => Promise<void> | void;
+  onCacheRecognizedCues?: (cues: SubtitleCue[]) => void;
+  hasCachedAiWords?: boolean;
+  scriptSyncStatus?: ScriptSubtitleSyncStatus;
+  onCancelScriptSync?: () => void;
+  autoSyncOnPaste?: boolean;
+  onToggleAutoSyncOnPaste?: () => void;
 }
 
 interface CueTimeFieldProps {
@@ -160,6 +184,13 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
   vadAudioSource,
   onLiveInterimTextChange,
   defaultScriptText = '',
+  onSyncScriptToSubtitles,
+  onCacheRecognizedCues,
+  hasCachedAiWords = false,
+  scriptSyncStatus,
+  onCancelScriptSync,
+  autoSyncOnPaste = true,
+  onToggleAutoSyncOnPaste,
 }) => {
   const [activeTab, setActiveTab] = useState<SubtitleCreatorTab>('vad');
   const [manualDraftText, setManualDraftText] = useState('');
@@ -173,9 +204,11 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
   const [transcribeErrorMsg, setTranscribeErrorMsg] = useState<string | null>(null);
   const transcribeAbortRef = useRef<AbortController | null>(null);
 
-  // VAD Script Sync State
-  const [showVadScriptPanel, setShowVadScriptPanel] = useState(false);
+  // VAD & Forced Script Sync State (expanded by default so pasting script is immediate)
+  const [showVadScriptPanel, setShowVadScriptPanel] = useState(true);
   const [scriptText, setScriptText] = useState(defaultScriptText);
+  const lastSyncedDefaultRef = useRef<string>(defaultScriptText);
+  const justPastedScriptRef = useRef<boolean>(false);
   const [vadOptions, setVadOptions] = useState<VadAnalysisOptions>(DEFAULT_VAD_OPTIONS);
   const [isAnalyzingVad, setIsAnalyzingVad] = useState(false);
   const [vadStatusMsg, setVadStatusMsg] = useState<string | null>(null);
@@ -204,7 +237,12 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (defaultScriptText && !scriptText.trim()) {
+    const prevDefault = lastSyncedDefaultRef.current;
+    lastSyncedDefaultRef.current = defaultScriptText;
+    if (
+      defaultScriptText &&
+      (!scriptText.trim() || scriptText.trim() === prevDefault.trim())
+    ) {
       setScriptText(defaultScriptText);
     }
   }, [defaultScriptText]);
@@ -527,6 +565,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
       }
 
       onChangeCues(generated);
+      onCacheRecognizedCues?.(generated);
       onChangeStyle({ enabled: true });
       setTranscribeStatusMsg(
         `${generated.length} sous-titre${generated.length > 1 ? 's' : ''} extrait${generated.length > 1 ? 's' : ''} directement de l’audio !`
@@ -551,9 +590,42 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
   };
 
   // =========================================================================
-  // WEB AUDIO VAD SCRIPT ALIGNMENT
+  // SCRIPT-TO-AUDIO & VAD ALIGNMENT
   // =========================================================================
-  const handleRunVadAlignment = async (mode: 'script' | 'empty_slots') => {
+  const isExternalSyncBusy =
+    scriptSyncStatus?.phase === 'syncing_vad' ||
+    scriptSyncStatus?.phase === 'loading_model' ||
+    scriptSyncStatus?.phase === 'transcribing';
+
+  const handleRunExactScriptSync = async (overrideText?: string) => {
+    const targetScript = (overrideText ?? scriptText).trim();
+    setVadErrorMsg(null);
+    setVadStatusMsg(null);
+    if (!vadAudioSource.hasAudio) {
+      setVadErrorMsg(
+        'Aucun audio ou vidéo avec piste sonore chargé pour le moment. Importez un audio ou sélectionnez une récitation.'
+      );
+      return;
+    }
+    if (!targetScript) {
+      setVadErrorMsg('Collez d’abord votre script pour remplir et synchroniser les sous-titres.');
+      return;
+    }
+    if (onSyncScriptToSubtitles) {
+      await onSyncScriptToSubtitles(targetScript, 'ai', {
+        vadOptions,
+        whisperQuality,
+      });
+      return;
+    }
+    await handleRunVadAlignment('script', targetScript);
+  };
+
+  const handleRunVadAlignment = async (
+    mode: 'script' | 'empty_slots',
+    overrideText?: string
+  ) => {
+    const targetScript = overrideText ?? scriptText;
     setVadErrorMsg(null);
     setVadStatusMsg(null);
     if (!vadAudioSource.hasAudio) {
@@ -563,25 +635,40 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
       return;
     }
 
-    if (mode === 'script' && !scriptText.trim()) {
+    if (mode === 'script' && !targetScript.trim()) {
       setVadErrorMsg(
-        'Collez votre script ci-dessus ou cliquez sur « Générer segments vides ».'
+        'Collez votre script ci-dessus ou cliquez sur « Segments vides (VAD) ».'
       );
+      return;
+    }
+
+    if (mode === 'script' && onSyncScriptToSubtitles) {
+      await onSyncScriptToSubtitles(targetScript, 'vad', {
+        vadOptions,
+        whisperQuality,
+      });
       return;
     }
 
     setIsAnalyzingVad(true);
     try {
-      const speechSegments = await vadAudioSource.detectSpeechSegments(vadOptions);
+      const [speechSegments, energyValleys] = await Promise.all([
+        vadAudioSource.detectSpeechSegments(vadOptions),
+        vadAudioSource.detectEnergyValleys
+          ? vadAudioSource.detectEnergyValleys().catch(() => [])
+          : Promise.resolve([]),
+      ]);
       const effectiveDur = Math.max(
         totalDurationSec,
         vadAudioSource.totalDurationSec,
         speechSegments[speechSegments.length - 1]?.endSec || 0
       );
       const generated = alignScriptToSpeechSegments(
-        mode === 'script' ? scriptText : '',
+        mode === 'script' ? targetScript : '',
         speechSegments,
-        effectiveDur
+        effectiveDur,
+        58,
+        { energyValleysSec: energyValleys }
       );
 
       if (generated.length === 0) {
@@ -838,20 +925,250 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
             </section>
           )}
 
-          {/* TAB 2: DIRECT AUDIO TRANSCRIPTION + OPTIONAL VAD SCRIPT SYNC */}
+          {/* TAB 2: SCRIPT-TO-AUDIO SYNC & DIRECT AUDIO TRANSCRIPTION */}
           {activeTab === 'vad' && (
             <section
               data-testid="subtitle-panel-vad"
               className="rounded-2xl studio-surface-raised p-3 space-y-3"
             >
-              {/* Primary Card: Direct Speech-to-Text from Loaded Audio / Video */}
-              <div className="space-y-2.5">
+              {/* Primary Card 1: Script Pasted on Video / Drawer -> Auto-Fill Subtitles at Exact Audio Moments */}
+              <div>
+                <button
+                  type="button"
+                  data-testid="subtitle-toggle-vad-script-btn"
+                  onClick={() => setShowVadScriptPanel((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 py-0.5 text-xs font-bold text-[#1F2421] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                    <span>Coller le script → Remplir les sous-titres sur l’audio</span>
+                  </span>
+                  {showVadScriptPanel ? (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0 text-[#565C58]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#565C58]" />
+                  )}
+                </button>
+
+                {showVadScriptPanel && (
+                  <div className="mt-2.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] text-[#565C58] leading-snug">
+                        Collez votre texte ici (ou dans la partie vidéo) pour placer chaque phrase au bon moment de la voix.
+                      </span>
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        {defaultScriptText.trim() && scriptText.trim() !== defaultScriptText.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setScriptText(defaultScriptText)}
+                            className="h-6 px-2 rounded-full bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-bold hover:bg-[#DBEAFE] cursor-pointer whitespace-nowrap"
+                          >
+                            Charger texte vidéo
+                          </button>
+                        )}
+                        {onToggleAutoSyncOnPaste && (
+                          <button
+                            type="button"
+                            data-testid="subtitle-auto-sync-paste-toggle"
+                            aria-pressed={autoSyncOnPaste}
+                            onClick={onToggleAutoSyncOnPaste}
+                            className={`h-6 px-2 rounded-full text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                              autoSyncOnPaste
+                                ? 'studio-pill-mint'
+                                : 'studio-pill-raised text-[#565C58]'
+                            }`}
+                          >
+                            {autoSyncOnPaste && <Check className="w-2.5 h-2.5" />}
+                            <span>Auto au collage</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={4}
+                      data-testid="subtitle-vad-script-input"
+                      value={scriptText}
+                      onPaste={() => {
+                        justPastedScriptRef.current = true;
+                      }}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setScriptText(nextVal);
+                        if (justPastedScriptRef.current) {
+                          justPastedScriptRef.current = false;
+                          if (autoSyncOnPaste && vadAudioSource.hasAudio && nextVal.trim().length >= 3) {
+                            if (onSyncScriptToSubtitles) {
+                              void onSyncScriptToSubtitles(nextVal, 'auto', {
+                                vadOptions,
+                                whisperQuality,
+                              });
+                            } else {
+                              void handleRunVadAlignment('script', nextVal);
+                            }
+                          }
+                        }
+                      }}
+                      placeholder="Collez ici tout le script de votre vidéo : chaque phrase et chaque mot seront placés au bon moment de l’audio..."
+                      className="w-full min-h-[86px] max-h-[200px] px-3 py-2 rounded-xl studio-input-inset text-xs text-[#1F2421] leading-relaxed resize-y"
+                    />
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="subtitle-sync-script-exact-btn"
+                        disabled={isExternalSyncBusy || isAnalyzingVad || !vadAudioSource.hasAudio || !scriptText.trim()}
+                        onClick={() => handleRunExactScriptSync()}
+                        className="flex-1 h-9 px-3 rounded-xl studio-pill-mint text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isExternalSyncBusy && scriptSyncStatus?.mode === 'ai' ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <span>Alignement vocal ({scriptSyncStatus.progressPct ?? 0}%)...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {hasCachedAiWords
+                                ? 'Caler mot à mot (Instantané)'
+                                : 'Caler mot à mot (Audio + Script)'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      {isExternalSyncBusy && onCancelScriptSync && (
+                        <button
+                          type="button"
+                          onClick={onCancelScriptSync}
+                          className="h-9 px-2.5 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>Annuler</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        data-testid="subtitle-vad-sync-script-btn"
+                        disabled={isAnalyzingVad || isExternalSyncBusy || !vadAudioSource.hasAudio}
+                        onClick={() => handleRunVadAlignment('script')}
+                        className="h-8 px-3 rounded-xl studio-pill-raised text-[11px] font-bold text-[#1F2421] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Activity className="w-3.5 h-3.5 shrink-0 text-[#1D4ED8]" />
+                        <span>{isAnalyzingVad ? 'Analyse...' : 'Calage rapide (Pauses)'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="subtitle-vad-empty-slots-btn"
+                        disabled={isAnalyzingVad || isExternalSyncBusy || !vadAudioSource.hasAudio}
+                        onClick={() => handleRunVadAlignment('empty_slots')}
+                        className="h-8 px-3 rounded-xl studio-pill-raised text-[11px] font-bold text-[#1F2421] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Scissors className="w-3.5 h-3.5 shrink-0 text-[#1D4ED8]" />
+                        <span>Segments vides (VAD)</span>
+                      </button>
+                    </div>
+
+                    {isExternalSyncBusy &&
+                      scriptSyncStatus?.mode === 'ai' &&
+                      typeof scriptSyncStatus.progressPct === 'number' && (
+                        <div className="rounded-xl studio-input-inset p-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#1F2421]">
+                            <span className="truncate">{scriptSyncStatus.detail}</span>
+                            <span className="font-mono tabular-nums text-[#1D4ED8]">
+                              {scriptSyncStatus.progressPct}%
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-[#D8D5CD] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#1D4ED8] transition-all duration-200"
+                              style={{ width: `${Math.max(4, Math.min(100, scriptSyncStatus.progressPct))}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                    <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-semibold text-[#565C58]">
+                          <span>Seuil parole</span>
+                          <span className="font-mono text-[#1F2421] tabular-nums">
+                            {Math.round(vadOptions.threshold * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          aria-label="Seuil de détection vocale"
+                          min={0.01}
+                          max={0.22}
+                          step={0.005}
+                          value={vadOptions.threshold}
+                          onChange={(e) =>
+                            setVadOptions((prev) => ({
+                              ...prev,
+                              threshold: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full studio-range-mint cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-semibold text-[#565C58]">
+                          <span>Durée min</span>
+                          <span className="font-mono text-[#1F2421] tabular-nums">
+                            {vadOptions.minSpeechSec.toFixed(2)}s
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          aria-label="Durée minimale d'un segment parlé"
+                          min={0.15}
+                          max={1.2}
+                          step={0.05}
+                          value={vadOptions.minSpeechSec}
+                          onChange={(e) =>
+                            setVadOptions((prev) => ({
+                              ...prev,
+                              minSpeechSec: Number(e.target.value),
+                              minSilenceSec: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full studio-range-mint cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    {(vadStatusMsg || (scriptSyncStatus?.phase === 'done' && scriptSyncStatus.detail)) && (
+                      <div className="rounded-xl px-3 py-2 bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A] text-[11px] font-semibold flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>{vadStatusMsg || scriptSyncStatus?.detail}</span>
+                      </div>
+                    )}
+
+                    {(vadErrorMsg || (scriptSyncStatus?.phase === 'error' && scriptSyncStatus.detail)) && (
+                      <div className="rounded-xl px-3 py-2 bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[11px] font-semibold flex items-start gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{vadErrorMsg || scriptSyncStatus?.detail}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Card 2: Direct Speech-to-Text without Script (Whisper ONNX) */}
+              <div className="pt-2.5 border-t border-[#D4D1C8] space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-bold text-[#1F2421] flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                    <span>Extraction exacte depuis l’audio</span>
+                    <span>Ou transcrire sans script depuis l’audio</span>
                   </div>
-                  <span className="text-[10.5px] font-semibold text-[#1D4ED8] truncate max-w-[155px]">
+                  <span className="text-[10.5px] font-semibold text-[#1D4ED8] truncate max-w-[140px]">
                     {vadAudioSource.hasAudio ? vadAudioSource.label : 'Aucun audio'}
                   </span>
                 </div>
@@ -862,7 +1179,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                   </div>
                 ) : (
                   <p className="text-[11px] text-[#565C58] leading-relaxed">
-                    Écoute directement la piste audio chargée ({formatSubtitleCompactTime(vadAudioSource.totalDurationSec)}) et extrait mot pour mot les sous-titres synchronisés en <strong>{style.language.startsWith('en') ? 'anglais' : 'français'}</strong>, 100 % dans votre navigateur.
+                    Écoute la piste audio ({formatSubtitleCompactTime(vadAudioSource.totalDurationSec)}) et écrit les sous-titres automatiquement en <strong>{style.language.startsWith('en') ? 'anglais' : 'français'}</strong>.
                   </p>
                 )}
 
@@ -898,16 +1215,16 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                     data-testid="subtitle-auto-transcribe-btn"
                     disabled={isTranscribingAudio || !vadAudioSource.hasAudio}
                     onClick={handleRunDirectAudioTranscription}
-                    className="flex-1 h-10 px-4 rounded-xl studio-pill-mint text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="flex-1 h-9 px-4 rounded-xl studio-pill-raised text-xs font-bold text-[#1F2421] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isTranscribingAudio ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#1D4ED8]" />
                         <span>Transcription en cours...</span>
                       </>
                     ) : (
                       <>
-                        <AudioLines className="w-4 h-4 shrink-0" />
+                        <AudioLines className="w-4 h-4 shrink-0 text-[#1D4ED8]" />
                         <span>Transcrire l’audio exactement</span>
                       </>
                     )}
@@ -918,7 +1235,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                       type="button"
                       data-testid="subtitle-auto-transcribe-cancel-btn"
                       onClick={handleCancelAudioTranscription}
-                      className="h-10 px-3 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="h-9 px-3 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Square className="w-3.5 h-3.5 fill-current" />
                       <span>Annuler</span>
@@ -954,143 +1271,6 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                   <div className="rounded-xl px-3 py-2 bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[11px] font-semibold flex items-start gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>{transcribeErrorMsg}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Collapsible Secondary Option: Paste a Script & Sync with VAD */}
-              <div className="pt-2 border-t border-[#D4D1C8]">
-                <button
-                  type="button"
-                  data-testid="subtitle-toggle-vad-script-btn"
-                  onClick={() => setShowVadScriptPanel((prev) => !prev)}
-                  className="w-full flex items-center justify-between gap-2 py-1 text-[11px] font-bold text-[#4F5551] hover:text-[#1F2421] cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Activity className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                    <span>Ou caler un script déjà rédigé (VAD)</span>
-                  </span>
-                  {showVadScriptPanel ? (
-                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                </button>
-
-                {showVadScriptPanel && (
-                  <div className="mt-2.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold text-[#565C58]">
-                        Synchronisation sur texte collé
-                      </span>
-                      {defaultScriptText.trim() && scriptText.trim() !== defaultScriptText.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setScriptText(defaultScriptText)}
-                          className="text-[10px] font-bold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap"
-                        >
-                          Charger texte
-                        </button>
-                      )}
-                    </div>
-
-                    <textarea
-                      rows={3}
-                      data-testid="subtitle-vad-script-input"
-                      value={scriptText}
-                      onChange={(e) => setScriptText(e.target.value)}
-                      placeholder="Collez ici un texte/script déjà écrit pour le caler sur les zones de parole détectées..."
-                      className="w-full min-h-[72px] max-h-[180px] px-3 py-2 rounded-xl studio-input-inset text-xs text-[#1F2421] leading-relaxed resize-y"
-                    />
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#565C58]">
-                          <span>Seuil parole</span>
-                          <span className="font-mono text-[#1F2421] tabular-nums">
-                            {Math.round(vadOptions.threshold * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          aria-label="Seuil de détection vocale"
-                          min={0.01}
-                          max={0.22}
-                          step={0.005}
-                          value={vadOptions.threshold}
-                          onChange={(e) =>
-                            setVadOptions((prev) => ({
-                              ...prev,
-                              threshold: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full studio-range-mint cursor-pointer"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#565C58]">
-                          <span>Durée min</span>
-                          <span className="font-mono text-[#1F2421] tabular-nums">
-                            {vadOptions.minSpeechSec.toFixed(2)}s
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          aria-label="Durée minimale d'un segment parlé"
-                          min={0.15}
-                          max={1.2}
-                          step={0.05}
-                          value={vadOptions.minSpeechSec}
-                          onChange={(e) =>
-                            setVadOptions((prev) => ({
-                              ...prev,
-                              minSpeechSec: Number(e.target.value),
-                              minSilenceSec: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full studio-range-mint cursor-pointer"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        data-testid="subtitle-vad-sync-script-btn"
-                        disabled={isAnalyzingVad || !vadAudioSource.hasAudio}
-                        onClick={() => handleRunVadAlignment('script')}
-                        className="h-9 px-3 rounded-xl studio-pill-mint text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isAnalyzingVad ? 'Analyse...' : 'Caler le script'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="subtitle-vad-empty-slots-btn"
-                        disabled={isAnalyzingVad || !vadAudioSource.hasAudio}
-                        onClick={() => handleRunVadAlignment('empty_slots')}
-                        className="h-9 px-3 rounded-xl studio-pill-raised text-[11.5px] font-bold text-[#1F2421] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Scissors className="w-3.5 h-3.5 shrink-0 text-[#1D4ED8]" />
-                        <span>Segments vides (VAD)</span>
-                      </button>
-                    </div>
-
-                    {vadStatusMsg && (
-                      <div className="rounded-xl px-3 py-2 bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A] text-[11px] font-semibold flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                        <span>{vadStatusMsg}</span>
-                      </div>
-                    )}
-
-                    {vadErrorMsg && (
-                      <div className="rounded-xl px-3 py-2 bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[11px] font-semibold flex items-start gap-1.5">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>{vadErrorMsg}</span>
-                      </div>
-                    )}
                   </div>
                 )}
               </div>

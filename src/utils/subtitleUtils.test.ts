@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  alignScriptToRecognizedWords,
   alignScriptToSpeechSegments,
   applySubtitleDesignTemplate,
   applySubtitleTimeOffset,
   buildSpeechRecognitionWindows,
   DEFAULT_SUBTITLE_STYLE,
+  detectEnergyValleysFromPcm,
   detectSpeechSegmentsFromPcm,
+  extractRecognizedWordsFromCues,
   findActiveSubtitleCues,
   formatSubtitleTimestampSrt,
   formatSubtitleTimestampVtt,
@@ -282,4 +285,122 @@ test('Word-level cue states, VAD boundary snapping, and cue merging', () => {
   assert.equal(merged[0].endSec, 4.35);
   assert.equal(merged[0].text, 'Premier Second');
 });
+
+test('Energy valley detection locates micro-pauses inside continuous speech and snaps alignment boundaries', () => {
+  const sampleRate = 8000;
+  const totalSec = 5;
+  const samples = new Float32Array(sampleRate * totalSec);
+
+  // Continuous speech from 0.3s to 4.7s with a brief breath dip centered around 2.45s (150ms low energy)
+  for (let i = Math.floor(0.3 * sampleRate); i < Math.floor(4.7 * sampleRate); i++) {
+    const t = i / sampleRate;
+    const inBreathDip = t >= 2.38 && t <= 2.52;
+    const amp = inBreathDip ? 0.02 : 0.28;
+    samples[i] = amp * Math.sin(2 * Math.PI * 340 * t);
+  }
+
+  const valleys = detectEnergyValleysFromPcm(samples, sampleRate);
+  assert.ok(valleys.length >= 1);
+  assert.ok(
+    valleys.some((v) => Math.abs(v - 2.45) <= 0.12),
+    `Expected energy valley near 2.45s, got: ${JSON.stringify(valleys)}`
+  );
+
+  const aligned = alignScriptToSpeechSegments(
+    'Première phrase importante du rappel. Deuxième phrase complète du discours.',
+    [{ startSec: 0.3, endSec: 4.7 }],
+    totalSec,
+    55,
+    { energyValleysSec: [2.45] }
+  );
+
+  assert.equal(aligned.length, 2);
+  assert.ok(Math.abs(aligned[0].endSec - 2.45) < 0.05);
+  assert.ok(Math.abs(aligned[1].startSec - 2.45) < 0.05);
+  assert.ok((aligned[0].words?.length ?? 0) >= 4);
+  assert.ok((aligned[1].words?.length ?? 0) >= 4);
+});
+
+test('Forced alignment matches exact pasted script to recognized Whisper words with French phonetics and apostrophes', () => {
+  const whisperCues = [
+    {
+      id: 'w_cue_1',
+      startSec: 1.0,
+      endSec: 6.0,
+      text: "La patience dans l islam est une lumiere precieuse.",
+      words: [
+        { text: 'La', startSec: 1.05, endSec: 1.2 },
+        { text: 'pacience', startSec: 1.22, endSec: 1.78 }, // misspelled phonetic ASR
+        { text: 'dans', startSec: 1.82, endSec: 2.05 },
+        { text: 'l', startSec: 2.06, endSec: 2.15 },
+        { text: 'islam', startSec: 2.16, endSec: 2.68 },
+        { text: 'est', startSec: 2.75, endSec: 2.95 },
+        { text: 'une', startSec: 2.98, endSec: 3.2 },
+        { text: 'lumiere', startSec: 3.25, endSec: 3.85 },
+        { text: 'precieuse', startSec: 3.9, endSec: 4.6 },
+      ],
+    },
+    {
+      id: 'w_cue_2',
+      startSec: 6.2,
+      endSec: 9.8,
+      text: 'Gardez espoir toujours.',
+      words: [
+        { text: 'Gardez', startSec: 6.3, endSec: 6.85 },
+        { text: 'espoir', startSec: 6.95, endSec: 7.7 },
+        { text: 'toujours', startSec: 7.8, endSec: 8.6 },
+      ],
+    },
+  ];
+
+  const recWords = extractRecognizedWordsFromCues(whisperCues);
+  assert.equal(recWords.length, 12);
+
+  const pastedScript =
+    "La patience dans l'islam est une lumière précieuse !\nGardez espoir toujours.";
+
+  const aligned = alignScriptToRecognizedWords(pastedScript, recWords, {
+    speechSegments: [
+      { startSec: 1.0, endSec: 4.7 },
+      { startSec: 6.2, endSec: 8.7 },
+    ],
+    totalDurationSec: 10.0,
+    maxCharsPerCue: 58,
+  });
+
+  assert.equal(aligned.length, 2);
+  // Preserves 100% of user's exact spelling, accentuation, apostrophes, and punctuation
+  assert.equal(aligned[0].text, "La patience dans l'islam est une lumière précieuse !");
+  assert.equal(aligned[1].text, 'Gardez espoir toujours.');
+
+  // Timestamps match exact audio moments
+  assert.ok(Math.abs(aligned[0].startSec - 1.05) <= 0.25);
+  assert.ok(Math.abs(aligned[0].endSec - 4.6) <= 0.25);
+  assert.ok(Math.abs(aligned[1].startSec - 6.3) <= 0.25);
+  assert.ok(Math.abs(aligned[1].endSec - 8.6) <= 0.25);
+
+  // Non-overlapping & monotonic word tokens
+  assert.ok(aligned[0].endSec <= aligned[1].startSec);
+  assert.equal(aligned[0].words?.length ?? 0, 9);
+  const islamWord = aligned[0].words?.find((w) => w.text === "l'islam");
+  assert.ok(islamWord);
+  assert.ok(islamWord!.startSec >= 2.0 && islamWord!.endSec <= 2.75);
+
+  // Fallback when zero recognized words match
+  const unmatchedFallback = alignScriptToRecognizedWords(
+    'Un texte complètement différent sans aucun mot commun.',
+    [{ text: 'xyzalpha', startSec: 2.0, endSec: 3.5 }],
+    {
+      speechSegments: [{ startSec: 1.5, endSec: 5.0 }],
+      totalDurationSec: 6.0,
+    }
+  );
+  assert.equal(unmatchedFallback.length, 1);
+  assert.equal(
+    unmatchedFallback[0].text,
+    'Un texte complètement différent sans aucun mot commun.'
+  );
+  assert.ok(unmatchedFallback[0].startSec >= 1.4 && unmatchedFallback[0].endSec <= 5.1);
+});
+
 
