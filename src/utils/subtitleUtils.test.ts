@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   alignScriptToSpeechSegments,
   applySubtitleTimeOffset,
+  buildSpeechRecognitionWindows,
   detectSpeechSegmentsFromPcm,
   findActiveSubtitleCues,
   formatSubtitleTimestampSrt,
   formatSubtitleTimestampVtt,
+  groupWhisperWordChunksIntoSubtitleCues,
+  isLikelyWhisperSilenceHallucination,
   parseSubtitleFileContent,
   parseSubtitleTimestamp,
+  resampleChannelArraysToMono16k,
   serializeSubtitlesToSrt,
   serializeSubtitlesToVtt,
   splitScriptIntoReadableChunks,
@@ -96,6 +100,25 @@ test('Web Audio VAD detects speech zones separated by silence', () => {
   assert.ok(Math.abs(segments[0].endSec - 2.0) < 0.08);
   assert.ok(Math.abs(segments[1].startSec - 3.5) < 0.08);
   assert.ok(Math.abs(segments[1].endSec - 5.2) < 0.08);
+
+  // Quiet phone voice recording (amplitude 0.02 -> RMS ~0.014) should still be detected
+  const quietSamples = new Float32Array(sampleRate * 4);
+  for (let i = Math.floor(0.4 * sampleRate); i < Math.floor(1.6 * sampleRate); i++) {
+    quietSamples[i] = 0.02 * Math.sin((2 * Math.PI * 300 * i) / sampleRate);
+  }
+  for (let i = Math.floor(2.3 * sampleRate); i < Math.floor(3.4 * sampleRate); i++) {
+    quietSamples[i] = 0.022 * Math.sin((2 * Math.PI * 300 * i) / sampleRate);
+  }
+  const quietSegs = detectSpeechSegmentsFromPcm(quietSamples, sampleRate, {
+    threshold: 0.035,
+    minSpeechSec: 0.25,
+    minSilenceSec: 0.25,
+  });
+  assert.equal(quietSegs.length, 2);
+
+  // Pure digital silence should return 0 speech segments
+  const silentSamples = new Float32Array(sampleRate * 2);
+  assert.equal(detectSpeechSegmentsFromPcm(silentSamples, sampleRate).length, 0);
 });
 
 test('Script splitting and automatic VAD alignment supports French & English scripts and empty templates', () => {
@@ -128,4 +151,58 @@ test('Script splitting and automatic VAD alignment supports French & English scr
   assert.equal(emptyTemplate.length, 2);
   assert.equal(emptyTemplate[0].text, 'Segment 1');
   assert.equal(emptyTemplate[1].startSec, 3.2);
+});
+
+test('16kHz mono resampling, speech recognition windowing, and Whisper word grouping', () => {
+  // Stereo 48kHz -> mono 16kHz downsampling
+  const sr = 48000;
+  const dur = 4;
+  const left = new Float32Array(sr * dur);
+  const right = new Float32Array(sr * dur);
+  for (let i = Math.floor(0.6 * sr); i < Math.floor(2.4 * sr); i++) {
+    const val = 0.25 * Math.sin((2 * Math.PI * 350 * i) / sr);
+    left[i] = val;
+    right[i] = val;
+  }
+  const mono16k = resampleChannelArraysToMono16k([left, right], sr, 0, dur);
+  assert.equal(mono16k.length, 16000 * dur);
+
+  const windows = buildSpeechRecognitionWindows([
+    {
+      samples16k: mono16k,
+      timelineStartSec: 1.5,
+      paceMultiplier: 1,
+      maxDurationSec: dur,
+    },
+  ]);
+  assert.equal(windows.length, 1);
+  assert.ok(windows[0].offsetTimelineSec >= 1.5);
+  assert.ok(windows[0].samples16k.length > 16000 * 1.5);
+
+  // Word-level chunks grouped naturally on sentence ending & pause
+  const cues = groupWhisperWordChunksIntoSubtitleCues(
+    [
+      { text: ' Bonjour', timestamp: [0.4, 0.7] },
+      { text: ' et', timestamp: [0.7, 0.85] },
+      { text: ' bienvenue', timestamp: [0.85, 1.3] },
+      { text: ' ici.', timestamp: [1.3, 1.8] },
+      { text: ' Peace', timestamp: [2.4, 2.7] },
+      { text: ' be', timestamp: [2.7, 2.9] },
+      { text: ' upon', timestamp: [2.9, 3.2] },
+      { text: ' you.', timestamp: [3.2, 3.8] },
+      { text: '...', timestamp: [4.0, 4.5] },
+    ],
+    { offsetSec: 1.0, maxEndSec: 5.5 }
+  );
+
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].text, 'Bonjour et bienvenue ici.');
+  assert.equal(cues[0].startSec, 1.4);
+  assert.equal(cues[0].endSec, 2.8);
+  assert.equal(cues[1].text, 'Peace be upon you.');
+  assert.equal(cues[1].startSec, 3.4);
+  assert.equal(cues[1].endSec, 4.8);
+
+  assert.equal(isLikelyWhisperSilenceHallucination("Merci d'avoir regardé !"), true);
+  assert.equal(isLikelyWhisperSilenceHallucination('Que la paix soit sur vous.'), false);
 });

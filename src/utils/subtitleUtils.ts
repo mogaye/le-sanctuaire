@@ -47,9 +47,9 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
 };
 
 export const DEFAULT_VAD_OPTIONS: VadAnalysisOptions = {
-  threshold: 0.045,
-  minSpeechSec: 0.28,
-  minSilenceSec: 0.28,
+  threshold: 0.035,
+  minSpeechSec: 0.25,
+  minSilenceSec: 0.25,
   mergeGapSec: 0.22,
 };
 
@@ -400,10 +400,22 @@ export function detectSpeechSegmentsFromPcm(
 
   sortedRms.sort((a, b) => a - b);
   const noiseFloor = sortedRms[Math.floor(sortedRms.length * 0.15)] || 0;
-  // Adaptive noise-floor guard: never let tiny background hiss trigger speech,
-  // while respecting user threshold on clean digital audio.
-  const onsetThreshold = Math.max(opts.threshold, noiseFloor * 1.65 + opts.threshold * 0.35);
-  const releaseThreshold = onsetThreshold * 0.68;
+  const p95Rms = sortedRms[Math.min(sortedRms.length - 1, Math.floor(sortedRms.length * 0.95))] || 0;
+
+  // Pure digital silence guard: never hallucinate speech in completely silent files
+  if (p95Rms < 0.0012) {
+    return [];
+  }
+
+  // Scale threshold relative to the recording's actual peak speech RMS so quiet phone memos
+  // (e.g. 0.015-0.04 RMS) still trigger cleanly while respecting the user's sensitivity slider.
+  const referenceScale = Math.min(1, p95Rms / 0.25);
+  const scaledThreshold = Math.max(0.002, opts.threshold * referenceScale);
+  const onsetThreshold = Math.max(
+    scaledThreshold,
+    noiseFloor * 1.55 + scaledThreshold * 0.35
+  );
+  const releaseThreshold = onsetThreshold * 0.65;
 
   const minSilenceFrames = Math.max(1, Math.round(opts.minSilenceSec / frameSec));
   const rawSegments: SpeechSegmentRange[] = [];
@@ -996,3 +1008,416 @@ export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConst
   };
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
+
+// =========================================================================
+// DIRECT AUDIO 16kHz EXTRACTION & WHISPER WORD-TIMESTAMP SUBTITLE GROUPING
+// =========================================================================
+
+export const WHISPER_TARGET_SAMPLE_RATE = 16000;
+
+export interface TimelineAudioSlice {
+  samples16k: Float32Array;
+  timelineStartSec: number;
+  paceMultiplier: number;
+  maxDurationSec: number;
+}
+
+export interface WhisperWindowChunk {
+  offsetTimelineSec: number;
+  paceMultiplier: number;
+  maxTimelineEndSec: number;
+  samples16k: Float32Array;
+}
+
+export interface WhisperWordChunkInput {
+  text: string;
+  timestamp: [number | null, number | null] | number[];
+}
+
+export function resampleChannelArraysToMono16k(
+  channelArrays: Float32Array[],
+  sourceSampleRate: number,
+  trimStartSec: number = 0,
+  maxRawDurationSec?: number
+): Float32Array {
+  if (!channelArrays || channelArrays.length === 0 || !Number.isFinite(sourceSampleRate) || sourceSampleRate <= 0) {
+    return new Float32Array(0);
+  }
+  const sourceLength = channelArrays[0]?.length || 0;
+  if (sourceLength === 0) return new Float32Array(0);
+
+  const startSample = Math.max(0, Math.min(sourceLength, Math.floor(Math.max(0, trimStartSec) * sourceSampleRate)));
+  const maxSamples =
+    typeof maxRawDurationSec === 'number' && maxRawDurationSec > 0
+      ? Math.floor(maxRawDurationSec * sourceSampleRate)
+      : sourceLength - startSample;
+  const rawLen = Math.max(0, Math.min(sourceLength - startSample, maxSamples));
+  if (rawLen === 0) return new Float32Array(0);
+
+  const numChannels = channelArrays.length;
+  const mono = new Float32Array(rawLen);
+  for (let c = 0; c < numChannels; c++) {
+    const ch = channelArrays[c];
+    const chLen = ch.length;
+    for (let i = 0; i < rawLen; i++) {
+      const srcIdx = startSample + i;
+      if (srcIdx < chLen) {
+        mono[i] += ch[srcIdx] / numChannels;
+      }
+    }
+  }
+
+  if (Math.round(sourceSampleRate) === WHISPER_TARGET_SAMPLE_RATE) {
+    return mono;
+  }
+
+  const ratio = sourceSampleRate / WHISPER_TARGET_SAMPLE_RATE;
+  const outLen = Math.max(1, Math.round(rawLen / ratio));
+  const out = new Float32Array(outLen);
+
+  for (let i = 0; i < outLen; i++) {
+    const srcPos = i * ratio;
+    const idx0 = Math.floor(srcPos);
+    const idx1 = Math.min(rawLen - 1, idx0 + 1);
+    const frac = srcPos - idx0;
+    out[i] = mono[idx0] * (1 - frac) + mono[idx1] * frac;
+  }
+  return out;
+}
+
+export function extract16kSliceFromAudioBuffer(
+  buffer: AudioBuffer,
+  trimStartSec: number = 0,
+  timelineStartSec: number = 0,
+  maxPlaybackDurationSec?: number,
+  paceMultiplier: number = 1
+): TimelineAudioSlice | null {
+  if (!buffer || buffer.length === 0 || buffer.sampleRate <= 0) return null;
+  const safePace = Math.max(0.25, paceMultiplier || 1);
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < Math.max(1, buffer.numberOfChannels); c++) {
+    channels.push(buffer.getChannelData(c));
+  }
+  const rawMaxDur =
+    typeof maxPlaybackDurationSec === 'number' && maxPlaybackDurationSec > 0
+      ? maxPlaybackDurationSec * safePace
+      : undefined;
+  const samples16k = resampleChannelArraysToMono16k(
+    channels,
+    buffer.sampleRate,
+    trimStartSec,
+    rawMaxDur
+  );
+  if (samples16k.length === 0) return null;
+  const playbackDur = samples16k.length / WHISPER_TARGET_SAMPLE_RATE / safePace;
+  return {
+    samples16k,
+    timelineStartSec: Math.max(0, timelineStartSec),
+    paceMultiplier: safePace,
+    maxDurationSec:
+      typeof maxPlaybackDurationSec === 'number' && maxPlaybackDurationSec > 0
+        ? Math.min(maxPlaybackDurationSec, playbackDur)
+        : playbackDur,
+  };
+}
+
+export function extract16kSlicesFromDecodedSequence(
+  items: Array<{
+    buffer: AudioBuffer | null;
+    trimStartSec?: number;
+    effectiveDurationSec?: number;
+  }>,
+  timeline: ContinuousTimeline,
+  paceMultiplier: number = 1
+): TimelineAudioSlice[] {
+  const slices: TimelineAudioSlice[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item?.buffer) continue;
+    const segMeta = timeline.segments[i];
+    const timelineStartSec = segMeta ? segMeta.startSec : 0;
+    const playbackCap = segMeta ? segMeta.durationSec : undefined;
+    const slice = extract16kSliceFromAudioBuffer(
+      item.buffer,
+      item.trimStartSec || 0,
+      timelineStartSec,
+      playbackCap,
+      paceMultiplier
+    );
+    if (slice) {
+      slices.push(slice);
+    }
+  }
+  return slices;
+}
+
+function findQuietestSplitSample(
+  samples: Float32Array,
+  sr: number,
+  minSec: number,
+  maxSec: number
+): number {
+  const startIdx = Math.max(0, Math.floor(minSec * sr));
+  const endIdx = Math.min(samples.length, Math.floor(maxSec * sr));
+  const frameLen = Math.max(160, Math.round(sr * 0.02));
+  let bestSample = endIdx;
+  let bestEnergy = Infinity;
+  for (let pos = startIdx; pos + frameLen <= endIdx; pos += frameLen) {
+    let sum = 0;
+    for (let j = pos; j < pos + frameLen; j++) {
+      const v = samples[j];
+      sum += v * v;
+    }
+    if (sum < bestEnergy) {
+      bestEnergy = sum;
+      bestSample = pos + Math.floor(frameLen / 2);
+    }
+  }
+  return bestSample;
+}
+
+export function buildSpeechRecognitionWindows(
+  slices: TimelineAudioSlice[],
+  maxWindowSec: number = 27,
+  padSec: number = 0.25
+): WhisperWindowChunk[] {
+  const sr = WHISPER_TARGET_SAMPLE_RATE;
+  const maxWin = Math.max(8, Math.min(29, maxWindowSec));
+  const windows: WhisperWindowChunk[] = [];
+
+  for (const slice of slices) {
+    const { samples16k, timelineStartSec, paceMultiplier, maxDurationSec } = slice;
+    if (!samples16k || samples16k.length < sr * 0.12) continue;
+
+    let maxAbs = 0;
+    for (let i = 0; i < samples16k.length; i++) {
+      const a = Math.abs(samples16k[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+    if (maxAbs < 0.0012) continue;
+
+    const rawDurSec = samples16k.length / sr;
+    const rawSpeech = detectSpeechSegmentsFromPcm(samples16k, sr, {
+      threshold: 0.014,
+      minSpeechSec: 0.14,
+      minSilenceSec: 0.35,
+      mergeGapSec: 0.95,
+    });
+
+    const paddedRanges: SpeechSegmentRange[] = [];
+    const baseRanges =
+      rawSpeech.length > 0 ? rawSpeech : [{ startSec: 0, endSec: rawDurSec }];
+
+    for (const seg of baseRanges) {
+      const s = Math.max(0, seg.startSec - padSec);
+      const e = Math.min(rawDurSec, seg.endSec + padSec);
+      if (e - s < 0.15) continue;
+      const last = paddedRanges[paddedRanges.length - 1];
+      if (last && s <= last.endSec + 0.35) {
+        last.endSec = Math.max(last.endSec, e);
+      } else {
+        paddedRanges.push({ startSec: s, endSec: e });
+      }
+    }
+
+    const safePace = Math.max(0.25, paceMultiplier || 1);
+    const sliceTimelineEnd = timelineStartSec + Math.max(0.1, maxDurationSec || rawDurSec / safePace);
+
+    for (const range of paddedRanges) {
+      let cursorSample = Math.max(0, Math.floor(range.startSec * sr));
+      const rangeEndSample = Math.min(samples16k.length, Math.ceil(range.endSec * sr));
+
+      while (cursorSample + Math.floor(sr * 0.12) < rangeEndSample) {
+        const remainingSec = (rangeEndSample - cursorSample) / sr;
+        let splitSample = rangeEndSample;
+        if (remainingSec > maxWin) {
+          splitSample = findQuietestSplitSample(
+            samples16k,
+            sr,
+            cursorSample / sr + maxWin * 0.72,
+            cursorSample / sr + maxWin
+          );
+          if (splitSample <= cursorSample + sr * 2) {
+            splitSample = Math.min(rangeEndSample, cursorSample + Math.floor(maxWin * sr));
+          }
+        }
+
+        const subSamples = samples16k.slice(cursorSample, splitSample);
+        const rawOffsetSec = cursorSample / sr;
+        windows.push({
+          offsetTimelineSec: Number((timelineStartSec + rawOffsetSec / safePace).toFixed(3)),
+          paceMultiplier: safePace,
+          maxTimelineEndSec: sliceTimelineEnd,
+          samples16k: subSamples,
+        });
+        cursorSample = splitSample;
+      }
+    }
+  }
+
+  return windows;
+}
+
+const WHISPER_HALLUCINATION_PATTERNS: RegExp[] = [
+  /^[\s.,!?;:…'"()\[\]{}\-–—_*♪♫~]+$/i,
+  /^\[?(?:musique|music|silence|applause|applaudissements|bruit|rires|laughter)\]?$/i,
+  /^sous[-\s]?titres\s+r[ée]alis[ée]s/i,
+  /^merci\s+d['’]avoir\s+regard[ée]/i,
+  /^amara\.org/i,
+  /^thank\s+you\s+for\s+watching/i,
+  /^thanks\s+for\s+watching/i,
+  /^please\s+subscribe/i,
+];
+
+export function isLikelyWhisperSilenceHallucination(text: string): boolean {
+  const clean = (text || '').trim();
+  if (!clean) return true;
+  return WHISPER_HALLUCINATION_PATTERNS.some((re) => re.test(clean));
+}
+
+export function groupWhisperWordChunksIntoSubtitleCues(
+  chunks: WhisperWordChunkInput[],
+  options?: {
+    offsetSec?: number;
+    paceMultiplier?: number;
+    maxEndSec?: number;
+    maxCharsPerCue?: number;
+    maxWordsPerCue?: number;
+    pauseSplitSec?: number;
+    maxCueDurationSec?: number;
+  }
+): SubtitleCue[] {
+  if (!Array.isArray(chunks) || chunks.length === 0) return [];
+
+  const offsetSec = Number.isFinite(options?.offsetSec) ? Number(options!.offsetSec) : 0;
+  const safePace = Math.max(0.25, options?.paceMultiplier || 1);
+  const maxEndSec =
+    typeof options?.maxEndSec === 'number' && options.maxEndSec > 0
+      ? options.maxEndSec
+      : Infinity;
+  const maxCharsPerCue = Math.max(20, Math.min(90, options?.maxCharsPerCue ?? 52));
+  const maxWordsPerCue = Math.max(2, Math.min(18, options?.maxWordsPerCue ?? 8));
+  const pauseSplitSec = Math.max(0.15, options?.pauseSplitSec ?? 0.45);
+  const maxCueDurationSec = Math.max(1.2, options?.maxCueDurationSec ?? 3.8);
+
+  const tokens: Array<{ text: string; startSec: number; endSec: number }> = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const ch = chunks[i];
+    const rawText = typeof ch?.text === 'string' ? ch.text.replace(/\s+/g, ' ').trim() : '';
+    if (!rawText) continue;
+
+    const tsStartRaw = Array.isArray(ch.timestamp) ? ch.timestamp[0] : null;
+    const tsEndRaw = Array.isArray(ch.timestamp) ? ch.timestamp[1] : null;
+    const rawStart =
+      typeof tsStartRaw === 'number' && Number.isFinite(tsStartRaw)
+        ? Math.max(0, tsStartRaw)
+        : tokens.length > 0
+        ? (tokens[tokens.length - 1].endSec - offsetSec) * safePace
+        : 0;
+    let rawEnd =
+      typeof tsEndRaw === 'number' && Number.isFinite(tsEndRaw)
+        ? Math.max(rawStart + 0.08, tsEndRaw)
+        : rawStart + 0.35;
+
+    const startSec = Math.min(maxEndSec, Math.max(0, offsetSec + rawStart / safePace));
+    const endSec = Math.min(maxEndSec, Math.max(startSec + 0.08, offsetSec + rawEnd / safePace));
+
+    // If Whisper returned a multi-word phrase chunk (e.g. fallback chunk mode), split gracefully into readable cues
+    const spaceWords = rawText.split(' ').filter(Boolean);
+    if (spaceWords.length > maxWordsPerCue || rawText.length > maxCharsPerCue) {
+      const subChunks = splitScriptIntoReadableChunks(rawText, maxCharsPerCue);
+      if (subChunks.length > 1) {
+        const totalChars = subChunks.reduce((acc, s) => acc + Math.max(1, s.length), 0);
+        let cur = startSec;
+        const span = Math.max(0.25, endSec - startSec);
+        for (let k = 0; k < subChunks.length; k++) {
+          const partDur = (Math.max(1, subChunks[k].length) / totalChars) * span;
+          const subEnd = k === subChunks.length - 1 ? endSec : cur + partDur;
+          tokens.push({
+            text: subChunks[k],
+            startSec: Number(cur.toFixed(3)),
+            endSec: Number(Math.max(cur + 0.12, subEnd).toFixed(3)),
+          });
+          cur = subEnd;
+        }
+        continue;
+      }
+    }
+
+    tokens.push({
+      text: rawText,
+      startSec: Number(startSec.toFixed(3)),
+      endSec: Number(endSec.toFixed(3)),
+    });
+  }
+
+  if (tokens.length === 0) return [];
+
+  const cues: SubtitleCue[] = [];
+  let currentWords: string[] = [];
+  let cueStart = tokens[0].startSec;
+  let cueEnd = tokens[0].endSec;
+
+  const flushCue = () => {
+    if (currentWords.length === 0) return;
+    const joined = currentWords
+      .join(' ')
+      .replace(/\s+([.,!?;:…])/g, '$1')
+      .replace(/(['’])\s+/g, '$1')
+      .trim();
+    if (!isLikelyWhisperSilenceHallucination(joined)) {
+      const safeStart = Number(Math.max(0, cueStart).toFixed(3));
+      const safeEnd = Number(
+        Math.min(maxEndSec, Math.max(safeStart + 0.25, cueEnd)).toFixed(3)
+      );
+      if (safeEnd > safeStart + 0.05) {
+        cues.push({
+          id: createSubtitleCueId(),
+          startSec: safeStart,
+          endSec: safeEnd,
+          text: joined,
+        });
+      }
+    }
+    currentWords = [];
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (currentWords.length === 0) {
+      currentWords.push(tok.text);
+      cueStart = tok.startSec;
+      cueEnd = tok.endSec;
+      continue;
+    }
+
+    const prevText = currentWords[currentWords.length - 1];
+    const endsSentence = /[.!?…؛؟]$/.test(prevText);
+    const endsClause = /[,;:]$/.test(prevText);
+    const pauseGap = tok.startSec - cueEnd;
+    const candidateLen = currentWords.join(' ').length + 1 + tok.text.length;
+    const candidateDur = tok.endSec - cueStart;
+
+    const shouldSplit =
+      pauseGap >= pauseSplitSec ||
+      endsSentence ||
+      (endsClause && currentWords.length >= 4) ||
+      currentWords.length >= maxWordsPerCue ||
+      candidateLen > maxCharsPerCue ||
+      candidateDur > maxCueDurationSec;
+
+    if (shouldSplit) {
+      flushCue();
+      currentWords.push(tok.text);
+      cueStart = tok.startSec;
+      cueEnd = tok.endSec;
+    } else {
+      currentWords.push(tok.text);
+      cueEnd = Math.max(cueEnd, tok.endSec);
+    }
+  }
+  flushCue();
+
+  return sortAndNormalizeSubtitleCues(cues);
+}
+

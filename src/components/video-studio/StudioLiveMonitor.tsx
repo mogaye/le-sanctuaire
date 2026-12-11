@@ -769,45 +769,51 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   };
 
   const renderTransportControls = (compactFullscreen = false) => (
-    <div className={`flex items-center gap-2 ${compactFullscreen ? 'flex-1 min-w-0' : ''}`}>
-      <button
-        type="button"
-        disabled={currentSegIdx <= 0 || isBufferingSim}
-        onClick={() => onJumpToSegmentIndex(currentSegIdx - 1)}
-        aria-label="Verset précédent"
-        className="w-8 h-8 rounded-full studio-pill-raised disabled:opacity-40 flex items-center justify-center cursor-pointer shrink-0 transition-all"
-      >
-        <ChevronLeft className="w-4 h-4 text-[#1F2421]" />
-      </button>
+    <div
+      className={`flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 ${
+        compactFullscreen ? 'flex-1 min-w-0' : ''
+      }`}
+    >
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          disabled={currentSegIdx <= 0 || isBufferingSim}
+          onClick={() => onJumpToSegmentIndex(currentSegIdx - 1)}
+          aria-label="Verset précédent"
+          className="w-8 h-8 rounded-full studio-pill-raised disabled:opacity-40 flex items-center justify-center cursor-pointer shrink-0 transition-all"
+        >
+          <ChevronLeft className="w-4 h-4 text-[#1F2421]" />
+        </button>
 
-      <button
-        type="button"
-        data-testid="studio-monitor-animate-btn"
-        disabled={isLoadingVerses || effectiveSegmentCount === 0 || isPreparingDownload}
-        onClick={onTogglePlay}
-        aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
-        className={`w-10 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition-all disabled:opacity-45 ${
-          isPlaying ? 'studio-pill-mint' : 'studio-pill-raised'
-        }`}
-      >
-        {isBufferingSim ? (
-          <Loader2 className="w-4 h-4 animate-spin text-[#13251D]" />
-        ) : isPlaying ? (
-          <Pause className="w-4 h-4 fill-current text-[#13251D]" />
-        ) : (
-          <Play className="w-4 h-4 fill-current ml-0.5 text-[#1F2421]" />
-        )}
-      </button>
+        <button
+          type="button"
+          data-testid="studio-monitor-animate-btn"
+          disabled={isLoadingVerses || effectiveSegmentCount === 0 || isPreparingDownload}
+          onClick={onTogglePlay}
+          aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
+          className={`w-10 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition-all disabled:opacity-45 ${
+            isPlaying ? 'studio-pill-mint' : 'studio-pill-raised'
+          }`}
+        >
+          {isBufferingSim ? (
+            <Loader2 className="w-4 h-4 animate-spin text-[#13251D]" />
+          ) : isPlaying ? (
+            <Pause className="w-4 h-4 fill-current text-[#13251D]" />
+          ) : (
+            <Play className="w-4 h-4 fill-current ml-0.5 text-[#1F2421]" />
+          )}
+        </button>
 
-      <button
-        type="button"
-        disabled={currentSegIdx >= effectiveSegmentCount - 1 || isBufferingSim}
-        onClick={() => onJumpToSegmentIndex(currentSegIdx + 1)}
-        aria-label="Segment suivant"
-        className="w-8 h-8 rounded-full studio-pill-raised disabled:opacity-40 flex items-center justify-center cursor-pointer shrink-0 transition-all"
-      >
-        <ChevronRight className="w-4 h-4 text-[#1F2421]" />
-      </button>
+        <button
+          type="button"
+          disabled={currentSegIdx >= effectiveSegmentCount - 1 || isBufferingSim}
+          onClick={() => onJumpToSegmentIndex(currentSegIdx + 1)}
+          aria-label="Segment suivant"
+          className="w-8 h-8 rounded-full studio-pill-raised disabled:opacity-40 flex items-center justify-center cursor-pointer shrink-0 transition-all"
+        >
+          <ChevronRight className="w-4 h-4 text-[#1F2421]" />
+        </button>
+      </div>
 
       <input
         type="range"
@@ -817,60 +823,63 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         step={0.01}
         value={Math.min(simTimeSec, Math.max(0.5, timeline.totalDurationSec))}
         onChange={(e) => onSeek(Number(e.target.value))}
-        className="flex-1 min-w-0 studio-range-mint cursor-pointer"
+        className="flex-1 min-w-[90px] studio-range-mint cursor-pointer"
       />
 
-      <span
-        data-testid="studio-monitor-time"
-        className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums whitespace-nowrap shrink-0"
-      >
-        {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(timeline.totalDurationSec)}
-      </span>
+      <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
+        <span
+          data-testid="studio-monitor-time"
+          className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums whitespace-nowrap shrink-0"
+        >
+          {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(timeline.totalDurationSec)}
+        </span>
 
-      {onOpenSubtitleDrawer && (
+        {onOpenSubtitleDrawer && (
+          <button
+            type="button"
+            data-testid="studio-open-subtitles-btn"
+            onClick={onOpenSubtitleDrawer}
+            aria-label="Ouvrir le panneau des sous-titres"
+            title="Sous-titres (Manuel, Auto VAD, En direct, SRT/VTT)"
+            className={`relative h-8 px-2.5 rounded-full flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-all text-[11px] font-bold ${
+              subtitleStyle?.enabled && subtitleCues.length > 0
+                ? 'studio-pill-mint'
+                : 'studio-pill-raised text-[#1F2421]'
+            }`}
+          >
+            <Captions className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xs:inline sm:hidden md:inline">CC</span>
+            {subtitleCues.length > 0 && (
+              <span className="text-[10px] font-mono tabular-nums">{subtitleCues.length}</span>
+            )}
+          </button>
+        )}
+
         <button
           type="button"
-          data-testid="studio-open-subtitles-btn"
-          onClick={onOpenSubtitleDrawer}
-          aria-label="Ouvrir le panneau des sous-titres"
-          title="Sous-titres (Manuel, Auto VAD, En direct, SRT/VTT)"
-          className={`relative h-8 px-2.5 rounded-full flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-all text-[11px] font-bold ${
-            subtitleStyle?.enabled && subtitleCues.length > 0
+          data-testid="studio-fullscreen-sim-btn"
+          onClick={() => setIsFullscreenSim((v) => !v)}
+          aria-label={
+            isFullscreenSim ? 'Quitter le plein écran' : 'Voir la vidéo en grand'
+          }
+          title={
+            isFullscreenSim
+              ? 'Quitter le plein écran'
+              : 'Voir en grand (PC / Téléphone / Tablette)'
+          }
+          className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition-all ${
+            isFullscreenSim
               ? 'studio-pill-mint'
               : 'studio-pill-raised text-[#1F2421]'
           }`}
         >
-          <Captions className="w-4 h-4 shrink-0" />
-          {subtitleCues.length > 0 && (
-            <span className="text-[10px] font-mono tabular-nums">{subtitleCues.length}</span>
+          {isFullscreenSim ? (
+            <Minimize2 className="w-4 h-4 text-[#13251D]" />
+          ) : (
+            <Maximize2 className="w-4 h-4 text-[#1F2421]" />
           )}
         </button>
-      )}
-
-      <button
-        type="button"
-        data-testid="studio-fullscreen-sim-btn"
-        onClick={() => setIsFullscreenSim((v) => !v)}
-        aria-label={
-          isFullscreenSim ? 'Quitter le plein écran' : 'Voir la vidéo en grand'
-        }
-        title={
-          isFullscreenSim
-            ? 'Quitter le plein écran'
-            : 'Voir en grand (PC / Téléphone / Tablette)'
-        }
-        className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition-all ${
-          isFullscreenSim
-            ? 'studio-pill-mint'
-            : 'studio-pill-raised text-[#1F2421]'
-        }`}
-      >
-        {isFullscreenSim ? (
-          <Minimize2 className="w-4 h-4 text-[#13251D]" />
-        ) : (
-          <Maximize2 className="w-4 h-4 text-[#1F2421]" />
-        )}
-      </button>
+      </div>
     </div>
   );
 

@@ -216,7 +216,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.webm,.flac,.amr,.3gp,.mp4"
+        accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.webm,.flac,.amr,.3gp,.mp4,.mov,.m4v,.mkv"
         data-testid="voice-note-audio-file-input"
         onChange={handleFileChange}
         className="hidden"
@@ -291,8 +291,8 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                 <Upload className="w-4 h-4 shrink-0" />
                 <span>
                   {audioLibrary.length > 0
-                    ? 'Importer un autre audio (MP3, M4A, WAV...)'
-                    : 'Importer un audio du téléphone'}
+                    ? 'Importer un autre audio / vidéo (MP3, M4A, MP4...)'
+                    : 'Importer un audio ou une vidéo'}
                 </span>
               </>
             )}
@@ -386,6 +386,30 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                 );
               })}
             </div>
+          )}
+
+          {onOpenSubtitlesDrawer && (
+            <button
+              type="button"
+              data-testid="voice-note-top-subtitles-btn"
+              onClick={onOpenSubtitlesDrawer}
+              className="w-full h-10 px-3 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Captions className="w-4 h-4 text-[#1B573E] shrink-0" />
+                <span className="text-xs font-bold text-[#1F2421] truncate">
+                  Sous-titres (FR / EN) • Auto VAD, Direct, Manuel
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                {subtitleCount > 0 && (
+                  <span className="h-5 px-2 rounded-full bg-[#E3F3EC] text-[#1B573E] text-[10.5px] font-mono font-bold inline-flex items-center">
+                    {subtitleCount}
+                  </span>
+                )}
+                <ChevronRight className="w-4 h-4 text-[#565C58]" />
+              </span>
+            </button>
           )}
         </section>
       )}

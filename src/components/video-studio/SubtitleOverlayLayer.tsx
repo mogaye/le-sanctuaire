@@ -90,7 +90,7 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
     <div
       data-testid="studio-subtitle-overlay-layer"
       aria-live="polite"
-      className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center px-3"
+      className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center px-2"
     >
       {/* Hidden HTML5 <track> host ensuring standard WebVTT track compatibility */}
       {vttBlobUrl && (
@@ -108,7 +108,7 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
       {style.enabled && displayText && (
         <div
           data-testid="studio-subtitle-active-cue"
-          className={`absolute left-1/2 -translate-x-1/2 max-w-[90%] rounded-xl font-bold text-center whitespace-pre-line transition-all duration-150 ${positionClasses} ${sizeClasses} ${contrastClasses}`}
+          className={`absolute left-1/2 -translate-x-1/2 w-max max-w-[94%] rounded-xl font-bold text-center whitespace-pre-line break-words transition-all duration-150 ${positionClasses} ${sizeClasses} ${contrastClasses}`}
         >
           {displayText}
         </div>

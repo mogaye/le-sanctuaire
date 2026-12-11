@@ -1463,10 +1463,9 @@ export function reconstructAudioBuffer(
 
 export function isSupportedVoiceAudioFile(fileName: string, mimeType: string): boolean {
   const mime = (mimeType || '').toLowerCase();
-  if (mime.startsWith('audio/')) return true;
-  if (mime === 'video/mp4' || mime === 'video/webm') return true;
+  if (mime.startsWith('audio/') || mime.startsWith('video/')) return true;
   const lower = (fileName || '').toLowerCase();
-  return /\.(mp3|m4a|aac|wav|ogg|opus|webm|flac|amr|3gp|mp4|caf)$/.test(lower);
+  return /\.(mp3|m4a|aac|wav|ogg|opus|webm|flac|amr|3gp|mp4|mov|m4v|mkv|caf)$/.test(lower);
 }
 
 // =========================================================================
