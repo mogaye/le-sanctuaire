@@ -72,6 +72,11 @@ import {
   reconstructAudioBuffer,
   sliceDecodedSequenceByTimeIntervals,
 } from './voiceNoteUtils';
+import {
+  SubtitleCue,
+  SubtitleStyleConfig,
+  renderSubtitleOverlayOnCanvas,
+} from './subtitleUtils';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -174,6 +179,8 @@ export interface StartBackgroundVideoExportParams {
   customOverlayMode?: VoiceNoteLongTextMode;
   customOverlayPosition?: 'top' | 'bottom';
   customOverlayDiscretion?: VoiceNoteTextDiscretion;
+  subtitleCues?: SubtitleCue[];
+  subtitleStyle?: SubtitleStyleConfig;
 }
 
 function isRunningInIframe(): boolean {
@@ -1225,7 +1232,7 @@ export async function startBackgroundVideoExport(
     };
 
     const layout = precomputeVideoCanvasLayout(canvasCtx, exportSeq, renderOpts);
-    const customRenderFrameFn =
+    const baseRenderFrameFn =
       isVoiceNoteMode && params.voiceNoteConfig
         ? (
             targetCtx: CanvasRenderingContext2D,
@@ -1265,6 +1272,35 @@ export async function startBackgroundVideoExport(
             );
           }
         : undefined;
+
+    const shouldBurnSubtitles = Boolean(
+      params.subtitleCues &&
+        params.subtitleCues.length > 0 &&
+        params.subtitleStyle?.enabled &&
+        params.subtitleStyle?.burnIntoExport
+    );
+
+    const customRenderFrameFn = shouldBurnSubtitles
+      ? (
+          targetCtx: CanvasRenderingContext2D,
+          tSec: number,
+          effectiveOpts: VideoCanvasRenderOptions
+        ) => {
+          if (baseRenderFrameFn) {
+            baseRenderFrameFn(targetCtx, tSec, effectiveOpts);
+          } else {
+            renderVideoCanvasFrame(targetCtx, layout, exactTimeline, tSec, effectiveOpts);
+          }
+          renderSubtitleOverlayOnCanvas(
+            targetCtx,
+            params.subtitleCues!,
+            tSec,
+            params.subtitleStyle!,
+            effectiveOpts.width,
+            effectiveOpts.height
+          );
+        }
+      : baseRenderFrameFn;
 
     if (customRenderFrameFn) {
       customRenderFrameFn(canvasCtx, 0, renderOpts);

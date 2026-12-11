@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AudioLines,
   BookOpen,
+  Captions,
   Check,
   ChevronRight,
   Clock,
@@ -127,6 +128,9 @@ interface VoiceNoteBuilderPanelProps {
   onApplySurahCompilation: (surahNums: number[]) => void;
   onUpdateSurahRange: (selectionId: string, startAyah: number, endAyah: number) => void;
   onSelectReciter: (reciter: Reciter) => void;
+  subtitleCount?: number;
+  subtitlesEnabled?: boolean;
+  onOpenSubtitlesDrawer?: () => void;
 }
 
 export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
@@ -154,6 +158,9 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   onApplySurahCompilation,
   onUpdateSurahRange,
   onSelectReciter,
+  subtitleCount = 0,
+  subtitlesEnabled = true,
+  onOpenSubtitlesDrawer,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const vn = normalizeVoiceNoteConfig(config);
@@ -1036,6 +1043,43 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
           </div>
         </div>
       </section>
+
+      {onOpenSubtitlesDrawer && (
+        <section className="pt-4 border-t border-[#D4D1C8]">
+          <button
+            type="button"
+            data-testid="voice-note-open-subtitles-btn"
+            onClick={onOpenSubtitlesDrawer}
+            className="w-full h-11 px-3.5 rounded-2xl studio-pill-raised flex items-center justify-between gap-2.5 cursor-pointer transition-all"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                  subtitlesEnabled && subtitleCount > 0 ? 'studio-pill-mint' : 'studio-well-inset'
+                }`}
+              >
+                <Captions className="w-3.5 h-3.5 text-[#13251D]" />
+              </span>
+              <span className="text-left min-w-0">
+                <span className="block text-xs font-bold text-[#1F2421] truncate">
+                  Sous-titres synchronisés (FR / EN)
+                </span>
+                <span className="block text-[10.5px] text-[#565C58] truncate">
+                  Manuel, Auto Script (VAD), En direct, .SRT / .VTT
+                </span>
+              </span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              {subtitleCount > 0 && (
+                <span className="h-5 px-2 rounded-full bg-[#E3F3EC] text-[#1B573E] text-[10.5px] font-mono font-bold inline-flex items-center">
+                  {subtitleCount}
+                </span>
+              )}
+              <ChevronRight className="w-4 h-4 text-[#565C58]" />
+            </span>
+          </button>
+        </section>
+      )}
     </div>
   );
 };

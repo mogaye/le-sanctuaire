@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Captions,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -49,6 +50,8 @@ import {
   VoiceNoteLongTextMode,
   VoiceNoteTextDiscretion,
 } from '../../utils/voiceNoteUtils';
+import { SubtitleCue, SubtitleStyleConfig } from '../../utils/subtitleUtils';
+import { SubtitleOverlayLayer } from './SubtitleOverlayLayer';
 
 export interface StudioDirectDownloadState {
   status: 'idle' | 'preparing' | 'ready' | 'error';
@@ -150,6 +153,10 @@ interface StudioLiveMonitorProps {
   customOverlayMode?: VoiceNoteLongTextMode;
   customOverlayPosition?: 'top' | 'bottom';
   customOverlayDiscretion?: VoiceNoteTextDiscretion;
+  subtitleCues?: SubtitleCue[];
+  subtitleStyle?: SubtitleStyleConfig;
+  liveSubtitleInterimText?: string;
+  onOpenSubtitleDrawer?: () => void;
 }
 
 export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
@@ -229,6 +236,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   customOverlayMode = 'auto_pages',
   customOverlayPosition = 'bottom',
   customOverlayDiscretion = 'discreet',
+  subtitleCues = [],
+  subtitleStyle,
+  liveSubtitleInterimText,
+  onOpenSubtitleDrawer,
 }) => {
   const videoHostRef = useRef<HTMLDivElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
@@ -673,18 +684,29 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   const isDownloadReady = downloadState.status === 'ready' && Boolean(downloadState.url);
 
   const renderLiveCanvasElement = () => (
-    <canvas
-      ref={canvasRef}
-      data-testid="studio-monitor-canvas"
-      width={format.previewWidth}
-      height={format.previewHeight}
-      onClick={() => {
-        if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
-          onTogglePlay();
-        }
-      }}
-      className="w-full h-full object-contain cursor-pointer"
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        data-testid="studio-monitor-canvas"
+        width={format.previewWidth}
+        height={format.previewHeight}
+        onClick={() => {
+          if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
+            onTogglePlay();
+          }
+        }}
+        className="w-full h-full object-contain cursor-pointer"
+      />
+      {subtitleStyle && (
+        <SubtitleOverlayLayer
+          cues={subtitleCues}
+          currentTimeSec={simTimeSec}
+          style={subtitleStyle}
+          liveInterimText={liveSubtitleInterimText}
+          compactStage={!isFullscreenSim}
+        />
+      )}
+    </>
   );
 
   const renderFullscreenDeviceStage = () => {
@@ -804,6 +826,26 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       >
         {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(timeline.totalDurationSec)}
       </span>
+
+      {onOpenSubtitleDrawer && (
+        <button
+          type="button"
+          data-testid="studio-open-subtitles-btn"
+          onClick={onOpenSubtitleDrawer}
+          aria-label="Ouvrir le panneau des sous-titres"
+          title="Sous-titres (Manuel, Auto VAD, En direct, SRT/VTT)"
+          className={`relative h-8 px-2.5 rounded-full flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-all text-[11px] font-bold ${
+            subtitleStyle?.enabled && subtitleCues.length > 0
+              ? 'studio-pill-mint'
+              : 'studio-pill-raised text-[#1F2421]'
+          }`}
+        >
+          <Captions className="w-4 h-4 shrink-0" />
+          {subtitleCues.length > 0 && (
+            <span className="text-[10px] font-mono tabular-nums">{subtitleCues.length}</span>
+          )}
+        </button>
+      )}
 
       <button
         type="button"

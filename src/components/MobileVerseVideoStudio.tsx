@@ -192,6 +192,18 @@ import {
   normalizeVoiceNoteConfig,
   sliceDecodedSequenceByTimeIntervals,
 } from '../utils/voiceNoteUtils';
+import {
+  SubtitleStudioDrawer,
+  VadAudioSourceInfo,
+} from './video-studio/SubtitleStudioDrawer';
+import {
+  DEFAULT_SUBTITLE_STYLE,
+  SubtitleCue,
+  SubtitleStyleConfig,
+  decodeAudioBufferFromMediaUrl,
+  detectSpeechSegmentsFromAudioBuffer,
+  detectSpeechSegmentsFromDecodedSequence,
+} from '../utils/subtitleUtils';
 
 interface MobileVerseVideoStudioProps {
   isOpen: boolean;
@@ -362,6 +374,34 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const voiceQuranDecodedRef = useRef<DecodedVerseBuffer[]>([]);
   const voiceQuranDecodedKeyRef = useRef<string>('');
   const [voiceQuranRawDurationSec, setVoiceQuranRawDurationSec] = useState<number>(0);
+
+  // Client-side Subtitling State (Manual, Auto VAD, Live Web Speech, SRT/VTT)
+  const [subtitleCuesByKey, setSubtitleCuesByKey] = useState<Record<string, SubtitleCue[]>>(() => {
+    try {
+      const raw = localStorage.getItem('sanctuaire_studio_subtitles_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.cuesByKey) {
+          return parsed.cuesByKey as Record<string, SubtitleCue[]>;
+        }
+      }
+    } catch {}
+    return {};
+  });
+  const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyleConfig>(() => {
+    try {
+      const raw = localStorage.getItem('sanctuaire_studio_subtitles_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.style) {
+          return { ...DEFAULT_SUBTITLE_STYLE, ...parsed.style };
+        }
+      }
+    } catch {}
+    return DEFAULT_SUBTITLE_STYLE;
+  });
+  const [isSubtitleDrawerOpen, setIsSubtitleDrawerOpen] = useState<boolean>(false);
+  const [liveSubtitleInterimText, setLiveSubtitleInterimText] = useState<string>('');
 
   const [quizTitle, setQuizTitle] = useState<string>('Quiz Islam');
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionItem[]>(() =>
@@ -1979,6 +2019,252 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     : timeline;
   simTimelineRef.current = activeTimeline;
 
+  const activeSubtitleTrackKey = useMemo(() => {
+    if (isVoiceNoteMode) {
+      return isVoiceNoteQuranSource
+        ? 'voice_quran'
+        : activeVoiceAudio?.id || 'voice_default';
+    }
+    if (isQuizMode) return 'quiz';
+    if (activeCustomMedia?.kind === 'video') return `video_${activeCustomMedia.id}`;
+    return 'quran';
+  }, [
+    isVoiceNoteMode,
+    isVoiceNoteQuranSource,
+    activeVoiceAudio?.id,
+    isQuizMode,
+    activeCustomMedia?.id,
+    activeCustomMedia?.kind,
+  ]);
+
+  const activeSubtitleCues = useMemo(
+    () => subtitleCuesByKey[activeSubtitleTrackKey] || [],
+    [subtitleCuesByKey, activeSubtitleTrackKey]
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'sanctuaire_studio_subtitles_v1',
+        JSON.stringify({
+          cuesByKey: subtitleCuesByKey,
+          style: subtitleStyle,
+        })
+      );
+    } catch {}
+  }, [subtitleCuesByKey, subtitleStyle]);
+
+  const handleUpdateActiveSubtitleCues = useCallback(
+    (nextCues: SubtitleCue[]) => {
+      setSubtitleCuesByKey((prev) => ({
+        ...prev,
+        [activeSubtitleTrackKey]: nextCues,
+      }));
+    },
+    [activeSubtitleTrackKey]
+  );
+
+  const handleUpdateSubtitleStyle = useCallback((patch: Partial<SubtitleStyleConfig>) => {
+    setSubtitleStyle((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const subtitleSignature = useMemo(() => {
+    if (!subtitleStyle.enabled || !subtitleStyle.burnIntoExport || activeSubtitleCues.length === 0) {
+      return 'sub0';
+    }
+    return [
+      subtitleStyle.fontSize,
+      subtitleStyle.contrast,
+      subtitleStyle.position,
+      ...activeSubtitleCues.map((c) => `${c.startSec}-${c.endSec}:${c.text}`),
+    ].join('|');
+  }, [subtitleStyle, activeSubtitleCues]);
+
+  const subtitleVadAudioSource: VadAudioSourceInfo = useMemo(() => {
+    if (isVoiceNoteMode && !isVoiceNoteQuranSource) {
+      return {
+        label: activeVoiceAudio?.name || 'Audio téléphone',
+        hasAudio: Boolean(activeVoiceAudio),
+        totalDurationSec: voiceNoteTimeline.totalDurationSec,
+        detectSpeechSegments: async (vadOpts) => {
+          if (!activeVoiceAudio) return [];
+          if (voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0) {
+            return detectSpeechSegmentsFromDecodedSequence(
+              voiceNoteSlicedPlan.decodedItems,
+              voiceNoteSlicedPlan.timeline,
+              paceMultiplier,
+              vadOpts
+            );
+          }
+          return detectSpeechSegmentsFromAudioBuffer(
+            activeVoiceAudio.buffer,
+            vadOpts,
+            0,
+            0,
+            undefined,
+            paceMultiplier
+          );
+        },
+      };
+    }
+
+    if (isVoiceNoteQuranSource) {
+      return {
+        label: playlistSummaryLabel,
+        hasAudio: baseVideoSequence.length > 0,
+        totalDurationSec: voiceNoteTimeline.totalDurationSec,
+        detectSpeechSegments: async (vadOpts) => {
+          if (voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0) {
+            return detectSpeechSegmentsFromDecodedSequence(
+              voiceNoteSlicedPlan.decodedItems,
+              voiceNoteSlicedPlan.timeline,
+              paceMultiplier,
+              vadOpts
+            );
+          }
+          if (voiceQuranDecodedRef.current.length > 0) {
+            return detectSpeechSegmentsFromDecodedSequence(
+              voiceQuranDecodedRef.current,
+              voiceNoteTimeline,
+              paceMultiplier,
+              vadOpts
+            );
+          }
+          let tempCtx: AudioContext | null = null;
+          const AudioContextCtor =
+            window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          const ctx =
+            audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+              ? audioCtxRef.current
+              : ((tempCtx = new AudioContextCtor()), tempCtx);
+          try {
+            const decoded = await decodeVerseAudioSequence(
+              ctx,
+              primarySelection.surahNumber,
+              baseVideoSequence,
+              reciterId,
+              () => {}
+            );
+            const baseDurs = decoded.map((d) =>
+              d.effectiveDurationSec > 0 ? d.effectiveDurationSec : undefined
+            );
+            const tl = buildContinuousTimeline(baseVideoSequence, baseDurs, paceMultiplier);
+            return detectSpeechSegmentsFromDecodedSequence(decoded, tl, paceMultiplier, vadOpts);
+          } finally {
+            if (tempCtx) tempCtx.close().catch(() => {});
+          }
+        },
+      };
+    }
+
+    if (activeCustomMedia?.kind === 'video') {
+      return {
+        label: activeCustomMedia.name,
+        hasAudio: true,
+        totalDurationSec: activeTimeline.totalDurationSec,
+        detectSpeechSegments: async (vadOpts) => {
+          const videoBuf = await decodeAudioBufferFromMediaUrl(
+            activeCustomMedia.url,
+            audioCtxRef.current
+          );
+          if (videoBuf && videoBuf.duration > 0) {
+            const segs = detectSpeechSegmentsFromAudioBuffer(videoBuf, vadOpts);
+            if (segs.length > 0) return segs;
+          }
+          if (decodedBuffersRef.current.length > 0) {
+            return detectSpeechSegmentsFromDecodedSequence(
+              decodedBuffersRef.current,
+              activeTimeline,
+              paceMultiplier,
+              vadOpts
+            );
+          }
+          if (!isQuizMode && baseVideoSequence.length > 0) {
+            let tempCtx: AudioContext | null = null;
+            const AudioContextCtor =
+              window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            const ctx =
+              audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+                ? audioCtxRef.current
+                : ((tempCtx = new AudioContextCtor()), tempCtx);
+            try {
+              const decoded = await decodeVerseAudioSequence(
+                ctx,
+                primarySelection.surahNumber,
+                baseVideoSequence,
+                reciterId,
+                () => {}
+              );
+              const baseDurs = decoded.map((d) =>
+                d.effectiveDurationSec > 0 ? d.effectiveDurationSec : undefined
+              );
+              const tl = buildContinuousTimeline(baseVideoSequence, baseDurs, paceMultiplier);
+              return detectSpeechSegmentsFromDecodedSequence(decoded, tl, paceMultiplier, vadOpts);
+            } finally {
+              if (tempCtx) tempCtx.close().catch(() => {});
+            }
+          }
+          return [];
+        },
+      };
+    }
+
+    return {
+      label: isQuizMode ? quizTitle || 'Quiz Islam' : playlistSummaryLabel,
+      hasAudio: baseVideoSequence.length > 0 || decodedBuffersRef.current.length > 0,
+      totalDurationSec: activeTimeline.totalDurationSec,
+      detectSpeechSegments: async (vadOpts) => {
+        if (decodedBuffersRef.current.length > 0) {
+          return detectSpeechSegmentsFromDecodedSequence(
+            decodedBuffersRef.current,
+            activeTimeline,
+            paceMultiplier,
+            vadOpts
+          );
+        }
+        if (isQuizMode || baseVideoSequence.length === 0) return [];
+        let tempCtx: AudioContext | null = null;
+        const AudioContextCtor =
+          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx =
+          audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+            ? audioCtxRef.current
+            : ((tempCtx = new AudioContextCtor()), tempCtx);
+        try {
+          const decoded = await decodeVerseAudioSequence(
+            ctx,
+            primarySelection.surahNumber,
+            baseVideoSequence,
+            reciterId,
+            () => {}
+          );
+          const baseDurs = decoded.map((d) =>
+            d.effectiveDurationSec > 0 ? d.effectiveDurationSec : undefined
+          );
+          const tl = buildContinuousTimeline(baseVideoSequence, baseDurs, paceMultiplier);
+          return detectSpeechSegmentsFromDecodedSequence(decoded, tl, paceMultiplier, vadOpts);
+        } finally {
+          if (tempCtx) tempCtx.close().catch(() => {});
+        }
+      },
+    };
+  }, [
+    isVoiceNoteMode,
+    isVoiceNoteQuranSource,
+    activeVoiceAudio,
+    voiceNoteTimeline,
+    voiceNoteSlicedPlan,
+    paceMultiplier,
+    playlistSummaryLabel,
+    baseVideoSequence,
+    primarySelection.surahNumber,
+    reciterId,
+    activeCustomMedia,
+    activeTimeline,
+    isQuizMode,
+    quizTitle,
+  ]);
+
   const quizRenderConfig: QuizCanvasRenderConfig = useMemo(
     () => ({
       questions: quizQuestions,
@@ -2251,6 +2537,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         customOverlayMode,
         customOverlayPosition,
         customOverlayDiscretion,
+        subtitleSignature,
       ].join('|'),
     [
       currentSimKey,
@@ -2293,6 +2580,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayMode,
       customOverlayPosition,
       customOverlayDiscretion,
+      subtitleSignature,
     ]
   );
 
@@ -3132,6 +3420,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayMode: !isVoiceNoteMode && !isQuizMode ? customOverlayMode : undefined,
       customOverlayPosition: !isVoiceNoteMode && !isQuizMode ? customOverlayPosition : undefined,
       customOverlayDiscretion: !isVoiceNoteMode && !isQuizMode ? customOverlayDiscretion : undefined,
+      subtitleCues: activeSubtitleCues,
+      subtitleStyle,
     });
   };
 
@@ -3347,6 +3637,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             requiresAuth={requiresAuth}
             onRequestAuth={onOpenAuth}
             onRequestUpgrade={onOpenPlansModal}
+            subtitleCues={activeSubtitleCues}
+            subtitleStyle={subtitleStyle}
+            liveSubtitleInterimText={liveSubtitleInterimText}
+            onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
           />
         </div>
 
@@ -3599,6 +3893,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   setReciterId(r.id);
                   onSyncReciter?.(r);
                 }}
+                subtitleCount={activeSubtitleCues.length}
+                subtitlesEnabled={subtitleStyle.enabled}
+                onOpenSubtitlesDrawer={() => setIsSubtitleDrawerOpen(true)}
               />
             )}
 
@@ -5793,6 +6090,23 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           </div>
         </div>
       )}
+
+      <SubtitleStudioDrawer
+        isOpen={isSubtitleDrawerOpen}
+        onClose={() => setIsSubtitleDrawerOpen(false)}
+        cues={activeSubtitleCues}
+        onChangeCues={handleUpdateActiveSubtitleCues}
+        style={subtitleStyle}
+        onChangeStyle={handleUpdateSubtitleStyle}
+        currentTimeSec={simTimeSec}
+        totalDurationSec={activeTimeline.totalDurationSec}
+        onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+        vadAudioSource={subtitleVadAudioSource}
+        onLiveInterimTextChange={setLiveSubtitleInterimText}
+        defaultScriptText={
+          isVoiceNoteMode && !isVoiceNoteQuranSource ? voiceNoteConfig.messageText : ''
+        }
+      />
     </div>
   );
 };
