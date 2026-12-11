@@ -77,6 +77,7 @@ import {
   SubtitleStyleConfig,
   renderSubtitleOverlayOnCanvas,
 } from './subtitleUtils';
+import type { StudioColorGradingConfig } from './studioColorGrading';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -136,6 +137,7 @@ export interface StartBackgroundVideoExportParams {
   bgBrightness: number;
   bgSharpness: number;
   bgContrast: number;
+  colorGrading?: StudioColorGradingConfig;
   bgImageMotion: boolean;
   bgMotionStyle?: QuranBackgroundAnimationId;
   textShadowBoost: boolean;
@@ -1198,6 +1200,7 @@ export async function startBackgroundVideoExport(
       bgBrightness: params.bgBrightness,
       bgSharpness: params.bgSharpness,
       bgContrast: params.bgContrast,
+      colorGrading: params.colorGrading,
       bgImageMotion: params.bgImageMotion,
       bgMotionStyle: params.bgMotionStyle,
       textShadowBoost: params.textShadowBoost,

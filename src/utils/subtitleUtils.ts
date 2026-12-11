@@ -5,11 +5,42 @@ export type SubtitleFontSize = 'sm' | 'md' | 'lg';
 export type SubtitleContrastStyle = 'high' | 'soft' | 'outline';
 export type SubtitlePosition = 'bottom' | 'top';
 
+export type SubtitleDesignTemplateId =
+  | 'classic_cinema'
+  | 'karaoke_blue_glow'
+  | 'karaoke_emerald_pop'
+  | 'tiktok_bold_yellow'
+  | 'editorial_serif_ivory'
+  | 'minimal_glass'
+  | 'sapphire_pill'
+  | 'neon_halo_blue'
+  | 'gold_sacred'
+  | 'typewriter_strip'
+  | 'boxed_broadcast'
+  | 'impact_outline'
+  | 'soft_gradient_bar';
+
+export type SubtitleFontFamily = 'sans' | 'serif' | 'rounded' | 'mono' | 'editorial';
+export type SubtitleAnimationStyle =
+  | 'none'
+  | 'fade'
+  | 'pop'
+  | 'karaoke_highlight'
+  | 'karaoke_fill'
+  | 'slide_up';
+
+export interface SubtitleWordToken {
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
 export interface SubtitleCue {
   id: string;
   startSec: number;
   endSec: number;
   text: string;
+  words?: SubtitleWordToken[];
 }
 
 export interface SubtitleStyleConfig {
@@ -19,6 +50,284 @@ export interface SubtitleStyleConfig {
   contrast: SubtitleContrastStyle;
   position: SubtitlePosition;
   burnIntoExport: boolean;
+  templateId?: SubtitleDesignTemplateId;
+  fontFamily?: SubtitleFontFamily;
+  textColor?: string;
+  accentColor?: string;
+  bgColor?: string;
+  animationStyle?: SubtitleAnimationStyle;
+  uppercase?: boolean;
+  verticalOffsetPct?: number;
+}
+
+export interface SubtitleDesignTemplatePreset {
+  id: SubtitleDesignTemplateId;
+  name: string;
+  description: string;
+  fontFamily: SubtitleFontFamily;
+  contrast: SubtitleContrastStyle;
+  textColor: string;
+  accentColor: string;
+  bgColor: string;
+  bgBorderColor?: string;
+  animationStyle: SubtitleAnimationStyle;
+  uppercase: boolean;
+  pillRadiusPx: number;
+  shadowGlow?: boolean;
+  leftStripeColor?: string;
+}
+
+export const SUBTITLE_DESIGN_TEMPLATES: SubtitleDesignTemplatePreset[] = [
+  {
+    id: 'classic_cinema',
+    name: 'Cinéma Classique',
+    description: 'Fond sombre lisible, blanc pur',
+    fontFamily: 'sans',
+    contrast: 'high',
+    textColor: '#FFFFFF',
+    accentColor: '#60A5FA',
+    bgColor: 'rgba(10, 14, 18, 0.86)',
+    animationStyle: 'fade',
+    uppercase: false,
+    pillRadiusPx: 12,
+  },
+  {
+    id: 'karaoke_blue_glow',
+    name: 'Karaoké Bleu Pro',
+    description: 'Mot actif surligné bleu roi',
+    fontFamily: 'sans',
+    contrast: 'high',
+    textColor: '#F8FAFC',
+    accentColor: '#2563EB',
+    bgColor: 'rgba(15, 23, 42, 0.88)',
+    bgBorderColor: 'rgba(96, 165, 250, 0.35)',
+    animationStyle: 'karaoke_highlight',
+    uppercase: false,
+    pillRadiusPx: 14,
+    shadowGlow: true,
+  },
+  {
+    id: 'karaoke_emerald_pop',
+    name: 'Karaoké Azur Pop',
+    description: 'Mot actif cyan avec rebond',
+    fontFamily: 'rounded',
+    contrast: 'soft',
+    textColor: '#FFFFFF',
+    accentColor: '#38BDF8',
+    bgColor: 'rgba(15, 23, 42, 0.72)',
+    bgBorderColor: 'rgba(56, 189, 248, 0.35)',
+    animationStyle: 'karaoke_fill',
+    uppercase: false,
+    pillRadiusPx: 16,
+  },
+  {
+    id: 'tiktok_bold_yellow',
+    name: 'Viral Jaune & Noir',
+    description: 'Impact fort mot par mot',
+    fontFamily: 'rounded',
+    contrast: 'outline',
+    textColor: '#FFFFFF',
+    accentColor: '#FACC15',
+    bgColor: 'transparent',
+    animationStyle: 'pop',
+    uppercase: true,
+    pillRadiusPx: 10,
+  },
+  {
+    id: 'editorial_serif_ivory',
+    name: 'Éditorial Ivoire',
+    description: 'Sérif élégant sur papier clair',
+    fontFamily: 'editorial',
+    contrast: 'soft',
+    textColor: '#0F172A',
+    accentColor: '#1D4ED8',
+    bgColor: 'rgba(250, 248, 242, 0.94)',
+    bgBorderColor: 'rgba(29, 78, 216, 0.22)',
+    animationStyle: 'karaoke_fill',
+    uppercase: false,
+    pillRadiusPx: 12,
+  },
+  {
+    id: 'minimal_glass',
+    name: 'Verre Givré',
+    description: 'Transparence douce & bordure fine',
+    fontFamily: 'sans',
+    contrast: 'soft',
+    textColor: '#FFFFFF',
+    accentColor: '#93C5FD',
+    bgColor: 'rgba(15, 23, 42, 0.54)',
+    bgBorderColor: 'rgba(255, 255, 255, 0.28)',
+    animationStyle: 'fade',
+    uppercase: false,
+    pillRadiusPx: 14,
+  },
+  {
+    id: 'sapphire_pill',
+    name: 'Ruban Saphir',
+    description: 'Cartouche bleu profond & blanc',
+    fontFamily: 'sans',
+    contrast: 'high',
+    textColor: '#FFFFFF',
+    accentColor: '#BAE6FD',
+    bgColor: 'rgba(30, 64, 175, 0.90)',
+    bgBorderColor: 'rgba(147, 197, 253, 0.45)',
+    animationStyle: 'karaoke_fill',
+    uppercase: false,
+    pillRadiusPx: 22,
+  },
+  {
+    id: 'neon_halo_blue',
+    name: 'Néon Azur',
+    description: 'Halo lumineux sans boîte',
+    fontFamily: 'rounded',
+    contrast: 'outline',
+    textColor: '#FFFFFF',
+    accentColor: '#60A5FA',
+    bgColor: 'transparent',
+    animationStyle: 'karaoke_fill',
+    uppercase: false,
+    pillRadiusPx: 8,
+    shadowGlow: true,
+  },
+  {
+    id: 'gold_sacred',
+    name: 'Or & Obsidienne',
+    description: 'Luxe doré sur fond nuit',
+    fontFamily: 'serif',
+    contrast: 'high',
+    textColor: '#FEFCE8',
+    accentColor: '#F59E0B',
+    bgColor: 'rgba(12, 10, 9, 0.88)',
+    bgBorderColor: 'rgba(245, 158, 11, 0.45)',
+    animationStyle: 'karaoke_fill',
+    uppercase: false,
+    pillRadiusPx: 12,
+  },
+  {
+    id: 'typewriter_strip',
+    name: 'Bandeau Studio',
+    description: 'Style documentaire monospace',
+    fontFamily: 'mono',
+    contrast: 'high',
+    textColor: '#F8FAFC',
+    accentColor: '#3B82F6',
+    bgColor: 'rgba(15, 23, 42, 0.92)',
+    bgBorderColor: 'rgba(59, 130, 246, 0.4)',
+    animationStyle: 'karaoke_highlight',
+    uppercase: false,
+    pillRadiusPx: 8,
+  },
+  {
+    id: 'boxed_broadcast',
+    name: 'Journal TV',
+    description: 'Barre bleue latérale & bloc net',
+    fontFamily: 'sans',
+    contrast: 'high',
+    textColor: '#0F172A',
+    accentColor: '#2563EB',
+    bgColor: 'rgba(255, 255, 255, 0.95)',
+    bgBorderColor: 'rgba(15, 23, 42, 0.12)',
+    animationStyle: 'slide_up',
+    uppercase: false,
+    pillRadiusPx: 8,
+    leftStripeColor: '#2563EB',
+  },
+  {
+    id: 'impact_outline',
+    name: 'Impact Contour',
+    description: 'Majuscules nettes contour épais',
+    fontFamily: 'sans',
+    contrast: 'outline',
+    textColor: '#FFFFFF',
+    accentColor: '#3B82F6',
+    bgColor: 'transparent',
+    animationStyle: 'pop',
+    uppercase: true,
+    pillRadiusPx: 8,
+  },
+  {
+    id: 'soft_gradient_bar',
+    name: 'Dégradé Saphir',
+    description: 'Fond dégradé bleu nuit doux',
+    fontFamily: 'sans',
+    contrast: 'soft',
+    textColor: '#FFFFFF',
+    accentColor: '#FDE047',
+    bgColor: 'rgba(30, 58, 138, 0.80)',
+    bgBorderColor: 'rgba(191, 219, 254, 0.3)',
+    animationStyle: 'karaoke_fill',
+    uppercase: false,
+    pillRadiusPx: 16,
+  },
+];
+
+export function getSubtitleDesignTemplate(
+  templateId?: SubtitleDesignTemplateId | string | null
+): SubtitleDesignTemplatePreset {
+  return (
+    SUBTITLE_DESIGN_TEMPLATES.find((t) => t.id === templateId) ||
+    SUBTITLE_DESIGN_TEMPLATES[0]
+  );
+}
+
+export interface NormalizedSubtitleStyle extends Required<SubtitleStyleConfig> {
+  template: SubtitleDesignTemplatePreset;
+}
+
+export function normalizeSubtitleStyle(
+  raw?: Partial<SubtitleStyleConfig> | null
+): NormalizedSubtitleStyle {
+  const base = raw || {};
+  const template = getSubtitleDesignTemplate(base.templateId);
+  const contrast: SubtitleContrastStyle =
+    base.contrast === 'soft' || base.contrast === 'outline' || base.contrast === 'high'
+      ? base.contrast
+      : template.contrast;
+  return {
+    enabled: typeof base.enabled === 'boolean' ? base.enabled : true,
+    language:
+      base.language === 'en-US' || base.language === 'en-GB' || base.language === 'fr-FR'
+        ? base.language
+        : 'fr-FR',
+    fontSize:
+      base.fontSize === 'sm' || base.fontSize === 'lg' || base.fontSize === 'md'
+        ? base.fontSize
+        : 'md',
+    contrast,
+    position: base.position === 'top' || base.position === 'bottom' ? base.position : 'bottom',
+    burnIntoExport: typeof base.burnIntoExport === 'boolean' ? base.burnIntoExport : true,
+    templateId: template.id,
+    fontFamily: base.fontFamily || template.fontFamily,
+    textColor: base.textColor || template.textColor,
+    accentColor: base.accentColor || template.accentColor,
+    bgColor: base.bgColor || template.bgColor,
+    animationStyle: base.animationStyle || template.animationStyle,
+    uppercase: typeof base.uppercase === 'boolean' ? base.uppercase : template.uppercase,
+    verticalOffsetPct:
+      typeof base.verticalOffsetPct === 'number' && Number.isFinite(base.verticalOffsetPct)
+        ? Math.max(3, Math.min(34, Math.round(base.verticalOffsetPct)))
+        : 10,
+    template,
+  };
+}
+
+export function applySubtitleDesignTemplate(
+  current: SubtitleStyleConfig,
+  templateId: SubtitleDesignTemplateId
+): SubtitleStyleConfig {
+  const tpl = getSubtitleDesignTemplate(templateId);
+  return {
+    ...current,
+    enabled: true,
+    templateId: tpl.id,
+    contrast: tpl.contrast,
+    fontFamily: tpl.fontFamily,
+    textColor: tpl.textColor,
+    accentColor: tpl.accentColor,
+    bgColor: tpl.bgColor,
+    animationStyle: tpl.animationStyle,
+    uppercase: tpl.uppercase,
+  };
 }
 
 export interface VadAnalysisOptions {
@@ -44,6 +353,14 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
   contrast: 'high',
   position: 'bottom',
   burnIntoExport: true,
+  templateId: 'classic_cinema',
+  fontFamily: 'sans',
+  textColor: '#FFFFFF',
+  accentColor: '#3B82F6',
+  bgColor: 'rgba(10, 14, 18, 0.86)',
+  animationStyle: 'karaoke_highlight',
+  uppercase: false,
+  verticalOffsetPct: 10,
 };
 
 export const DEFAULT_VAD_OPTIONS: VadAnalysisOptions = {
@@ -73,17 +390,39 @@ export function clampNonNegativeSec(sec: number): number {
   return Number(Math.max(0, sec).toFixed(3));
 }
 
+function normalizeWordsWithinRange(
+  words: SubtitleWordToken[] | undefined,
+  startSec: number,
+  endSec: number
+): SubtitleWordToken[] | undefined {
+  if (!Array.isArray(words) || words.length === 0) return undefined;
+  return words
+    .map((w) => {
+      const ws = Math.max(startSec, Math.min(endSec, clampNonNegativeSec(w.startSec)));
+      const we = Math.max(ws + 0.03, Math.min(endSec, clampNonNegativeSec(w.endSec)));
+      return {
+        text: String(w.text || '').trim(),
+        startSec: Number(ws.toFixed(3)),
+        endSec: Number(Math.min(endSec, Math.max(ws, we)).toFixed(3)),
+      };
+    })
+    .filter((w) => w.text.length > 0);
+}
+
 export function sortAndNormalizeSubtitleCues(cues: SubtitleCue[]): SubtitleCue[] {
   return [...cues]
     .map((cue) => {
       const startSec = clampNonNegativeSec(cue.startSec);
       const rawEnd = clampNonNegativeSec(cue.endSec);
       const endSec = rawEnd > startSec + 0.08 ? rawEnd : Number((startSec + 0.1).toFixed(3));
+      const cleanText = typeof cue.text === 'string' ? cue.text : '';
+      const words = normalizeWordsWithinRange(cue.words, startSec, endSec);
       return {
         id: cue.id || createSubtitleCueId(),
         startSec,
         endSec,
-        text: typeof cue.text === 'string' ? cue.text : '',
+        text: cleanText,
+        ...(words ? { words } : {}),
       };
     })
     .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
@@ -126,6 +465,154 @@ export function applySubtitleTimeOffset(
       };
     })
   );
+}
+
+export function mergeSubtitleCueWithNext(
+  cues: SubtitleCue[],
+  cueId: string
+): SubtitleCue[] {
+  const sorted = sortAndNormalizeSubtitleCues(cues);
+  const idx = sorted.findIndex((c) => c.id === cueId);
+  if (idx === -1 || idx >= sorted.length - 1) return sorted;
+  const current = sorted[idx];
+  const next = sorted[idx + 1];
+  const mergedText = [current.text.trim(), next.text.trim()].filter(Boolean).join(' ');
+  const mergedWords =
+    current.words && next.words
+      ? [...current.words, ...next.words]
+      : undefined;
+  const merged: SubtitleCue = {
+    id: current.id,
+    startSec: current.startSec,
+    endSec: Math.max(current.endSec, next.endSec),
+    text: mergedText,
+    ...(mergedWords ? { words: mergedWords } : {}),
+  };
+  const copy = [...sorted];
+  copy.splice(idx, 2, merged);
+  return sortAndNormalizeSubtitleCues(copy);
+}
+
+export function refineSubtitleCuesWithVad(
+  cues: SubtitleCue[],
+  speechSegments: SpeechSegmentRange[],
+  maxSnapSec: number = 0.35
+): SubtitleCue[] {
+  const sorted = sortAndNormalizeSubtitleCues(cues);
+  if (!Array.isArray(speechSegments) || speechSegments.length === 0 || sorted.length === 0) {
+    return sorted;
+  }
+  const snapWindow = Math.max(0.05, Math.min(1.0, maxSnapSec));
+
+  const refined = sorted.map((cue, idx) => {
+    const prevEnd = idx > 0 ? sorted[idx - 1].endSec : 0;
+    const nextStart = idx < sorted.length - 1 ? sorted[idx + 1].startSec : Infinity;
+
+    let bestStart = cue.startSec;
+    let bestStartDist = snapWindow;
+    let bestEnd = cue.endSec;
+    let bestEndDist = snapWindow;
+
+    for (const seg of speechSegments) {
+      const distStart = Math.abs(seg.startSec - cue.startSec);
+      if (distStart < bestStartDist && seg.startSec >= prevEnd - 0.02 && seg.startSec < cue.endSec - 0.18) {
+        bestStartDist = distStart;
+        bestStart = seg.startSec;
+      }
+      const distEnd = Math.abs(seg.endSec - cue.endSec);
+      if (distEnd < bestEndDist && seg.endSec <= nextStart + 0.02 && seg.endSec > bestStart + 0.2) {
+        bestEndDist = distEnd;
+        bestEnd = seg.endSec;
+      }
+    }
+
+    const oldDur = Math.max(0.1, cue.endSec - cue.startSec);
+    const newDur = Math.max(0.15, bestEnd - bestStart);
+    const words =
+      cue.words && cue.words.length > 0
+        ? cue.words.map((w) => {
+            const relS = (w.startSec - cue.startSec) / oldDur;
+            const relE = (w.endSec - cue.startSec) / oldDur;
+            return {
+              text: w.text,
+              startSec: Number((bestStart + Math.max(0, Math.min(1, relS)) * newDur).toFixed(3)),
+              endSec: Number((bestStart + Math.max(0, Math.min(1, relE)) * newDur).toFixed(3)),
+            };
+          })
+        : undefined;
+
+    return {
+      ...cue,
+      startSec: Number(bestStart.toFixed(3)),
+      endSec: Number(Math.max(bestStart + 0.15, bestEnd).toFixed(3)),
+      ...(words ? { words } : {}),
+    };
+  });
+
+  // Ensure strictly non-overlapping sequential cues after snapping
+  for (let i = 1; i < refined.length; i++) {
+    if (refined[i].startSec < refined[i - 1].endSec) {
+      const mid = Number(((refined[i - 1].endSec + refined[i].startSec) / 2).toFixed(3));
+      refined[i - 1].endSec = Math.max(refined[i - 1].startSec + 0.1, mid);
+      refined[i].startSec = Math.min(refined[i].endSec - 0.1, mid);
+    }
+  }
+  return sortAndNormalizeSubtitleCues(refined);
+}
+
+export interface SubtitleWordState {
+  text: string;
+  startSec: number;
+  endSec: number;
+  isActive: boolean;
+  isPast: boolean;
+  progress: number;
+}
+
+export function getSubtitleWordTokens(cue: SubtitleCue): SubtitleWordToken[] {
+  const clean = (cue.text || '').trim();
+  if (!clean) return [];
+  if (Array.isArray(cue.words) && cue.words.length > 0) {
+    return cue.words;
+  }
+  const rawWords = clean.split(/\s+/).filter(Boolean);
+  if (rawWords.length === 0) return [];
+  const weights = rawWords.map((w) => Math.max(1.5, w.replace(/[.,!?;:…'’"()-]/g, '').length + 1));
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  const span = Math.max(0.15, cue.endSec - cue.startSec);
+  let cursor = cue.startSec;
+  return rawWords.map((w, i) => {
+    const dur = (weights[i] / totalW) * span;
+    const startSec = Number(cursor.toFixed(3));
+    const endSec = Number((i === rawWords.length - 1 ? cue.endSec : cursor + dur).toFixed(3));
+    cursor += dur;
+    return { text: w, startSec, endSec };
+  });
+}
+
+export function getSubtitleCueWordStates(
+  cue: SubtitleCue,
+  currentTimeSec: number
+): SubtitleWordState[] {
+  const tokens = getSubtitleWordTokens(cue);
+  if (tokens.length === 0) return [];
+  const t = Number.isFinite(currentTimeSec) ? currentTimeSec : cue.startSec;
+  return tokens.map((tok, idx) => {
+    const nextStart = idx < tokens.length - 1 ? tokens[idx + 1].startSec : cue.endSec;
+    const effEnd = Math.max(tok.endSec, nextStart);
+    const isActive = t >= tok.startSec - 0.01 && t <= effEnd + 0.01;
+    const isPast = t > effEnd + 0.01;
+    const span = Math.max(0.05, effEnd - tok.startSec);
+    const progress = isPast ? 1 : t < tok.startSec ? 0 : Math.max(0, Math.min(1, (t - tok.startSec) / span));
+    return {
+      text: tok.text,
+      startSec: tok.startSec,
+      endSec: tok.endSec,
+      isActive,
+      isPast,
+      progress,
+    };
+  });
 }
 
 export function splitSubtitleCueAtMidpoint(
@@ -838,59 +1325,97 @@ export function alignScriptToSpeechSegments(
 // CANVAS SUBTITLE OVERLAY RENDERER (SYNCED TO MP4 EXPORT / CANVAS)
 // =========================================================================
 
-function wrapCanvasLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const paragraphs = text.split('\n');
-  const out: string[] = [];
-  for (const para of paragraphs) {
-    const words = para.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) continue;
-    let line = '';
-    for (const w of words) {
-      const candidate = line ? `${line} ${w}` : w;
-      if (ctx.measureText(candidate).width <= maxWidth || !line) {
-        line = candidate;
-      } else {
-        out.push(line);
-        line = w;
-      }
-    }
-    if (line) out.push(line);
+function resolveCanvasSubtitleFontFamily(family: SubtitleFontFamily): string {
+  switch (family) {
+    case 'serif':
+      return "'Playfair Display', Georgia, 'Times New Roman', serif";
+    case 'editorial':
+      return "'Cormorant Garamond', Georgia, serif";
+    case 'rounded':
+      return "'Nunito', 'Quicksand', 'Plus Jakarta Sans', system-ui, sans-serif";
+    case 'mono':
+      return "ui-monospace, 'SFMono-Regular', Menlo, monospace";
+    default:
+      return "'Plus Jakarta Sans', system-ui, sans-serif";
   }
-  return out;
+}
+
+interface WrappedWordLine {
+  words: Array<SubtitleWordState & { width: number }>;
+  totalWidth: number;
+}
+
+function wrapWordStatesToCanvasLines(
+  ctx: CanvasRenderingContext2D,
+  wordStates: SubtitleWordState[],
+  maxWidth: number,
+  uppercase: boolean
+): WrappedWordLine[] {
+  const spaceW = ctx.measureText(' ').width;
+  const lines: WrappedWordLine[] = [];
+  let currentWords: Array<SubtitleWordState & { width: number }> = [];
+  let currentW = 0;
+
+  for (const w of wordStates) {
+    const displayText = uppercase ? w.text.toUpperCase() : w.text;
+    const wordW = ctx.measureText(displayText).width;
+    const needed = currentWords.length > 0 ? spaceW + wordW : wordW;
+    if (currentWords.length > 0 && currentW + needed > maxWidth) {
+      lines.push({ words: currentWords, totalWidth: currentW });
+      currentWords = [{ ...w, text: displayText, width: wordW }];
+      currentW = wordW;
+    } else {
+      currentWords.push({ ...w, text: displayText, width: wordW });
+      currentW += needed;
+    }
+  }
+  if (currentWords.length > 0) {
+    lines.push({ words: currentWords, totalWidth: currentW });
+  }
+  return lines;
 }
 
 export function renderSubtitleOverlayOnCanvas(
   ctx: CanvasRenderingContext2D,
   cues: SubtitleCue[],
   currentTimeSec: number,
-  style: SubtitleStyleConfig,
+  rawStyle: SubtitleStyleConfig,
   width: number,
   height: number
 ): void {
+  const style = normalizeSubtitleStyle(rawStyle);
   if (!style.enabled || !style.burnIntoExport || cues.length === 0) return;
   const active = findActiveSubtitleCues(cues, currentTimeSec);
   if (active.length === 0) return;
 
-  const text = active.map((c) => c.text.trim()).join('\n').trim();
-  if (!text) return;
+  const primaryCue = active[0];
+  const combinedWordStates: SubtitleWordState[] =
+    active.length === 1
+      ? getSubtitleCueWordStates(primaryCue, currentTimeSec)
+      : active.flatMap((c) => getSubtitleCueWordStates(c, currentTimeSec));
 
+  if (combinedWordStates.length === 0) return;
+
+  const tpl = style.template;
   const resScale = Math.max(0.5, Math.min(width, height) / 720);
   const isPortrait = height > width;
   const sizeMult = style.fontSize === 'sm' ? 0.84 : style.fontSize === 'lg' ? 1.24 : 1.02;
   const fontPx = Math.round((isPortrait ? 25 : 27) * resScale * sizeMult);
-  const lineH = Math.round(fontPx * 1.32);
-  const maxBoxW = Math.round(width * (isPortrait ? 0.86 : 0.78));
+  const lineH = Math.round(fontPx * 1.36);
+  const maxBoxW = Math.round(width * (isPortrait ? 0.88 : 0.78));
+  const fontFamilyStr = resolveCanvasSubtitleFontFamily(style.fontFamily);
+  const fontWeight = style.fontFamily === 'editorial' ? '600' : '700';
 
   ctx.save();
-  ctx.font = `700 ${fontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-  ctx.textAlign = 'center';
+  ctx.font = `${fontWeight} ${fontPx}px ${fontFamilyStr}`;
   ctx.textBaseline = 'middle';
 
-  const lines = wrapCanvasLines(ctx, text, maxBoxW - Math.round(28 * resScale));
+  const lines = wrapWordStatesToCanvasLines(
+    ctx,
+    combinedWordStates,
+    maxBoxW - Math.round(32 * resScale),
+    style.uppercase
+  );
   if (lines.length === 0) {
     ctx.restore();
     return;
@@ -898,59 +1423,163 @@ export function renderSubtitleOverlayOnCanvas(
 
   let widestLine = 0;
   for (const l of lines) {
-    widestLine = Math.max(widestLine, ctx.measureText(l).width);
+    widestLine = Math.max(widestLine, l.totalWidth);
   }
 
-  const padX = Math.round(18 * resScale);
-  const padY = Math.round(10 * resScale);
+  const padX = Math.round((tpl.leftStripeColor ? 22 : 18) * resScale);
+  const padY = Math.round(11 * resScale);
   const boxW = Math.min(maxBoxW, Math.round(widestLine + padX * 2));
   const boxH = lines.length * lineH + padY * 2;
   const boxX = Math.round((width - boxW) / 2);
 
-  const bottomMargin = Math.round((isPortrait ? 132 : 98) * resScale);
-  const topMargin = Math.round((isPortrait ? 78 : 54) * resScale);
-  const boxY =
+  const offsetMargin = Math.round((style.verticalOffsetPct / 100) * height);
+  const minEdgeMargin = Math.round((isPortrait ? 56 : 36) * resScale);
+  const bottomAnchor = Math.max(minEdgeMargin, offsetMargin);
+  const topAnchor = Math.max(minEdgeMargin, offsetMargin);
+  const baseBoxY =
     style.position === 'top'
-      ? topMargin
-      : Math.max(topMargin, height - bottomMargin - boxH);
+      ? topAnchor
+      : Math.max(topAnchor, height - bottomAnchor - boxH);
 
-  if (style.contrast !== 'outline') {
-    const radius = Math.round(12 * resScale);
+  // Subtle cue entry animation (fade / slide_up / pop)
+  const cueElapsed = Math.max(0, currentTimeSec - primaryCue.startSec);
+  const entryProgress = Math.min(1, cueElapsed / 0.14);
+  const slideOffsetY =
+    style.animationStyle === 'slide_up' ? Math.round((1 - entryProgress) * 10 * resScale) : 0;
+  const cueAlpha =
+    style.animationStyle === 'fade' || style.animationStyle === 'slide_up'
+      ? 0.35 + 0.65 * entryProgress
+      : 1;
+  const boxY = baseBoxY + slideOffsetY;
+
+  ctx.globalAlpha = cueAlpha;
+
+  const isOutlineOnly = style.contrast === 'outline' || tpl.bgColor === 'transparent';
+  if (!isOutlineOnly) {
+    const radius = Math.round(tpl.pillRadiusPx * resScale);
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
       ctx.roundRect(boxX, boxY, boxW, boxH, radius);
     } else {
       ctx.rect(boxX, boxY, boxW, boxH);
     }
-    ctx.fillStyle =
-      style.contrast === 'high'
-        ? 'rgba(10, 14, 12, 0.86)'
-        : 'rgba(17, 24, 39, 0.56)';
+
+    if (tpl.id === 'soft_gradient_bar') {
+      const grad = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
+      grad.addColorStop(0, 'rgba(30, 58, 138, 0.88)');
+      grad.addColorStop(1, 'rgba(37, 99, 235, 0.78)');
+      ctx.fillStyle = grad;
+    } else if (style.bgColor && style.bgColor !== 'transparent') {
+      ctx.fillStyle = style.bgColor;
+    } else {
+      ctx.fillStyle =
+        style.contrast === 'high'
+          ? 'rgba(10, 14, 18, 0.86)'
+          : 'rgba(17, 24, 39, 0.58)';
+    }
     ctx.fill();
-    if (style.contrast === 'soft') {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.lineWidth = Math.max(1, Math.round(1.2 * resScale));
+
+    if (tpl.bgBorderColor || style.contrast === 'soft') {
+      ctx.strokeStyle = tpl.bgBorderColor || 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = Math.max(1, Math.round(1.3 * resScale));
       ctx.stroke();
+    }
+
+    if (tpl.leftStripeColor) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = tpl.leftStripeColor;
+      ctx.fillRect(boxX, boxY, Math.round(5 * resScale), boxH);
+      ctx.restore();
     }
   }
 
-  const centerX = width / 2;
+  const spaceW = ctx.measureText(' ').width;
+  const isKaraokeMode =
+    style.animationStyle === 'karaoke_highlight' ||
+    style.animationStyle === 'karaoke_fill' ||
+    style.animationStyle === 'pop';
+
+  ctx.textAlign = 'left';
   for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const ly = boxY + padY + i * lineH + lineH / 2;
-    if (style.contrast === 'outline') {
-      ctx.lineJoin = 'round';
-      ctx.miterLimit = 2;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.94)';
-      ctx.lineWidth = Math.max(3, Math.round(5.5 * resScale));
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-      ctx.shadowBlur = Math.round(8 * resScale);
-      ctx.strokeText(lines[i], centerX, ly, maxBoxW);
-    } else {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      ctx.shadowBlur = Math.round(4 * resScale);
+    let cursorX = Math.round((width - line.totalWidth) / 2);
+
+    for (let wIdx = 0; wIdx < line.words.length; wIdx++) {
+      const w = line.words[wIdx];
+      const highlightWord = isKaraokeMode && w.isActive;
+      const pastWord = style.animationStyle === 'karaoke_fill' && w.isPast;
+
+      // Active word background pill for karaoke_highlight
+      if (highlightWord && style.animationStyle === 'karaoke_highlight') {
+        const pillPadX = Math.round(5 * resScale);
+        const pillPadY = Math.round(3 * resScale);
+        ctx.save();
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(
+            cursorX - pillPadX,
+            ly - fontPx * 0.54 - pillPadY,
+            w.width + pillPadX * 2,
+            fontPx * 1.08 + pillPadY * 2,
+            Math.round(7 * resScale)
+          );
+        } else {
+          ctx.rect(
+            cursorX - pillPadX,
+            ly - fontPx * 0.54 - pillPadY,
+            w.width + pillPadX * 2,
+            fontPx * 1.08 + pillPadY * 2
+          );
+        }
+        ctx.fillStyle = style.accentColor;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      if (highlightWord && style.animationStyle === 'pop') {
+        const cx = cursorX + w.width / 2;
+        ctx.translate(cx, ly);
+        ctx.scale(1.11, 1.11);
+        ctx.translate(-cx, -ly);
+      }
+
+      if (isOutlineOnly) {
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.94)';
+        ctx.lineWidth = Math.max(3, Math.round(5.5 * resScale));
+        ctx.shadowColor = tpl.shadowGlow ? style.accentColor : 'rgba(0, 0, 0, 0.85)';
+        ctx.shadowBlur = Math.round((tpl.shadowGlow ? 12 : 8) * resScale);
+        ctx.strokeText(w.text, cursorX, ly);
+      } else if (tpl.shadowGlow) {
+        ctx.shadowColor = style.accentColor;
+        ctx.shadowBlur = Math.round((highlightWord ? 10 : 4) * resScale);
+      } else {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = Math.round(3 * resScale);
+      }
+
+      if (highlightWord && style.animationStyle === 'karaoke_highlight') {
+        ctx.fillStyle = '#FFFFFF';
+      } else if (highlightWord) {
+        ctx.fillStyle = style.accentColor;
+      } else if (pastWord) {
+        ctx.fillStyle = style.textColor;
+      } else {
+        ctx.fillStyle = style.textColor;
+        if (style.animationStyle === 'karaoke_fill') {
+          ctx.globalAlpha = cueAlpha * 0.78;
+        }
+      }
+
+      ctx.fillText(w.text, cursorX, ly);
+      ctx.restore();
+
+      cursorX += w.width + spaceW;
     }
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(lines[i], centerX, ly, maxBoxW);
   }
 
   ctx.restore();
@@ -1354,17 +1983,39 @@ export function groupWhisperWordChunksIntoSubtitleCues(
   if (tokens.length === 0) return [];
 
   const cues: SubtitleCue[] = [];
-  let currentWords: string[] = [];
+  let currentTokens: SubtitleWordToken[] = [];
   let cueStart = tokens[0].startSec;
   let cueEnd = tokens[0].endSec;
 
   const flushCue = () => {
-    if (currentWords.length === 0) return;
-    const joined = currentWords
+    if (currentTokens.length === 0) return;
+    // Merge punctuation / apostrophe subword tokens cleanly while keeping timestamps
+    const normalizedWords: SubtitleWordToken[] = [];
+    for (const tok of currentTokens) {
+      const t = tok.text;
+      if (normalizedWords.length > 0 && /^[.,!?;:…)]+$/.test(t)) {
+        const last = normalizedWords[normalizedWords.length - 1];
+        last.text = `${last.text}${t}`;
+        last.endSec = Math.max(last.endSec, tok.endSec);
+      } else if (
+        normalizedWords.length > 0 &&
+        /['’]$/.test(normalizedWords[normalizedWords.length - 1].text)
+      ) {
+        const last = normalizedWords[normalizedWords.length - 1];
+        last.text = `${last.text}${t}`;
+        last.endSec = Math.max(last.endSec, tok.endSec);
+      } else {
+        normalizedWords.push({ ...tok });
+      }
+    }
+
+    const joined = normalizedWords
+      .map((w) => w.text)
       .join(' ')
       .replace(/\s+([.,!?;:…])/g, '$1')
       .replace(/(['’])\s+/g, '$1')
       .trim();
+
     if (!isLikelyWhisperSilenceHallucination(joined)) {
       const safeStart = Number(Math.max(0, cueStart).toFixed(3));
       const safeEnd = Number(
@@ -1376,47 +2027,59 @@ export function groupWhisperWordChunksIntoSubtitleCues(
           startSec: safeStart,
           endSec: safeEnd,
           text: joined,
+          words: normalizedWords,
         });
       }
     }
-    currentWords = [];
+    currentTokens = [];
   };
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
-    if (currentWords.length === 0) {
-      currentWords.push(tok.text);
+    if (currentTokens.length === 0) {
+      currentTokens.push(tok);
       cueStart = tok.startSec;
       cueEnd = tok.endSec;
       continue;
     }
 
-    const prevText = currentWords[currentWords.length - 1];
+    const prevText = currentTokens[currentTokens.length - 1].text;
     const endsSentence = /[.!?…؛؟]$/.test(prevText);
     const endsClause = /[,;:]$/.test(prevText);
     const pauseGap = tok.startSec - cueEnd;
-    const candidateLen = currentWords.join(' ').length + 1 + tok.text.length;
+    const candidateLen =
+      currentTokens.map((t) => t.text).join(' ').length + 1 + tok.text.length;
     const candidateDur = tok.endSec - cueStart;
 
     const shouldSplit =
       pauseGap >= pauseSplitSec ||
       endsSentence ||
-      (endsClause && currentWords.length >= 4) ||
-      currentWords.length >= maxWordsPerCue ||
+      (endsClause && currentTokens.length >= 4) ||
+      currentTokens.length >= maxWordsPerCue ||
       candidateLen > maxCharsPerCue ||
       candidateDur > maxCueDurationSec;
 
     if (shouldSplit) {
       flushCue();
-      currentWords.push(tok.text);
+      currentTokens.push(tok);
       cueStart = tok.startSec;
       cueEnd = tok.endSec;
     } else {
-      currentWords.push(tok.text);
+      currentTokens.push(tok);
       cueEnd = Math.max(cueEnd, tok.endSec);
     }
   }
   flushCue();
+
+  // Prevent sequential overlap between adjacent Whisper cues
+  for (let i = 1; i < cues.length; i++) {
+    if (cues[i].startSec < cues[i - 1].endSec) {
+      const clampedBoundary = Number(
+        Math.max(cues[i - 1].startSec + 0.12, cues[i].startSec).toFixed(3)
+      );
+      cues[i - 1].endSec = clampedBoundary;
+    }
+  }
 
   return sortAndNormalizeSubtitleCues(cues);
 }

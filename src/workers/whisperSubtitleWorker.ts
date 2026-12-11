@@ -1,10 +1,30 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import {
+  detectSpeechSegmentsFromPcm,
   groupWhisperWordChunksIntoSubtitleCues,
+  refineSubtitleCuesWithVad,
   sortAndNormalizeSubtitleCues,
+  type SpeechSegmentRange,
   type SubtitleCue,
   type WhisperWordChunkInput,
 } from '../utils/subtitleUtils';
+
+function normalizeQuietAudioWindow(samples: Float32Array): Float32Array {
+  let maxAbs = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  if (maxAbs <= 0.002 || maxAbs >= 0.25) {
+    return samples;
+  }
+  const gain = Math.min(8, 0.7 / maxAbs);
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    out[i] = Math.max(-1, Math.min(1, samples[i] * gain));
+  }
+  return out;
+}
 
 env.allowLocalModels = false;
 if (env.backends?.onnx?.wasm) {
@@ -143,9 +163,10 @@ self.onmessage = async (event: MessageEvent<TranscribeWorkerRequest>) => {
         detail: `Transcription directe de l'audio (${i + 1}/${totalWindows})...`,
       } satisfies TranscribeWorkerResponse);
 
+      const asrSamples = normalizeQuietAudioWindow(win.samples16k);
       let result: any;
       try {
-        result = await asr(win.samples16k, {
+        result = await asr(asrSamples, {
           language,
           task: 'transcribe',
           return_timestamps: 'word',
@@ -153,7 +174,7 @@ self.onmessage = async (event: MessageEvent<TranscribeWorkerRequest>) => {
           stride_length_s: 5,
         });
       } catch {
-        result = await asr(win.samples16k, {
+        result = await asr(asrSamples, {
           language,
           task: 'transcribe',
           return_timestamps: true,
@@ -168,16 +189,39 @@ self.onmessage = async (event: MessageEvent<TranscribeWorkerRequest>) => {
         ? [
             {
               text: result.text.trim(),
-              timestamp: [0, win.samples16k.length / 16000],
+              timestamp: [0, asrSamples.length / 16000],
             },
           ]
         : [];
 
-      const windowCues = groupWhisperWordChunksIntoSubtitleCues(rawChunks, {
+      const safePace = Math.max(0.25, win.paceMultiplier || 1);
+      const rawWindowCues = groupWhisperWordChunksIntoSubtitleCues(rawChunks, {
         offsetSec: win.offsetTimelineSec,
-        paceMultiplier: win.paceMultiplier,
+        paceMultiplier: safePace,
         maxEndSec: win.maxTimelineEndSec,
+        maxCharsPerCue: 46,
+        maxWordsPerCue: 8,
+        pauseSplitSec: 0.36,
+        maxCueDurationSec: 3.4,
       });
+
+      const rawSpeechSegs = detectSpeechSegmentsFromPcm(asrSamples, 16000, {
+        threshold: 0.014,
+        minSpeechSec: 0.14,
+        minSilenceSec: 0.22,
+        mergeGapSec: 0.2,
+      });
+      const timelineSpeechSegs: SpeechSegmentRange[] = rawSpeechSegs.map((seg) => ({
+        startSec: Number((win.offsetTimelineSec + seg.startSec / safePace).toFixed(3)),
+        endSec: Number(
+          Math.min(
+            win.maxTimelineEndSec || Infinity,
+            win.offsetTimelineSec + seg.endSec / safePace
+          ).toFixed(3)
+        ),
+      }));
+
+      const windowCues = refineSubtitleCuesWithVad(rawWindowCues, timelineSpeechSegs, 0.32);
 
       if (windowCues.length > 0) {
         collectedCues.push(...windowCues);

@@ -79,6 +79,8 @@ import type {
   QuranSlideshowTimingMode,
   QuranTransitionSelectionMode,
 } from './quranImageTransitions';
+import type { StudioColorGradingConfig } from './studioColorGrading';
+import type { SubtitleStyleConfig } from './subtitleUtils';
 
 export interface StudioBgPreferences {
   bgId?: string;
@@ -106,6 +108,10 @@ export interface StudioBgPreferences {
   bgBrightness?: number;
   bgSharpness?: number;
   bgContrast?: number;
+  colorGrading?: Partial<StudioColorGradingConfig>;
+  subtitleStyle?: Partial<SubtitleStyleConfig>;
+  favoriteBgIds?: string[];
+  recentBgIds?: string[];
   bgImageMotion?: boolean;
   bgMotionStyle?: QuranBackgroundAnimationId;
   videoFormatId?: string;

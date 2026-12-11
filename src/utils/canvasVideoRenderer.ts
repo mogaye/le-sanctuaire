@@ -24,6 +24,12 @@ import {
   splitLongTextIntoTimedPages,
   wrapUnlimitedVideoTextLines,
 } from './voiceNoteUtils';
+import {
+  StudioColorGradingConfig,
+  buildAdvancedCanvasFilter,
+  normalizeStudioColorGrading,
+  renderColorGradingCompositeOverlays,
+} from './studioColorGrading';
 
 export const MANDATORY_WATERMARK_BRAND = 'Le Sanctuaire';
 export const MANDATORY_WATERMARK_TAGLINE = 'La Voie de la Sérénité';
@@ -43,6 +49,7 @@ export interface VideoCanvasRenderOptions {
   bgBrightness?: number;
   bgSharpness?: number;
   bgContrast?: number;
+  colorGrading?: StudioColorGradingConfig;
   bgImageMotion?: boolean;
   bgMotionStyle?: QuranBackgroundAnimationId;
   bgMotionTimeSec?: number;
@@ -2136,6 +2143,7 @@ export function renderVideoBackgroundLayer(
     | 'bgBrightness'
     | 'bgContrast'
     | 'bgSharpness'
+    | 'colorGrading'
     | 'bgImageMotion'
     | 'bgMotionStyle'
     | 'bgMotionTimeSec'
@@ -2145,6 +2153,7 @@ export function renderVideoBackgroundLayer(
 ): number {
   const { width, height, isLightSurface } = opts;
   const resScale = getEffectiveResScale(width, height);
+  const normGrading = opts.colorGrading ? normalizeStudioColorGrading(opts.colorGrading) : null;
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -2155,10 +2164,11 @@ export function renderVideoBackgroundLayer(
 
   // 2. Background Video OR Multi-Image Slideshow OR Single Image
   const videoEl = opts.bgVideo;
-  const bgFilter = buildCanvasBackgroundFilter(
+  const bgFilter = buildAdvancedCanvasFilter(
     opts.bgBrightness,
     opts.bgContrast,
     opts.bgSharpness,
+    normGrading,
     resScale
   );
   const applyBgFilter = () => {
@@ -2180,27 +2190,61 @@ export function renderVideoBackgroundLayer(
   const motionEnabled = Boolean(opts.bgImageMotion);
   const motionStyle = normalizeQuranBackgroundAnimationId(opts.bgMotionStyle);
   const blurBleed = bgFilter.blurPx > 0.2 ? 1.04 : 1;
+  const manualZoom = normGrading && normGrading.bgZoomScale > 100 ? normGrading.bgZoomScale / 100 : 1;
+  const manualRotRad =
+    normGrading && Math.abs(normGrading.bgRotationDeg) > 0.1
+      ? (normGrading.bgRotationDeg * Math.PI) / 180
+      : 0;
+  const rotBleed = Math.abs(manualRotRad) > 0.001 ? 1 + Math.abs(Math.sin(manualRotRad)) * 0.45 : 1;
+  const applyManualTransform = (m: BackgroundMotionTransform): BackgroundMotionTransform => {
+    if (manualZoom === 1 && manualRotRad === 0) return m;
+    return {
+      ...m,
+      scale: m.scale * manualZoom * rotBleed,
+      rotationRad: m.rotationRad + manualRotRad,
+    };
+  };
+
   let hasDrawnVisualBg = false;
 
   if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     const rect = computeCoverDrawRect(videoEl.videoWidth, videoEl.videoHeight, width, height);
-    const bleed = bgFilter.blurPx > 0.2 ? 1.04 : 1;
+    const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
     const dw = rect.w * bleed;
     const dh = rect.h * bleed;
     const dx = rect.x - (dw - rect.w) / 2;
     const dy = rect.y - (dh - rect.h) / 2;
+    ctx.save();
+    if (Math.abs(manualRotRad) > 0.0005) {
+      ctx.translate(width / 2, height / 2);
+      ctx.rotate(manualRotRad);
+      ctx.translate(-width / 2, -height / 2);
+    }
     applyBgFilter();
     ctx.drawImage(videoEl, dx, dy, dw, dh);
     resetBgFilter();
+    ctx.restore();
     snapshotLastVideoFrame(videoEl);
     hasDrawnVisualBg = true;
   } else if (videoEl && lastVideoFrameCache?.get(videoEl)) {
     const cachedFrame = lastVideoFrameCache.get(videoEl)!;
     if (cachedFrame.width > 0 && cachedFrame.height > 0) {
       const rect = computeCoverDrawRect(cachedFrame.width, cachedFrame.height, width, height);
+      const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
+      const dw = rect.w * bleed;
+      const dh = rect.h * bleed;
+      const dx = rect.x - (dw - rect.w) / 2;
+      const dy = rect.y - (dh - rect.h) / 2;
+      ctx.save();
+      if (Math.abs(manualRotRad) > 0.0005) {
+        ctx.translate(width / 2, height / 2);
+        ctx.rotate(manualRotRad);
+        ctx.translate(-width / 2, -height / 2);
+      }
       applyBgFilter();
-      ctx.drawImage(cachedFrame, rect.x, rect.y, rect.w, rect.h);
+      ctx.drawImage(cachedFrame, dx, dy, dw, dh);
       resetBgFilter();
+      ctx.restore();
       hasDrawnVisualBg = true;
     }
   } else if (validSlides.length >= 2) {
@@ -2224,13 +2268,15 @@ export function renderVideoBackgroundLayer(
         ? opts.bgMotionTimeSec
         : currentSec;
 
-    const fromMotion = computeBackgroundAnimationTransform({
-      timeSec: motionTimeSec,
-      enabled: motionEnabled,
-      style: motionStyle,
-      slotIndex: slideState.currentSlotIndex,
-      blurBleed,
-    });
+    const fromMotion = applyManualTransform(
+      computeBackgroundAnimationTransform({
+        timeSec: motionTimeSec,
+        enabled: motionEnabled,
+        style: motionStyle,
+        slotIndex: slideState.currentSlotIndex,
+        blurBleed,
+      })
+    );
 
     if (
       slideState.nextIndex !== null &&
@@ -2242,13 +2288,15 @@ export function renderVideoBackgroundLayer(
         bgFilter.sharpenAmount > 0.04
           ? getSharpenedImageSource(toImg, bgFilter.sharpenAmount)
           : toImg;
-      const toMotion = computeBackgroundAnimationTransform({
-        timeSec: motionTimeSec,
-        enabled: motionEnabled,
-        style: motionStyle,
-        slotIndex: slideState.nextSlotIndex,
-        blurBleed,
-      });
+      const toMotion = applyManualTransform(
+        computeBackgroundAnimationTransform({
+          timeSec: motionTimeSec,
+          enabled: motionEnabled,
+          style: motionStyle,
+          slotIndex: slideState.nextSlotIndex,
+          blurBleed,
+        })
+      );
 
       renderQuranImageTransition({
         ctx,
@@ -2290,13 +2338,15 @@ export function renderVideoBackgroundLayer(
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
         ? opts.bgMotionTimeSec
         : currentSec;
-    const singleMotion = computeBackgroundAnimationTransform({
-      timeSec: motionTimeSec,
-      enabled: motionEnabled,
-      style: motionStyle,
-      slotIndex: 0,
-      blurBleed,
-    });
+    const singleMotion = applyManualTransform(
+      computeBackgroundAnimationTransform({
+        timeSec: motionTimeSec,
+        enabled: motionEnabled,
+        style: motionStyle,
+        slotIndex: 0,
+        blurBleed,
+      })
+    );
     drawMotionTransformedBackground(
       ctx,
       imgSource,
@@ -2308,6 +2358,11 @@ export function renderVideoBackgroundLayer(
       singleMotion
     );
     hasDrawnVisualBg = true;
+  }
+
+  // Advanced Color Grading composite layer (Temperature, Tint, Shadows/Highlights, 3-Way Wheels, Film Grain, Vignette)
+  if (normGrading) {
+    renderColorGradingCompositeOverlays(ctx, width, height, normGrading, resScale);
   }
 
   // Veil OR Black Counter-Backdrop ("Contre-fond noir") to tame bright photos/videos cleanly

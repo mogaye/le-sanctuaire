@@ -9,6 +9,7 @@ import {
   getEffectiveResScale,
   renderVideoBackgroundLayer,
 } from './canvasVideoRenderer';
+import { renderColorGradingCompositeOverlays } from './studioColorGrading';
 import {
   DEFAULT_VOICE_NOTE_CONFIG,
   VoiceNoteConfig,
@@ -180,6 +181,9 @@ export function renderVoiceNoteCanvasFrame(
 
   // 1. Background rendering
   drawVoiceNoteBackground(ctx, theme, width, height, currentSec, opts, useMediaBackdrop);
+  if (!useMediaBackdrop && opts.colorGrading) {
+    renderColorGradingCompositeOverlays(ctx, width, height, opts.colorGrading, resScale);
+  }
 
   // 2. Responsive geometry across 16:9, 9:16, and 1:1
   const bottomReserve = Math.round(

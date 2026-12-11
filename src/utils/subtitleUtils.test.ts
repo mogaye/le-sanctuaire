@@ -2,21 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alignScriptToSpeechSegments,
+  applySubtitleDesignTemplate,
   applySubtitleTimeOffset,
   buildSpeechRecognitionWindows,
+  DEFAULT_SUBTITLE_STYLE,
   detectSpeechSegmentsFromPcm,
   findActiveSubtitleCues,
   formatSubtitleTimestampSrt,
   formatSubtitleTimestampVtt,
+  getSubtitleCueWordStates,
   groupWhisperWordChunksIntoSubtitleCues,
   isLikelyWhisperSilenceHallucination,
+  mergeSubtitleCueWithNext,
+  normalizeSubtitleStyle,
   parseSubtitleFileContent,
   parseSubtitleTimestamp,
+  refineSubtitleCuesWithVad,
   resampleChannelArraysToMono16k,
   serializeSubtitlesToSrt,
   serializeSubtitlesToVtt,
   splitScriptIntoReadableChunks,
   splitSubtitleCueAtMidpoint,
+  SUBTITLE_DESIGN_TEMPLATES,
 } from './subtitleUtils';
 
 test('SRT and VTT timestamp formatting & parsing roundtrip', () => {
@@ -206,3 +213,73 @@ test('16kHz mono resampling, speech recognition windowing, and Whisper word grou
   assert.equal(isLikelyWhisperSilenceHallucination("Merci d'avoir regardé !"), true);
   assert.equal(isLikelyWhisperSilenceHallucination('Que la paix soit sur vous.'), false);
 });
+
+test('Subtitle design templates catalog, normalization, and template switching', () => {
+  assert.ok(SUBTITLE_DESIGN_TEMPLATES.length >= 13);
+  const ids = new Set(SUBTITLE_DESIGN_TEMPLATES.map((t) => t.id));
+  assert.equal(ids.size, SUBTITLE_DESIGN_TEMPLATES.length);
+  for (const tpl of SUBTITLE_DESIGN_TEMPLATES) {
+    assert.ok(tpl.name.trim().length > 0);
+    assert.ok(tpl.description.trim().length > 0);
+  }
+
+  const normalized = normalizeSubtitleStyle({ verticalOffsetPct: 99, language: 'fr-FR' });
+  assert.equal(normalized.verticalOffsetPct, 34);
+  assert.equal(normalized.templateId, 'classic_cinema');
+
+  const applied = applySubtitleDesignTemplate(
+    { ...DEFAULT_SUBTITLE_STYLE, language: 'en-US', burnIntoExport: false },
+    'tiktok_bold_yellow'
+  );
+  assert.equal(applied.templateId, 'tiktok_bold_yellow');
+  assert.equal(applied.accentColor, '#FACC15');
+  assert.equal(applied.uppercase, true);
+  assert.equal(applied.animationStyle, 'pop');
+  assert.equal(applied.language, 'en-US');
+  assert.equal(applied.burnIntoExport, false);
+});
+
+test('Word-level cue states, VAD boundary snapping, and cue merging', () => {
+  const cueWithWords = {
+    id: 'w1',
+    startSec: 1.0,
+    endSec: 3.0,
+    text: 'Louange à Allah',
+    words: [
+      { text: 'Louange', startSec: 1.0, endSec: 1.6 },
+      { text: 'à', startSec: 1.6, endSec: 1.9 },
+      { text: 'Allah', startSec: 1.9, endSec: 3.0 },
+    ],
+  };
+
+  const midStates = getSubtitleCueWordStates(cueWithWords, 1.75);
+  assert.equal(midStates.length, 3);
+  assert.equal(midStates[0].isPast, true);
+  assert.equal(midStates[1].isActive, true);
+  assert.equal(midStates[2].isPast, false);
+  assert.equal(midStates[2].progress, 0);
+
+  const unaligned = [
+    { id: 'c1', startSec: 0.72, endSec: 2.15, text: 'Premier' },
+    { id: 'c2', startSec: 2.95, endSec: 4.5, text: 'Second' },
+  ];
+  const vadSnapped = refineSubtitleCuesWithVad(
+    unaligned,
+    [
+      { startSec: 0.55, endSec: 2.0 },
+      { startSec: 3.1, endSec: 4.35 },
+    ],
+    0.35
+  );
+  assert.equal(vadSnapped[0].startSec, 0.55);
+  assert.equal(vadSnapped[0].endSec, 2.0);
+  assert.equal(vadSnapped[1].startSec, 3.1);
+  assert.equal(vadSnapped[1].endSec, 4.35);
+
+  const merged = mergeSubtitleCueWithNext(vadSnapped, 'c1');
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].startSec, 0.55);
+  assert.equal(merged[0].endSec, 4.35);
+  assert.equal(merged[0].text, 'Premier Second');
+});
+

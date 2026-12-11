@@ -16,10 +16,10 @@ const TemplateWireframe: React.FC<{
   active: boolean;
   isLandscape?: boolean;
 }> = ({ id, active, isLandscape }) => {
-  const accent = active ? '#136F4E' : '#5E6460';
-  const muted = active ? 'rgba(19, 111, 78, 0.28)' : 'rgba(94, 100, 96, 0.24)';
+  const accent = active ? '#1D4ED8' : '#5E6460';
+  const muted = active ? 'rgba(29, 78, 216, 0.28)' : 'rgba(94, 100, 96, 0.24)';
   const line = active ? '#1F2421' : '#737975';
-  const soft = active ? 'rgba(19, 111, 78, 0.14)' : 'rgba(94, 100, 96, 0.13)';
+  const soft = active ? 'rgba(29, 78, 216, 0.14)' : 'rgba(94, 100, 96, 0.13)';
 
   return (
     <div
@@ -27,7 +27,7 @@ const TemplateWireframe: React.FC<{
         isLandscape ? 'w-16 h-10' : 'w-12 h-14'
       } shrink-0 flex items-center justify-center ${
         active
-          ? 'bg-[#EAE8E2] shadow-[inset_0_1px_3px_rgba(19,37,29,0.14)] ring-1 ring-emerald-700/20'
+          ? 'bg-[#F8FAFC] shadow-[inset_0_1px_3px_rgba(30,58,138,0.16)] ring-1 ring-blue-700/25'
           : 'bg-[#DCDAD2] shadow-[inset_0_1.5px_3px_rgba(24,28,26,0.13)]'
       }`}
     >
@@ -207,21 +207,21 @@ export const StudioTemplateGrid: React.FC<StudioTemplateGridProps> = ({
             onClick={() => onSelect(tpl.id)}
             className={`group text-left p-2.5 rounded-2xl transition-all duration-150 cursor-pointer flex flex-col gap-2 ${
               active
-                ? 'studio-pill-mint ring-2 ring-[#9CE2C5]/60'
+                ? 'studio-pill-mint ring-2 ring-[#93C5FD]/80'
                 : 'studio-pill-raised'
             }`}
           >
             <div className="w-full flex items-center justify-between gap-2">
               <TemplateWireframe id={tpl.id} active={active} isLandscape={isLandscape} />
               {active && (
-                <span className="w-5 h-5 rounded-full bg-white/85 flex items-center justify-center shadow-sm shrink-0">
-                  <Check className="w-3 h-3 text-[#13251D] stroke-[2.75]" />
+                <span className="w-5 h-5 rounded-full bg-white/95 flex items-center justify-center shadow-sm shrink-0">
+                  <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
                 </span>
               )}
             </div>
             <span
               className={`text-xs font-semibold leading-tight truncate w-full ${
-                active ? 'text-[#13251D]' : 'text-[#1F2421]'
+                active ? 'text-white' : 'text-[#1F2421]'
               }`}
             >
               {tpl.name}

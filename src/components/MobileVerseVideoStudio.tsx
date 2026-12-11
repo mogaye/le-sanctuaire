@@ -1,35 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   X,
-  Film,
-  BookOpen,
-  Headphones,
-  Image as ImageIcon,
-  Sparkles,
   Check,
   Search,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown,
-  Loader2,
-  Upload,
-  Video,
-  Trash2,
-  Plus,
-  Layers,
-  Lock,
-  Crown,
-  HelpCircle,
-  ChevronLeft,
-  Shuffle,
-  Clock,
-  AudioLines,
-  MessageSquareQuote,
-  Captions,
 } from 'lucide-react';
 import {
   QuizQuestionItem,
   getQuestionsByPackId,
+  QuizCategoryId,
 } from '../data/islamicQuizBank';
 import {
   StudioContentMode,
@@ -67,16 +45,12 @@ import {
   getQuizAnimatedBgPreset,
   resolveValidQuizBgId,
 } from '../utils/quizAnimatedBackgrounds';
-import { QuizAnimatedBgPicker } from './video-studio/QuizAnimatedBgPicker';
-import { QuizBuilderPanel } from './video-studio/QuizBuilderPanel';
 import {
   autoFillSingleQuestion,
   fillBlankQuizQuestions,
   generateAutoFillQuestions,
   getSuggestedQuizTitleForCategory,
 } from '../utils/quizAutoFill';
-import { QuizCategoryId } from '../data/islamicQuizBank';
-import { QuizDesignPanel } from './video-studio/QuizDesignPanel';
 import { ALL_114_SURAHS, CompleteSurahItem } from '../data/quranSurahs';
 import { RECITERS } from '../data/islamicData';
 import { Reciter, UserProfile } from '../types';
@@ -105,7 +79,6 @@ import {
   buildContinuousTimeline,
   buildMultiSurahVideoSequence,
   extendSequenceToTargetDuration,
-  formatTimeMMSS,
   getVideoFormatPreset,
   normalizeVerseRange,
   resolveFormatDimensionsForQuality,
@@ -124,16 +97,12 @@ import {
   renderVideoCanvasFrame,
 } from '../utils/canvasVideoRenderer';
 import {
-  QURAN_BACKGROUND_ANIMATIONS,
-  QURAN_IMAGE_TRANSITIONS,
-  QURAN_TRANSITION_CATEGORIES,
   QuranBackgroundAnimationId,
   QuranSlideshowTimingMode,
   QuranTransitionCategory,
   QuranTransitionSelectionMode,
   clampSlideshowIntervalSec,
   clampSlideshowTransitionDurationSec,
-  getQuranTransitionLabel,
   normalizeQuranBackgroundAnimationId,
   normalizeQuranTransitionSelection,
 } from '../utils/quranImageTransitions';
@@ -150,20 +119,14 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { useMobileDevice } from '../hooks/useMobileDevice';
 import {
   deleteStudioMediaItem,
-  formatStudioBytes,
   loadStudioBgPreferences,
   loadStudioMediaLibrary,
   optimizeStudioLogoFile,
   saveStudioBgPreferences,
   saveStudioMediaFile,
-  STUDIO_GLOW_OUTLINE_SWATCHES,
-  STUDIO_TEXT_COLOR_SWATCHES,
   StudioTextColorTarget,
   clampBackgroundAdjustment,
 } from '../utils/studioMediaLibrary';
-import { StudioTemplateGrid } from './video-studio/StudioTemplateGrid';
-import { VoiceNoteBuilderPanel } from './video-studio/VoiceNoteBuilderPanel';
-import { VoiceNoteDesignPanel } from './video-studio/VoiceNoteDesignPanel';
 import {
   StudioDirectDownloadState,
   StudioLiveMonitor,
@@ -206,7 +169,36 @@ import {
   detectSpeechSegmentsFromDecodedSequence,
   extract16kSliceFromAudioBuffer,
   extract16kSlicesFromDecodedSequence,
+  normalizeSubtitleStyle,
 } from '../utils/subtitleUtils';
+import {
+  DEFAULT_STUDIO_COLOR_GRADING,
+  StudioColorGradingConfig,
+  StudioColorPreset,
+  applyColorPresetToGrading,
+  createCustomColorPreset,
+  isColorGradingModified,
+  loadCustomColorPresets,
+  normalizeStudioColorGrading,
+  saveCustomColorPresets,
+  serializeColorGradingSignature,
+} from '../utils/studioColorGrading';
+import { StudioTopBar } from './video-studio/StudioTopBar';
+import {
+  StudioLeftToolId,
+  StudioLeftToolRail,
+} from './video-studio/StudioLeftToolRail';
+import {
+  StudioBackgroundCardItem,
+  StudioBottomBrowserTab,
+  StudioBottomTimelineDock,
+  StudioMediaFilterId,
+} from './video-studio/StudioBottomTimelineDock';
+import {
+  StudioInspectorTier,
+  StudioRightInspector,
+  StudioRightInspectorTab,
+} from './video-studio/StudioRightInspector';
 
 interface MobileVerseVideoStudioProps {
   isOpen: boolean;
@@ -459,6 +451,42 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const customMediaRef = useRef<CustomBackgroundMedia[]>([]);
   customMediaRef.current = customMedia;
 
+  const [leftTool, setLeftTool] = useState<StudioLeftToolId>('content');
+  const [rightTab, setRightTab] = useState<StudioRightInspectorTab>('content');
+  const [inspectorTier, setInspectorTier] = useState<StudioInspectorTier>('basic');
+  const [bottomBrowserTab, setBottomBrowserTab] = useState<StudioBottomBrowserTab>('media');
+  const [isInspectorCollapsed, setIsInspectorCollapsed] = useState<boolean>(false);
+
+  const [colorGrading, setColorGrading] = useState<StudioColorGradingConfig>(() =>
+    normalizeStudioColorGrading(loadStudioBgPreferences().colorGrading)
+  );
+  const [colorUndoStack, setColorUndoStack] = useState<StudioColorGradingConfig[]>([]);
+  const [customColorPresets, setCustomColorPresets] = useState<StudioColorPreset[]>(() =>
+    loadCustomColorPresets()
+  );
+  const [bypassColorGrading, setBypassColorGrading] = useState<boolean>(false);
+  const [showGridOverlay, setShowGridOverlay] = useState<boolean>(false);
+  const [showSafeZones, setShowSafeZones] = useState<boolean>(false);
+  const [canvasZoomPct, setCanvasZoomPct] = useState<number | null>(null);
+  const [audioMuted, setAudioMuted] = useState<boolean>(false);
+  const [audioVolumePct, setAudioVolumePct] = useState<number>(100);
+  const [quranTimelinePeaks, setQuranTimelinePeaks] = useState<number[]>([]);
+
+  const [favoriteBgIds, setFavoriteBgIds] = useState<string[]>(() => {
+    const prefs = loadStudioBgPreferences();
+    return Array.isArray(prefs.favoriteBgIds)
+      ? prefs.favoriteBgIds.filter((id): id is string => typeof id === 'string')
+      : [];
+  });
+  const [recentBgIds, setRecentBgIds] = useState<string[]>(() => {
+    const prefs = loadStudioBgPreferences();
+    return Array.isArray(prefs.recentBgIds)
+      ? prefs.recentBgIds.filter((id): id is string => typeof id === 'string')
+      : [];
+  });
+  const [mediaSearchQuery, setMediaSearchQuery] = useState<string>('');
+  const [mediaViewMode, setMediaViewMode] = useState<'grid' | 'list'>('grid');
+
   const [bgId, setBgId] = useState<string>(() => {
     const prefs = loadStudioBgPreferences();
     if (prefs.bgId) return prefs.bgId;
@@ -475,7 +503,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const prefs = loadStudioBgPreferences();
     return resolveValidQuizBgId(prefs.quizBgId);
   });
-  const [bgFilter, setBgFilter] = useState<'all' | 'custom' | 'noir' | 'blanc' | '4k'>('all');
+  const [bgFilter, setBgFilter] = useState<StudioMediaFilterId>('all');
   const [textColorOverride, setTextColorOverride] = useState<'auto' | 'light' | 'dark'>(() => {
     const prefs = loadStudioBgPreferences();
     return prefs.textColorOverride || 'auto';
@@ -660,6 +688,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const prevConfigSignatureRef = useRef<string | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioGainNodeRef = useRef<GainNode | null>(null);
   const decodedBuffersRef = useRef<DecodedVerseBuffer[]>([]);
   const decodedSimKeyRef = useRef<string>('');
   const playbackHandleRef = useRef<ScheduledPlaybackHandle | null>(null);
@@ -782,6 +811,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgBrightness,
       bgSharpness,
       bgContrast,
+      colorGrading,
+      subtitleStyle,
+      favoriteBgIds,
+      recentBgIds,
       bgImageMotion,
       bgMotionStyle,
       videoFormatId,
@@ -820,6 +853,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     bgBrightness,
     bgSharpness,
     bgContrast,
+    colorGrading,
+    subtitleStyle,
+    favoriteBgIds,
+    recentBgIds,
     bgImageMotion,
     bgMotionStyle,
     videoFormatId,
@@ -1589,8 +1626,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     return isLightSurface ? '#FCFCFB' : '#050505';
   }, [isQuizMode, isSlideshowActive, activeQuizAnimatedBg, activeSolidBg, isLightSurface]);
 
-  const visibleBackgroundCards = useMemo(() => {
-    const customCards = customMedia.map((m) => ({
+  const allBackgroundCards = useMemo<StudioBackgroundCardItem[]>(() => {
+    const customCards: StudioBackgroundCardItem[] = customMedia.map((m) => ({
       id: m.id,
       name: m.name,
       url: m.url,
@@ -1599,7 +1636,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       durationSec: m.durationSec,
       isCustom: true,
     }));
-    const verticalCards = MOBILE_VERTICAL_BACKGROUNDS.map((b) => ({
+    const verticalCards: StudioBackgroundCardItem[] = MOBILE_VERTICAL_BACKGROUNDS.map((b) => ({
       id: b.id,
       name: b.name,
       url: b.url,
@@ -1608,21 +1645,167 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       kind: 'image' as const,
       isCustom: false,
     }));
-    const fourKCards = STUDIO_4K_BACKGROUNDS.map((b) => ({
+    const fourKCards: StudioBackgroundCardItem[] = STUDIO_4K_BACKGROUNDS.map((b) => ({
       id: b.id,
       name: b.name,
       url: b.url,
       thumbUrl: b.thumbUrl,
+      category: '4k',
       kind: 'image' as const,
       isCustom: false,
     }));
-
-    if (bgFilter === 'custom') return customCards;
-    if (bgFilter === 'noir') return verticalCards.filter((b) => b.category === 'noir');
-    if (bgFilter === 'blanc') return verticalCards.filter((b) => b.category === 'blanc');
-    if (bgFilter === '4k') return fourKCards;
     return [...customCards, ...verticalCards, ...fourKCards];
-  }, [bgFilter, customMedia]);
+  }, [customMedia]);
+
+  const mediaCounts = useMemo(
+    () => ({
+      all: allBackgroundCards.length,
+      custom: allBackgroundCards.filter((c) => c.isCustom).length,
+      images: allBackgroundCards.filter((c) => c.kind === 'image').length,
+      videos: allBackgroundCards.filter((c) => c.kind === 'video').length,
+      favorites: allBackgroundCards.filter((c) => favoriteBgIds.includes(c.id)).length,
+      recent: allBackgroundCards.filter((c) => recentBgIds.includes(c.id)).length,
+    }),
+    [allBackgroundCards, favoriteBgIds, recentBgIds]
+  );
+
+  const visibleBackgroundCards = useMemo(() => {
+    let base = allBackgroundCards;
+    if (bgFilter === 'custom') base = base.filter((c) => c.isCustom);
+    else if (bgFilter === 'images') base = base.filter((c) => c.kind === 'image');
+    else if (bgFilter === 'videos') base = base.filter((c) => c.kind === 'video');
+    else if (bgFilter === 'favorites') base = base.filter((c) => favoriteBgIds.includes(c.id));
+    else if (bgFilter === 'recent') {
+      base = recentBgIds
+        .map((id) => base.find((c) => c.id === id))
+        .filter((it): it is StudioBackgroundCardItem => Boolean(it));
+    } else if (bgFilter === 'noir') base = base.filter((c) => c.category === 'noir');
+    else if (bgFilter === 'blanc') base = base.filter((c) => c.category === 'blanc');
+    else if (bgFilter === '4k') base = base.filter((c) => c.category === '4k');
+
+    const q = mediaSearchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((c) => c.name.toLowerCase().includes(q));
+  }, [allBackgroundCards, bgFilter, favoriteBgIds, recentBgIds, mediaSearchQuery]);
+
+  const updateColorGradingWithHistory = useCallback(
+    (patch: Partial<StudioColorGradingConfig>) => {
+      setColorGrading((prev) => {
+        const next = normalizeStudioColorGrading({ ...prev, ...patch });
+        if (serializeColorGradingSignature(next) !== serializeColorGradingSignature(prev)) {
+          setColorUndoStack((stk) => [...stk.slice(-14), prev]);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleApplyColorPreset = useCallback((preset: StudioColorPreset) => {
+    setColorGrading((prev) => {
+      const next = applyColorPresetToGrading(preset);
+      setColorUndoStack((stk) => [...stk.slice(-14), prev]);
+      return next;
+    });
+    setBypassColorGrading(false);
+  }, []);
+
+  const handleUndoColorGrading = useCallback(() => {
+    setColorUndoStack((stk) => {
+      if (stk.length === 0) return stk;
+      const last = stk[stk.length - 1];
+      setColorGrading(last);
+      return stk.slice(0, -1);
+    });
+  }, []);
+
+  const handleResetColorGrading = useCallback(() => {
+    setColorGrading((prev) => {
+      if (isColorGradingModified(prev)) {
+        setColorUndoStack((stk) => [...stk.slice(-14), prev]);
+      }
+      return DEFAULT_STUDIO_COLOR_GRADING;
+    });
+    setBgBrightness(50);
+    setBgSharpness(50);
+    setBgContrast(50);
+    setBypassColorGrading(false);
+  }, []);
+
+  const handleSaveCustomColorPreset = useCallback(
+    (name: string) => {
+      const created = createCustomColorPreset(name, colorGrading);
+      setCustomColorPresets((prev) => {
+        const next = [...prev, created];
+        saveCustomColorPresets(next);
+        return next;
+      });
+      setColorGrading((prev) => ({ ...prev, presetId: created.id }));
+    },
+    [colorGrading]
+  );
+
+  const handleDeleteCustomColorPreset = useCallback((id: string) => {
+    setCustomColorPresets((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      saveCustomColorPresets(next);
+      return next;
+    });
+  }, []);
+
+  const toggleFavoriteBgId = useCallback((id: string) => {
+    setFavoriteBgIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev]
+    );
+  }, []);
+
+  const markBgRecent = useCallback((id: string) => {
+    setRecentBgIds((prev) => [id, ...prev.filter((x) => x !== id)].slice(0, 18));
+  }, []);
+
+  const handleSelectLeftTool = useCallback(
+    (tool: StudioLeftToolId) => {
+      setLeftTool(tool);
+      setIsInspectorCollapsed(false);
+      if (tool === 'content' || tool === 'audio_pace') {
+        setActiveTab('verses_audio');
+        setRightTab('content');
+      } else if (tool === 'color') {
+        setActiveTab('style_bg');
+        setRightTab('color');
+      } else if (tool === 'presets_lut') {
+        setActiveTab('style_bg');
+        setRightTab('adjustments');
+      } else if (tool === 'subtitles') {
+        setActiveTab('style_bg');
+        setRightTab('subtitles');
+      } else if (tool === 'model_text' || tool === 'effects' || tool === 'logo_overlay') {
+        setActiveTab('style_bg');
+        setRightTab('effects');
+        if (tool === 'logo_overlay') {
+          setIsCustomOverlayOpen(true);
+        }
+      } else if (tool === 'transitions') {
+        setBottomBrowserTab('transitions');
+      } else if (tool === 'animations') {
+        setBottomBrowserTab('effects');
+      } else if (tool === 'my_media') {
+        setBottomBrowserTab('media');
+        setBgFilter('custom');
+      } else if (tool === 'library') {
+        setBottomBrowserTab('media');
+        setBgFilter('all');
+      } else if (tool === 'favorites') {
+        setBottomBrowserTab('media');
+        setBgFilter('favorites');
+      } else if (tool === 'recent') {
+        setBottomBrowserTab('media');
+        setBgFilter('recent');
+      }
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
 
   const applyCustomTextColor = useCallback(
     (hex: string | null) => {
@@ -2075,10 +2258,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (!subtitleStyle.enabled || !subtitleStyle.burnIntoExport || activeSubtitleCues.length === 0) {
       return 'sub0';
     }
+    const normSub = normalizeSubtitleStyle(subtitleStyle);
     return [
-      subtitleStyle.fontSize,
-      subtitleStyle.contrast,
-      subtitleStyle.position,
+      normSub.templateId,
+      normSub.fontFamily,
+      normSub.animationStyle,
+      normSub.textColor,
+      normSub.accentColor,
+      normSub.bgColor,
+      normSub.uppercase ? '1' : '0',
+      normSub.verticalOffsetPct,
+      normSub.fontSize,
+      normSub.contrast,
+      normSub.position,
       ...activeSubtitleCues.map((c) => `${c.startSec}-${c.endSec}:${c.text}`),
     ].join('|');
   }, [subtitleStyle, activeSubtitleCues]);
@@ -2525,8 +2717,21 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         audioCtxRef.current.close();
       } catch {}
       audioCtxRef.current = null;
+      audioGainNodeRef.current = null;
     }
   }, [stopSimulationPlayback]);
+
+  useEffect(() => {
+    const gain = audioGainNodeRef.current;
+    const ctx = audioCtxRef.current;
+    if (!gain || !ctx || ctx.state === 'closed') return;
+    const targetVal = audioMuted ? 0 : Math.max(0, Math.min(1, audioVolumePct / 100));
+    try {
+      gain.gain.setValueAtTime(targetVal, ctx.currentTime);
+    } catch {
+      gain.gain.value = targetVal;
+    }
+  }, [audioMuted, audioVolumePct]);
 
   // Reset audio cache & simulation position when sequence/quiz or reciter changes
   useEffect(() => {
@@ -2537,6 +2742,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setMeasuredDurations([]);
     setQuizMeasuredSpeechDurations({});
     setVoiceQuranPeaks([]);
+    setQuranTimelinePeaks([]);
     setSimStatus('idle');
     setSimTimeSec(0);
   }, [
@@ -2655,6 +2861,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         bgBrightness,
         bgSharpness,
         bgContrast,
+        serializeColorGradingSignature(colorGrading),
         bgImageMotion ? '1' : '0',
         bgMotionStyle,
         showArabic,
@@ -2698,6 +2905,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgBrightness,
       bgSharpness,
       bgContrast,
+      colorGrading,
       bgImageMotion,
       bgMotionStyle,
       showArabic,
@@ -3061,13 +3269,26 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const segStarts = exactTimeline.segments.map((s) => s.startSec);
       const segDurs = exactTimeline.segments.map((s) => s.durationSec);
 
+      if (!audioGainNodeRef.current || audioGainNodeRef.current.context !== ctx) {
+        const gain = ctx.createGain();
+        gain.connect(ctx.destination);
+        audioGainNodeRef.current = gain;
+      }
+      const gainTarget = audioGainNodeRef.current;
+      const gainLevel = audioMuted ? 0 : Math.max(0, Math.min(1, audioVolumePct / 100));
+      try {
+        gainTarget.gain.setValueAtTime(gainLevel, ctx.currentTime);
+      } catch {
+        gainTarget.gain.value = gainLevel;
+      }
+
       const handle = scheduleContinuousAudioSequence(
         ctx,
         decoded,
         segStarts,
         segDurs,
         offsetSec,
-        [ctx.destination],
+        [gainTarget],
         paceMultiplier
       );
       playbackHandleRef.current = handle;
@@ -3352,6 +3573,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       decodedBuffersRef.current = playDecoded;
       decodedSimKeyRef.current = currentSimKey;
       simTimelineRef.current = exactTimeline;
+      try {
+        setQuranTimelinePeaks(
+          extractWaveformPeaksFromVerseBuffers(playDecoded, exactTimeline, 140)
+        );
+      } catch {}
 
       if (document.fonts?.ready) {
         await document.fonts.ready.catch(() => {});
@@ -3564,6 +3790,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgBrightness,
       bgSharpness,
       bgContrast,
+      colorGrading,
       bgImageMotion,
       bgMotionStyle,
       textShadowBoost,
@@ -3614,6 +3841,45 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     await sharePreparedBackgroundVideo();
   };
 
+  // Keyboard Shortcuts for NLE productivity (Space, Undo, Tool keys)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase() || '';
+      const isEditing =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean(target?.isContentEditable);
+
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
+        if (!isEditing) {
+          ev.preventDefault();
+          handleUndoColorGrading();
+        }
+        return;
+      }
+
+      if (isEditing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+
+      if (ev.code === 'Space') {
+        ev.preventDefault();
+        handleToggleSimulationPlay();
+      } else {
+        const k = ev.key.toLowerCase();
+        if (k === 'v') handleSelectLeftTool('content');
+        else if (k === 't') handleSelectLeftTool('model_text');
+        else if (k === 'c') handleSelectLeftTool('color');
+        else if (k === 'f') handleSelectLeftTool('effects');
+        else if (k === 's') handleSelectLeftTool('subtitles');
+        else if (k === 'e') handleSelectLeftTool('presets_lut');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   if (!isOpen) return null;
 
   const downloadState: StudioDirectDownloadState = {
@@ -3628,17 +3894,43 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     canShare: bgExport.canShare,
   };
 
-  const switchTab = (tab: StudioTab) => {
-    setActiveTab(tab);
-    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const hasPlayableContent = isVoiceNoteMode
+    ? isVoiceNoteQuranSource
+      ? baseVideoSequence.length > 0
+      : Boolean(activeVoiceAudio)
+    : isQuizMode
+    ? quizQuestions.length > 0
+    : baseVideoSequence.length > 0;
+
+  const isSourceBusy =
+    isQuizMode || (isVoiceNoteMode && !isVoiceNoteQuranSource)
+      ? false
+      : isLoadingVerses;
+
+  const topSummaryLabel = isVoiceNoteMode
+    ? isVoiceNoteQuranSource
+      ? `Note Audio • ${playlistSummaryLabel}`
+      : activeVoiceAudio?.name || 'Note Audio'
+    : isQuizMode
+    ? quizTitle || 'Quiz Islam'
+    : playlistSummaryLabel;
+
+  const activePreviewThumbUrl =
+    activeCustomMedia?.thumbUrl ||
+    activeCustomMedia?.url ||
+    activeVerticalBg?.thumbUrl ||
+    active4kBg?.thumbUrl ||
+    null;
+
+  const timelineAudioPeaks = isVoiceNoteMode
+    ? voiceNoteRenderConfig.peaks
+    : quranTimelinePeaks;
 
   return (
     <div
       data-testid="mobile-video-studio-modal"
       className="fixed inset-0 z-[10040] studio-paper-canvas text-[#1F2421] flex flex-col h-[100dvh] overflow-hidden"
     >
-
       <input
         ref={mediaFileInputRef}
         type="file"
@@ -3658,2556 +3950,528 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         className="hidden"
       />
 
-      {/* Clean Minimal Top Bar */}
-      <header className="shrink-0 flex items-center justify-between gap-4 px-4 md:px-6 pt-[calc(env(safe-area-inset-top)+0.55rem)] pb-2.5 border-b border-[#CECBC2] bg-[#EAE8E1]/95 backdrop-blur-sm shadow-[0_2px_10px_rgba(24,28,26,0.06)]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl studio-pill-mint flex items-center justify-center shrink-0">
-            <Film className="w-4 h-4 text-[#11221A]" />
+      {/* Zone 1: Top Luminar NLE Header */}
+      <StudioTopBar
+        contentMode={contentMode}
+        onChangeContentMode={(mode) => {
+          setContentMode(mode);
+          setPlanRestrictionNotice(null);
+        }}
+        summaryLabel={topSummaryLabel}
+        format={activeFormat}
+        onSelectFormat={(id) => setVideoFormatId(id)}
+        qualityId={videoQualityId}
+        onSelectQuality={(id) => setVideoQualityId(id)}
+        canUndoColor={colorUndoStack.length > 0}
+        onUndoColor={handleUndoColorGrading}
+        hasColorChanges={
+          isColorGradingModified(colorGrading) ||
+          bgBrightness !== 50 ||
+          bgContrast !== 50 ||
+          bgSharpness !== 50
+        }
+        onResetColor={handleResetColorGrading}
+        isAutoSaved={true}
+        isInspectorCollapsed={isInspectorCollapsed}
+        onToggleInspectorCollapsed={() => setIsInspectorCollapsed((v) => !v)}
+        downloadState={downloadState}
+        isLoadingSource={isSourceBusy}
+        hasPlayableContent={hasPlayableContent}
+        planId={planRules.id}
+        userEmail={userEmail}
+        planName={planRules.name}
+        remainingVideos={remainingCountOrNull}
+        monthlyLimit={monthlyLimitOrNull}
+        requiresAuth={requiresAuth}
+        onRequestAuth={onOpenAuth}
+        onRequestUpgrade={onOpenPlansModal}
+        onStartDownload={startDirectDownload}
+        onCancelDownload={handleCancelDownload}
+        onDirectLinkClicked={() => markBackgroundVideoDownloaded()}
+        onShareVideo={handleSharePreparedVideo}
+        onClose={() => {
+          stopAllMedia();
+          onClose();
+        }}
+      />
+
+      {/* Main 5-Zone Luminar NLE Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+        {/* Zone 2: Left Tool Rail */}
+        <StudioLeftToolRail
+          activeTool={leftTool}
+          onSelectTool={handleSelectLeftTool}
+          subtitleCount={activeSubtitleCues.length}
+          customMediaCount={customMedia.length}
+          favoritesCount={favoriteBgIds.length}
+        />
+
+        {/* Zone 3 + Zone 4: Center Monitor Stage + Bottom Timeline & Assets Dock */}
+        <div className="flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden">
+          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col p-2 sm:p-3">
+            <StudioLiveMonitor
+              canvasRef={simCanvasRef}
+              isPcMode={isPcMode}
+              format={activeFormat}
+              onSelectFormat={(id) => setVideoFormatId(id)}
+              qualityId={videoQualityId}
+              onSelectQuality={(id) => setVideoQualityId(id)}
+              ayahs={
+                isVoiceNoteMode
+                  ? isVoiceNoteQuranSource
+                    ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
+                      ? voiceNoteSlicedPlan.ayahs
+                      : videoSequence
+                    : voiceNoteTimeline.segments.map((seg) => ({
+                        num: seg.index + 1,
+                        ar: '',
+                        tr: '',
+                        fr: voiceNoteConfig.messageText,
+                      }))
+                  : videoSequence
+              }
+              timeline={activeTimeline}
+              surahName={
+                isVoiceNoteMode
+                  ? isVoiceNoteQuranSource
+                    ? primarySurahMeta.name
+                    : activeVoiceAudio?.name || 'Note Audio'
+                  : isQuizMode
+                  ? quizTitle || 'Quiz Islam'
+                  : primarySurahMeta.name
+              }
+              surahNumber={primarySurahMeta.number}
+              startAyah={primaryNormalizedRange.startAyah}
+              endAyah={primaryNormalizedRange.endAyah}
+              selectedSurahsCount={selectedSurahs.length}
+              reciterName={selectedReciter.name}
+              activeMediaKind={activeMediaKind}
+              activeMediaUrl={activeMediaUrl}
+              bgSlideshowUrls={activeSlideshowUrls}
+              bgSlideshowTimingMode={bgSlideshowTimingMode}
+              bgSlideshowIntervalSec={bgSlideshowIntervalSec}
+              bgSlideshowTransitionMode={bgSlideshowTransitionMode}
+              bgSlideshowTransitionDurationSec={bgSlideshowTransitionDurationSec}
+              logoImageUrl={planRules.allowCustomLogo ? customLogoUrl : null}
+              isLightSurface={isLightSurface}
+              bgSurfaceColor={bgSurfaceColor}
+              bgVeilOpacity={bgVeilOpacity}
+              bgBlackBackdrop={bgBlackBackdrop}
+              bgBrightness={bgBrightness}
+              bgSharpness={bgSharpness}
+              bgContrast={bgContrast}
+              bgImageMotion={bgImageMotion}
+              bgMotionStyle={bgMotionStyle}
+              textShadowBoost={textShadowBoost}
+              arabicTextColor={arabicTextColor}
+              phoneticsTextColor={phoneticsTextColor}
+              frenchTextColor={frenchTextColor}
+              textOutlineGlowEnabled={textOutlineGlowEnabled}
+              textOutlineColor={textOutlineColor}
+              textOutlineWidth={textOutlineWidth}
+              textGlowIntensity={textGlowIntensity}
+              showArabic={showArabic}
+              useTajweed={useTajweed}
+              showPhonetics={showPhonetics}
+              showFrench={showFrench}
+              showSurahHeader={showSurahHeader}
+              textScale={textScale}
+              flowMode={flowMode}
+              customOverlayText={!isVoiceNoteMode && !isQuizMode ? customOverlayText : undefined}
+              customOverlayMode={customOverlayMode}
+              customOverlayPosition={customOverlayPosition}
+              customOverlayDiscretion={customOverlayDiscretion}
+              simStatus={simStatus}
+              simTimeSec={simTimeSec}
+              isLoadingVerses={isSourceBusy}
+              customRenderFrame={
+                isVoiceNoteMode ? voiceNoteCustomRenderFrame : quizCustomRenderFrame
+              }
+              animateBackgroundWhenIdle={isQuizMode}
+              segmentCount={
+                isVoiceNoteMode
+                  ? isVoiceNoteQuranSource
+                    ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
+                      ? voiceNoteSlicedPlan.ayahs.length
+                      : videoSequence.length
+                    : activeVoiceAudio
+                    ? voiceNoteTimeline.segments.length
+                    : 0
+                  : isQuizMode
+                  ? quizOrderedSteps.length
+                  : videoSequence.length
+              }
+              onTogglePlay={handleToggleSimulationPlay}
+              onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+              onJumpToSegmentIndex={(idx) =>
+                handleJumpToSegmentIndex(idx, { explicit: true })
+              }
+              onDetectedVideoDurationSec={(durSec) => {
+                if (!activeCustomMedia || activeCustomMedia.kind !== 'video') return;
+                if (
+                  !activeCustomMedia.durationSec ||
+                  Math.abs(activeCustomMedia.durationSec - durSec) > 0.5
+                ) {
+                  const targetId = activeCustomMedia.id;
+                  setCustomMedia((prev) =>
+                    prev.map((m) => (m.id === targetId ? { ...m, durationSec: durSec } : m))
+                  );
+                }
+              }}
+              onMediaElementsChange={(media) => {
+                simMediaRef.current = media;
+              }}
+              onLayoutReady={({ layout, renderOpts }) => {
+                simLayoutRef.current = layout;
+                simRenderOptsRef.current = renderOpts;
+              }}
+              downloadState={downloadState}
+              onStartDownload={startDirectDownload}
+              onCancelDownload={handleCancelDownload}
+              onDirectLinkClicked={() => markBackgroundVideoDownloaded()}
+              onShareVideo={handleSharePreparedVideo}
+              showWatermark={planRules.hasWatermark}
+              planId={planRules.id}
+              userEmail={userEmail}
+              planName={planRules.name}
+              remainingVideos={remainingCountOrNull}
+              monthlyLimit={monthlyLimitOrNull}
+              requiresAuth={requiresAuth}
+              onRequestAuth={onOpenAuth}
+              onRequestUpgrade={onOpenPlansModal}
+              subtitleCues={activeSubtitleCues}
+              subtitleStyle={subtitleStyle}
+              liveSubtitleInterimText={liveSubtitleInterimText}
+              onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+              colorGrading={colorGrading}
+              bypassColorGrading={bypassColorGrading}
+              onToggleBypassColorGrading={() => setBypassColorGrading((v) => !v)}
+              showGridOverlay={showGridOverlay}
+              onToggleGridOverlay={() => setShowGridOverlay((v) => !v)}
+              showSafeZones={showSafeZones}
+              onToggleSafeZones={() => setShowSafeZones((v) => !v)}
+              canvasZoomPct={canvasZoomPct}
+              onChangeCanvasZoomPct={setCanvasZoomPct}
+              audioMuted={audioMuted}
+              onToggleAudioMute={() => setAudioMuted((v) => !v)}
+              audioVolumePct={audioVolumePct}
+              onChangeAudioVolumePct={(pct) => {
+                setAudioVolumePct(pct);
+                if (pct > 0 && audioMuted) setAudioMuted(false);
+              }}
+              compactNleMode={true}
+            />
           </div>
-          <h2 className="text-sm md:text-[15px] font-bold tracking-tight text-[#1F2421] whitespace-nowrap truncate">
-            Studio Le Sanctuaire
-          </h2>
-        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            stopAllMedia();
-            onClose();
-          }}
-          aria-label="Fermer le studio"
-          className="w-9 h-9 rounded-full studio-pill-raised text-[#1F2421] flex items-center justify-center cursor-pointer shrink-0 transition-all"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </header>
-
-      {/* Unified Workspace: Desktop Left Controls + Right Simulation | Mobile Top Simulation + Bottom Controls */}
-      <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[0.92fr_1.08fr] md:max-w-7xl md:w-full md:mx-auto md:gap-6 md:px-6 md:py-5 overflow-hidden">
-        {/* Video Simulation & Direct Download Theater */}
-        <div className="order-1 md:order-2 flex flex-col min-h-0">
-          <StudioLiveMonitor
-            canvasRef={simCanvasRef}
-            isPcMode={isPcMode}
-            format={activeFormat}
-            onSelectFormat={(id) => setVideoFormatId(id)}
-            qualityId={videoQualityId}
-            onSelectQuality={(id) => setVideoQualityId(id)}
-            ayahs={
-              isVoiceNoteMode
-                ? isVoiceNoteQuranSource
-                  ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
-                    ? voiceNoteSlicedPlan.ayahs
-                    : videoSequence
-                  : voiceNoteTimeline.segments.map((seg) => ({
-                      num: seg.index + 1,
-                      ar: '',
-                      tr: '',
-                      fr: voiceNoteConfig.messageText,
-                    }))
-                : videoSequence
-            }
+          <StudioBottomTimelineDock
+            browserTab={bottomBrowserTab}
+            onChangeBrowserTab={setBottomBrowserTab}
             timeline={activeTimeline}
-            surahName={
-              isVoiceNoteMode
-                ? isVoiceNoteQuranSource
-                  ? primarySurahMeta.name
-                  : activeVoiceAudio?.name || 'Note Audio'
-                : isQuizMode
-                ? quizTitle || 'Quiz Islam'
-                : primarySurahMeta.name
-            }
-            surahNumber={primarySurahMeta.number}
-            startAyah={primaryNormalizedRange.startAyah}
-            endAyah={primaryNormalizedRange.endAyah}
-            selectedSurahsCount={selectedSurahs.length}
-            reciterName={selectedReciter.name}
-            activeMediaKind={activeMediaKind}
-            activeMediaUrl={activeMediaUrl}
-            bgSlideshowUrls={activeSlideshowUrls}
-            bgSlideshowTimingMode={bgSlideshowTimingMode}
-            bgSlideshowIntervalSec={bgSlideshowIntervalSec}
-            bgSlideshowTransitionMode={bgSlideshowTransitionMode}
-            bgSlideshowTransitionDurationSec={bgSlideshowTransitionDurationSec}
-            logoImageUrl={planRules.allowCustomLogo ? customLogoUrl : null}
-            isLightSurface={isLightSurface}
-            bgSurfaceColor={bgSurfaceColor}
-            bgVeilOpacity={bgVeilOpacity}
-            bgBlackBackdrop={bgBlackBackdrop}
-            bgBrightness={bgBrightness}
-            bgSharpness={bgSharpness}
-            bgContrast={bgContrast}
-            bgImageMotion={bgImageMotion}
-            bgMotionStyle={bgMotionStyle}
-            textShadowBoost={textShadowBoost}
-            arabicTextColor={arabicTextColor}
-            phoneticsTextColor={phoneticsTextColor}
-            frenchTextColor={frenchTextColor}
-            textOutlineGlowEnabled={textOutlineGlowEnabled}
-            textOutlineColor={textOutlineColor}
-            textOutlineWidth={textOutlineWidth}
-            textGlowIntensity={textGlowIntensity}
-            showArabic={showArabic}
-            useTajweed={useTajweed}
-            showPhonetics={showPhonetics}
-            showFrench={showFrench}
-            showSurahHeader={showSurahHeader}
-            textScale={textScale}
-            flowMode={flowMode}
-            customOverlayText={!isVoiceNoteMode && !isQuizMode ? customOverlayText : undefined}
-            customOverlayMode={customOverlayMode}
-            customOverlayPosition={customOverlayPosition}
-            customOverlayDiscretion={customOverlayDiscretion}
-            simStatus={simStatus}
             simTimeSec={simTimeSec}
-            isLoadingVerses={
-              isQuizMode || (isVoiceNoteMode && !isVoiceNoteQuranSource)
-                ? false
-                : isLoadingVerses
-            }
-            customRenderFrame={
-              isVoiceNoteMode ? voiceNoteCustomRenderFrame : quizCustomRenderFrame
-            }
-            animateBackgroundWhenIdle={isQuizMode}
-            segmentCount={
-              isVoiceNoteMode
-                ? isVoiceNoteQuranSource
-                  ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
-                    ? voiceNoteSlicedPlan.ayahs.length
-                    : videoSequence.length
-                  : activeVoiceAudio
-                  ? voiceNoteTimeline.segments.length
-                  : 0
-                : isQuizMode
-                ? quizOrderedSteps.length
-                : videoSequence.length
-            }
-            onTogglePlay={handleToggleSimulationPlay}
             onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
-            onJumpToSegmentIndex={(idx) =>
-              handleJumpToSegmentIndex(idx, { explicit: true })
-            }
-            onDetectedVideoDurationSec={(durSec) => {
-              if (!activeCustomMedia || activeCustomMedia.kind !== 'video') return;
-              if (
-                !activeCustomMedia.durationSec ||
-                Math.abs(activeCustomMedia.durationSec - durSec) > 0.5
-              ) {
-                const targetId = activeCustomMedia.id;
-                setCustomMedia((prev) =>
-                  prev.map((m) => (m.id === targetId ? { ...m, durationSec: durSec } : m))
+            audioWaveformPeaks={timelineAudioPeaks}
+            subtitleCues={activeSubtitleCues}
+            onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+            isQuizMode={isQuizMode}
+            quizBgId={quizBgId}
+            onChangeQuizBgId={setQuizBgId}
+            quizBgName={activeQuizAnimatedBg.name}
+            isVoiceNoteMode={isVoiceNoteMode}
+            bgId={bgId}
+            onSelectSingleBg={(id, kind) => {
+              setBgId(id);
+              markBgRecent(id);
+              if (kind === 'video') {
+                setDurationMode('match_video');
+              }
+              if (isVoiceNoteMode) {
+                setVoiceNoteConfig((prev) =>
+                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
                 );
               }
             }}
-            onMediaElementsChange={(media) => {
-              simMediaRef.current = media;
+            bgSlideshowEnabled={bgSlideshowEnabled}
+            onToggleSlideshowEnabled={(enabled) => {
+              setBgSlideshowEnabled(enabled);
+              if (
+                enabled &&
+                bgSlideshowIds.length === 0 &&
+                imageBackgroundLookup.has(bgId)
+              ) {
+                setBgSlideshowIds([bgId]);
+              }
+              if (enabled && isVoiceNoteMode) {
+                setVoiceNoteConfig((prev) =>
+                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+                );
+              }
             }}
-            onLayoutReady={({ layout, renderOpts }) => {
-              simLayoutRef.current = layout;
-              simRenderOptsRef.current = renderOpts;
+            bgSlideshowIds={bgSlideshowIds}
+            onChangeSlideshowIds={setBgSlideshowIds}
+            resolvedSlideshowItems={resolvedSlideshowItems}
+            bgSlideshowTimingMode={bgSlideshowTimingMode}
+            onChangeSlideshowTimingMode={setBgSlideshowTimingMode}
+            bgSlideshowIntervalSec={bgSlideshowIntervalSec}
+            onChangeSlideshowIntervalSec={setBgSlideshowIntervalSec}
+            bgSlideshowTransitionMode={bgSlideshowTransitionMode}
+            onChangeSlideshowTransitionMode={setBgSlideshowTransitionMode}
+            bgSlideshowTransitionDurationSec={bgSlideshowTransitionDurationSec}
+            onChangeSlideshowTransitionDurationSec={setBgSlideshowTransitionDurationSec}
+            transitionCategoryFilter={transitionCategoryFilter}
+            onChangeTransitionCategoryFilter={setTransitionCategoryFilter}
+            bgImageMotion={bgImageMotion}
+            onToggleBgImageMotion={() => setBgImageMotion((v) => !v)}
+            bgMotionStyle={bgMotionStyle}
+            onSelectBgMotionStyle={(id) => {
+              setBgMotionStyle(id);
+              if (!bgImageMotion) setBgImageMotion(true);
             }}
-            downloadState={downloadState}
-            onStartDownload={startDirectDownload}
-            onCancelDownload={handleCancelDownload}
-            onDirectLinkClicked={() => {
-              markBackgroundVideoDownloaded();
-            }}
-            onShareVideo={handleSharePreparedVideo}
-            showWatermark={planRules.hasWatermark}
-            planId={planRules.id}
-            userEmail={userEmail}
-            planName={planRules.name}
-            remainingVideos={remainingCountOrNull}
-            monthlyLimit={monthlyLimitOrNull}
-            requiresAuth={requiresAuth}
-            onRequestAuth={onOpenAuth}
-            onRequestUpgrade={onOpenPlansModal}
-            subtitleCues={activeSubtitleCues}
-            subtitleStyle={subtitleStyle}
-            liveSubtitleInterimText={liveSubtitleInterimText}
-            onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+            mediaFilter={bgFilter}
+            onChangeMediaFilter={setBgFilter}
+            mediaSearchQuery={mediaSearchQuery}
+            onChangeMediaSearchQuery={setMediaSearchQuery}
+            mediaViewMode={mediaViewMode}
+            onChangeMediaViewMode={setMediaViewMode}
+            visibleBackgroundCards={visibleBackgroundCards}
+            mediaCounts={mediaCounts}
+            favoriteBgIds={favoriteBgIds}
+            onToggleFavoriteBgId={toggleFavoriteBgId}
+            onRemoveCustomMedia={handleRemoveCustomMedia}
+            onTriggerUploadMedia={() => mediaFileInputRef.current?.click()}
+            isSavingMedia={isSavingMedia}
+            isLoadingLibrary={isLoadingLibrary}
+            activeCustomVideoDurationSec={
+              activeCustomMedia?.kind === 'video'
+                ? activeCustomMedia.durationSec || 0
+                : undefined
+            }
+            durationMode={durationMode}
+            onChangeDurationMode={setDurationMode}
+            baseTimelineDurationSec={baseTimeline.totalDurationSec}
+            activeMediaKind={activeMediaKind}
+            colorGrading={colorGrading}
+            customPresets={customColorPresets}
+            onApplyColorPreset={handleApplyColorPreset}
+            simStatus={simStatus}
           />
         </div>
 
-        {/* Left Controls Rail (Mode Coran / Quiz Islam + 2 Unified Tabs) */}
-        <div className="order-2 md:order-1 flex-1 min-h-0 flex flex-col overflow-hidden md:rounded-3xl md:studio-surface-stacked bg-[#EAE8E1]/85">
-          {/* Content Mode Switcher + Tab Track */}
-          <div className="shrink-0 px-3 pt-3 pb-2 space-y-2">
-            <div
-              role="group"
-              aria-label="Type de vidéo"
-              className="grid grid-cols-3 items-center gap-1 p-1 rounded-full studio-well-inset"
-            >
-              <button
-                type="button"
-                data-testid="studio-mode-quran"
-                aria-pressed={contentMode === 'quran'}
-                onClick={() => {
-                  setContentMode('quran');
-                  setPlanRestrictionNotice(null);
-                }}
-                className={`min-h-[34px] px-2 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  contentMode === 'quran'
-                    ? 'studio-pill-mint'
-                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Coran</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="studio-mode-quiz"
-                aria-pressed={isQuizMode}
-                onClick={() => {
-                  setContentMode('quiz');
-                  setPlanRestrictionNotice(null);
-                }}
-                className={`min-h-[34px] px-2 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  isQuizMode
-                    ? 'studio-pill-mint'
-                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Quiz Islam</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="studio-mode-voice-note"
-                aria-pressed={isVoiceNoteMode}
-                onClick={() => {
-                  setContentMode('voice_note');
-                  setPlanRestrictionNotice(null);
-                }}
-                className={`min-h-[34px] px-2 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  isVoiceNoteMode
-                    ? 'studio-pill-mint'
-                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                <AudioLines className="w-3.5 h-3.5 shrink-0" />
-                <span>Note Audio</span>
-              </button>
-            </div>
-
-            <nav
-              aria-label="Réglages du studio"
-              className="grid grid-cols-2 items-center gap-1 p-1 rounded-full studio-well-inset"
-            >
-              {[
-                {
-                  id: 'verses_audio' as const,
-                  testId: 'jump-verses-audio',
-                  label: isVoiceNoteMode
-                    ? 'Audio & Message'
-                    : isQuizMode
-                    ? 'Questions Quiz'
-                    : 'Sourate & Récitateur',
-                  icon: isVoiceNoteMode ? AudioLines : isQuizMode ? HelpCircle : BookOpen,
-                },
-                {
-                  id: 'style_bg' as const,
-                  testId: 'jump-style-bg',
-                  label: isVoiceNoteMode
-                    ? 'Design & Fond'
-                    : isQuizMode
-                    ? 'Style & Fond'
-                    : 'Modèle & Fond',
-                  icon: Sparkles,
-                },
-              ].map((tab) => {
-                const isCurrent = activeTab === tab.id;
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    data-testid={`studio-${tab.testId}-btn`}
-                    onClick={() => switchTab(tab.id)}
-                    className={`min-h-[38px] px-2.5 sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 text-[11.5px] sm:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                      isCurrent
-                        ? 'studio-pill-mint'
-                        : 'text-[#4F5551] hover:text-[#1F2421]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{tab.label}</span>
-                  </button>
+        {/* Zone 5: Right Luminar Inspector */}
+        <StudioRightInspector
+          activeTab={rightTab}
+          onChangeTab={(t) => {
+            setRightTab(t);
+            setActiveTab(t === 'content' ? 'verses_audio' : 'style_bg');
+            scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          tier={inspectorTier}
+          onChangeTier={setInspectorTier}
+          scrollContainerRef={scrollContainerRef}
+          isCollapsed={isInspectorCollapsed}
+          requiresAuth={requiresAuth}
+          planRules={planRules}
+          remainingCountOrNull={remainingCountOrNull}
+          monthlyLimitOrNull={monthlyLimitOrNull}
+          isQuizMode={isQuizMode}
+          isVoiceNoteMode={isVoiceNoteMode}
+          planRestrictionNotice={planRestrictionNotice}
+          onDismissPlanNotice={() => setPlanRestrictionNotice(null)}
+          onOpenAuth={onOpenAuth}
+          onOpenPlansModal={onOpenPlansModal}
+          selectedSurahs={selectedSurahs}
+          playlistSummaryLabel={playlistSummaryLabel}
+          isLoadingVerses={isLoadingVerses}
+          onOpenSurahPicker={openSurahPicker}
+          onApplySurahCompilation={applySurahCompilation}
+          onUpdateSurahRange={updateSurahRange}
+          onMoveSurahItem={moveSurahItem}
+          onRemoveSurahItem={removeSurahItem}
+          reciterId={reciterId}
+          selectedReciter={selectedReciter}
+          onSelectReciter={(r) => {
+            setReciterId(r.id);
+            onSyncReciter?.(r);
+          }}
+          quizTitle={quizTitle}
+          onChangeQuizTitle={setQuizTitle}
+          quizQuestions={quizQuestions}
+          onApplyQuizPack={applyQuizPack}
+          onAddQuizBankQuestion={addQuizBankQuestion}
+          onAddBlankQuizQuestion={addBlankQuizQuestion}
+          onUpdateQuizQuestion={updateQuizQuestionItem}
+          onMoveQuizQuestion={moveQuizQuestionItem}
+          onRemoveQuizQuestion={removeQuizQuestionItem}
+          quizThinkSec={quizThinkSec}
+          onChangeQuizThinkSec={setQuizThinkSec}
+          quizRevealSec={quizRevealSec}
+          onChangeQuizRevealSec={setQuizRevealSec}
+          quizShowExplanation={quizShowExplanation}
+          onToggleQuizShowExplanation={() => setQuizShowExplanation((v) => !v)}
+          quizSoundEnabled={quizSoundEnabled}
+          onToggleQuizSoundEnabled={() => setQuizSoundEnabled((v) => !v)}
+          onJumpToQuizQuestion={handleJumpToQuizQuestion}
+          quizNarrator={quizNarrator}
+          onChangeQuizNarrator={setQuizNarrator}
+          onPreviewQuizNarration={handlePreviewQuizNarration}
+          previewingNarrationId={previewingNarrationId}
+          onJumpToQuizStepId={handleJumpToQuizStepId}
+          onAutoFillQuiz={handleAutoFillQuiz}
+          onAutoFillSingleQuestion={handleAutoFillSingleQuestion}
+          onApplyParsedQuizQuestions={handleApplyParsedQuizQuestions}
+          onApplyParsedQuizScript={handleApplyParsedQuizScript}
+          voicePreviewError={voicePreviewError}
+          onClearVoicePreviewError={() => setVoicePreviewError(null)}
+          allQuizDesigns={allQuizDesigns}
+          activeQuizDesign={activeQuizDesign}
+          onSelectQuizDesign={handleSelectQuizDesign}
+          onChangeActiveQuizDesign={handleChangeActiveQuizDesign}
+          onSaveAsNewQuizDesign={handleSaveAsNewQuizDesign}
+          onDeleteCustomQuizDesign={handleDeleteCustomQuizDesign}
+          voiceAudioLibrary={voiceAudioLibrary}
+          activeVoiceAudioId={activeVoiceAudio?.id || null}
+          isImportingVoiceAudio={isImportingVoiceAudio}
+          voiceAudioImportError={voiceAudioImportError}
+          onImportVoiceAudioFile={handleImportVoiceAudioFile}
+          onSelectVoiceAudioId={(id) => {
+            stopSimulationPlayback();
+            setSimStatus('idle');
+            setSimTimeSec(0);
+            hasExplicitPlaybackSeekRef.current = false;
+            setActiveVoiceAudioId(id);
+          }}
+          onRemoveVoiceAudioId={handleRemoveVoiceAudioId}
+          onClearVoiceImportError={() => setVoiceAudioImportError(null)}
+          voiceNoteConfig={voiceNoteConfig}
+          onChangeVoiceNoteConfig={setVoiceNoteConfig}
+          voiceNoteUsesMediaBackdrop={voiceNoteUsesMediaBackdrop}
+          customMediaCount={customMedia.length}
+          onUseImportedMediaForBackdrop={handleUseImportedMediaForBackdrop}
+          onTriggerMediaImport={() => mediaFileInputRef.current?.click()}
+          activeVoiceTotalRawSec={activeVoiceTotalRawSec}
+          activeVoiceRawPeaks={activeVoiceRawPeaks}
+          activeVoiceIntervals={activeVoiceIntervals}
+          onChangeVoiceIntervals={handleChangeVoiceIntervals}
+          isDecodingVoiceQuranPeaks={isDecodingVoiceQuranPeaks}
+          flowMode={flowMode}
+          onChangeFlowMode={setFlowMode}
+          isLandscape={activeFormat.aspectLabel !== '9:16'}
+          showArabic={showArabic}
+          onToggleShowArabic={() => setShowArabic((v) => !v)}
+          useTajweed={useTajweed}
+          onToggleUseTajweed={() => setUseTajweed((v) => !v)}
+          showPhonetics={showPhonetics}
+          onToggleShowPhonetics={() => setShowPhonetics((v) => !v)}
+          showFrench={showFrench}
+          onToggleShowFrench={() => setShowFrench((v) => !v)}
+          showSurahHeader={showSurahHeader}
+          onToggleShowSurahHeader={() => setShowSurahHeader((v) => !v)}
+          textScale={textScale}
+          onChangeTextScale={setTextScale}
+          paceMultiplier={paceMultiplier}
+          onChangePaceMultiplier={setPaceMultiplier}
+          activePreviewThumbUrl={activePreviewThumbUrl}
+          colorGrading={colorGrading}
+          onUpdateColorGrading={updateColorGradingWithHistory}
+          onApplyColorPreset={handleApplyColorPreset}
+          onResetColorGrading={handleResetColorGrading}
+          customColorPresets={customColorPresets}
+          onSaveCustomColorPreset={handleSaveCustomColorPreset}
+          onDeleteCustomColorPreset={handleDeleteCustomColorPreset}
+          bypassColorGrading={bypassColorGrading}
+          onToggleBypassColorGrading={() => setBypassColorGrading((v) => !v)}
+          bgBrightness={bgBrightness}
+          onChangeBgBrightness={setBgBrightness}
+          bgSharpness={bgSharpness}
+          onChangeBgSharpness={setBgSharpness}
+          bgContrast={bgContrast}
+          onChangeBgContrast={setBgContrast}
+          activeMediaKind={activeMediaKind}
+          isLightSurface={isLightSurface}
+          textColorOverride={textColorOverride}
+          onChangeTextColorOverride={(val) => {
+            setTextColorOverride(val);
+            setArabicTextColor(null);
+            setPhoneticsTextColor(null);
+            setFrenchTextColor(null);
+          }}
+          bgBlackBackdrop={bgBlackBackdrop}
+          onToggleBlackBackdrop={() => {
+            setBgBlackBackdrop((prev) => {
+              const next = !prev;
+              if (next && bgVeilOpacity < 0.35) {
+                setBgVeilOpacity(0.45);
+              }
+              return next;
+            });
+          }}
+          textShadowBoost={textShadowBoost}
+          onToggleTextShadowBoost={() => setTextShadowBoost((v) => !v)}
+          bgVeilOpacity={bgVeilOpacity}
+          onChangeBgVeilOpacity={setBgVeilOpacity}
+          colorTarget={colorTarget}
+          onChangeColorTarget={setColorTarget}
+          arabicTextColor={arabicTextColor}
+          phoneticsTextColor={phoneticsTextColor}
+          frenchTextColor={frenchTextColor}
+          hasCustomTextColors={hasCustomTextColors}
+          activeTargetColorHex={activeTargetColorHex}
+          onApplyCustomTextColor={applyCustomTextColor}
+          onResetAllCustomTextColors={() => {
+            setArabicTextColor(null);
+            setPhoneticsTextColor(null);
+            setFrenchTextColor(null);
+          }}
+          textOutlineGlowEnabled={textOutlineGlowEnabled}
+          onToggleTextOutlineGlow={() => {
+            setTextOutlineGlowEnabled((prev) => {
+              const next = !prev;
+              if (next && !textOutlineColor) {
+                setTextOutlineColor(
+                  isLightSurface && !bgBlackBackdrop ? '#1D4ED8' : '#FBBF24'
                 );
-              })}
-            </nav>
-          </div>
-
-          {/* Scrollable Tab Body — Clean Whitespace & Hairline Dividers */}
-          <div
-            ref={scrollContainerRef}
-            data-testid="studio-settings-scroll"
-            className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain touch-pan-y px-4 pb-5 pt-2 space-y-5"
-          >
-            {/* Account & Subscription Quota Strip */}
-            <div
-              data-testid="studio-subscription-strip"
-              className={`rounded-2xl px-3.5 py-2.5 border flex items-center justify-between gap-2.5 ${
-                requiresAuth
-                  ? 'bg-[#FFF8EB] border-[#D4A373]/45 text-[#784A14]'
-                  : planRules.id === 'admin'
-                  ? 'bg-[#E3F3EC] border-[#1B573E]/25 text-[#13251D]'
-                  : 'bg-[#F4F2EC] border-[#CECBC2] text-[#1F2421]'
-              }`}
-            >
-              <div className="min-w-0 flex-1">
-                <div className="text-[11.5px] font-bold flex items-center gap-1.5 leading-snug">
-                  {requiresAuth ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Compte requis pour exporter des vidéos</span>
-                    </>
-                  ) : (
-                    <>
-                      <Crown className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                      <span>
-                        Forfait {planRules.name}
-                        {remainingCountOrNull === null
-                          ? ' • Illimité'
-                          : ` • ${remainingCountOrNull}/${monthlyLimitOrNull} restantes`}
-                      </span>
-                    </>
-                  )}
-                </div>
-                <div className="text-[10.5px] opacity-80 leading-snug mt-0.5 tabular-nums">
-                  {requiresAuth
-                    ? 'Connectez-vous pour bénéficier de 3 vidéos d’essai gratuites'
-                    : `${
-                        isQuizMode
-                          ? 'Questions illimitées'
-                          : Number.isFinite(planRules.maxVerses)
-                          ? `Max ${planRules.maxVerses} versets`
-                          : 'Versets illimités'
-                      } • Max ${planRules.maxQuality.toUpperCase()} • ${
-                        planRules.hasWatermark ? 'Avec filigrane' : 'Sans filigrane'
-                      }`}
-                </div>
-              </div>
-              {requiresAuth ? (
-                <button
-                  type="button"
-                  data-testid="studio-strip-login-btn"
-                  onClick={() => onOpenAuth?.()}
-                  className="h-7 px-3 rounded-full bg-[#1B573E] text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Se connecter
-                </button>
-              ) : planRules.id !== 'admin' ? (
-                <button
-                  type="button"
-                  data-testid="studio-strip-plans-btn"
-                  onClick={() => onOpenPlansModal?.()}
-                  className="h-7 px-3 rounded-full studio-pill-mint text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Forfaits
-                </button>
-              ) : null}
-            </div>
-
-            {planRestrictionNotice && (
-              <div
-                data-testid="studio-plan-notice-banner"
-                className="rounded-2xl px-3.5 py-2.5 bg-[#FFF4E5] border border-[#D97706]/35 text-[#7C2D12] text-xs flex items-center justify-between gap-2"
-              >
-                <span className="font-medium leading-snug">{planRestrictionNotice}</span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {planRules.id !== 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenPlansModal?.()}
-                      className="h-7 px-2.5 rounded-full bg-[#1B573E] text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
-                    >
-                      Voir les forfaits
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setPlanRestrictionNotice(null)}
-                    aria-label="Fermer l’avertissement"
-                    className="w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 1: VOICE NOTE BUILDER, QUIZ BUILDER, OR SOURATES/RÉCITATEUR */}
-            {activeTab === 'verses_audio' && isVoiceNoteMode && (
-              <VoiceNoteBuilderPanel
-                audioLibrary={voiceAudioLibrary}
-                activeAudioId={activeVoiceAudio?.id || null}
-                isImportingAudio={isImportingVoiceAudio}
-                audioImportError={voiceAudioImportError}
-                onImportAudioFile={handleImportVoiceAudioFile}
-                onSelectAudioId={(id) => {
-                  stopSimulationPlayback();
-                  setSimStatus('idle');
-                  setSimTimeSec(0);
-                  hasExplicitPlaybackSeekRef.current = false;
-                  setActiveVoiceAudioId(id);
-                }}
-                onRemoveAudioId={handleRemoveVoiceAudioId}
-                onClearImportError={() => setVoiceAudioImportError(null)}
-                config={voiceNoteConfig}
-                onChangeConfig={(patch) =>
-                  setVoiceNoteConfig((prev) => ({ ...prev, ...patch }))
-                }
-                activeAudioTotalSec={activeVoiceTotalRawSec}
-                activeRawPeaks={activeVoiceRawPeaks}
-                activeIntervals={activeVoiceIntervals}
-                onChangeIntervals={handleChangeVoiceIntervals}
-                selectedSurahs={selectedSurahs}
-                playlistSummaryLabel={playlistSummaryLabel}
-                isLoadingVerses={isLoadingVerses}
-                isDecodingQuranPeaks={isDecodingVoiceQuranPeaks}
-                reciterId={reciterId}
-                selectedReciter={selectedReciter}
-                onOpenSurahPicker={openSurahPicker}
-                onApplySurahCompilation={applySurahCompilation}
-                onUpdateSurahRange={updateSurahRange}
-                onSelectReciter={(r) => {
-                  setReciterId(r.id);
-                  onSyncReciter?.(r);
-                }}
-                subtitleCount={activeSubtitleCues.length}
-                subtitlesEnabled={subtitleStyle.enabled}
-                onOpenSubtitlesDrawer={() => setIsSubtitleDrawerOpen(true)}
-              />
-            )}
-
-            {activeTab === 'verses_audio' && isQuizMode && (
-              <QuizBuilderPanel
-                quizTitle={quizTitle}
-                onChangeQuizTitle={setQuizTitle}
-                questions={quizQuestions}
-                onApplyPack={applyQuizPack}
-                onAddBankQuestion={addQuizBankQuestion}
-                onAddBlankQuestion={addBlankQuizQuestion}
-                onUpdateQuestion={updateQuizQuestionItem}
-                onMoveQuestion={moveQuizQuestionItem}
-                onRemoveQuestion={removeQuizQuestionItem}
-                thinkSec={quizThinkSec}
-                onChangeThinkSec={setQuizThinkSec}
-                revealSec={quizRevealSec}
-                onChangeRevealSec={setQuizRevealSec}
-                showExplanation={quizShowExplanation}
-                onToggleShowExplanation={() => setQuizShowExplanation((v) => !v)}
-                soundEnabled={quizSoundEnabled}
-                onToggleSoundEnabled={() => setQuizSoundEnabled((v) => !v)}
-                maxQuestions={Number.POSITIVE_INFINITY}
-                activePlanName={planRules.name}
-                onJumpToQuestion={handleJumpToQuizQuestion}
-                narrator={quizNarrator}
-                onChangeNarrator={setQuizNarrator}
-                onPreviewVoice={handlePreviewQuizNarration}
-                previewingBlockId={previewingNarrationId}
-                onJumpToStepId={handleJumpToQuizStepId}
-                onAutoFillQuiz={handleAutoFillQuiz}
-                onAutoFillSingleQuestion={handleAutoFillSingleQuestion}
-                onApplyParsedQuestions={handleApplyParsedQuizQuestions}
-                onApplyParsedScript={handleApplyParsedQuizScript}
-                voicePreviewError={voicePreviewError}
-                onClearVoicePreviewError={() => setVoicePreviewError(null)}
-              />
-            )}
-
-            {activeTab === 'verses_audio' && !isQuizMode && !isVoiceNoteMode && (
-              <div className="space-y-5">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    data-testid="studio-surah-picker-btn"
-                    onClick={openSurahPicker}
-                    className="flex-1 min-w-0 h-11 px-3.5 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-xl studio-pill-mint flex items-center justify-center shrink-0">
-                        <Layers className="w-3.5 h-3.5 text-[#13251D]" />
-                      </span>
-                      <span className="text-xs font-bold text-[#1F2421] truncate">
-                        {playlistSummaryLabel}
-                      </span>
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-[#565C58] shrink-0" />
-                  </button>
-
-                  {isLoadingVerses && (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#1B573E] shrink-0" />
-                  )}
-                </div>
-
-                {/* Compact Tactile Chips */}
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <button
-                    type="button"
-                    data-testid="studio-preset-3qul"
-                    onClick={() => applySurahCompilation([112, 113, 114])}
-                    className="h-8 px-3 rounded-full studio-pill-raised font-semibold cursor-pointer transition-all whitespace-nowrap"
-                  >
-                    3 Qul
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="studio-preset-fatiha-ikhlas"
-                    onClick={() => applySurahCompilation([1, 112])}
-                    className="h-8 px-3 rounded-full studio-pill-raised font-semibold cursor-pointer transition-all whitespace-nowrap"
-                  >
-                    Fatiha + Ikhlas
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="studio-range-full-surah-btn"
-                    onClick={() => {
-                      if (Number.isFinite(planRules.maxVerses)) {
-                        setPlanRestrictionNotice(
-                          `Le forfait ${planRules.name} est limité à ${planRules.maxVerses} versets de suite maximum. Passez à Basique, Pro ou MAX pour des sourates complètes.`
-                        );
-                        setSelectedSurahs((prev) => {
-                          const first = prev[0];
-                          if (!first) return prev;
-                          const maxN = getSurahMeta(first.surahNumber).numberOfAyahs;
-                          return [
-                            {
-                              ...first,
-                              startAyah: 1,
-                              endAyah: Math.min(maxN, planRules.maxVerses),
-                            },
-                          ];
-                        });
-                        return;
-                      }
-                      setPlanRestrictionNotice(null);
-                      setSelectedSurahs((prev) =>
-                        prev.map((item) => ({
-                          ...item,
-                          startAyah: 1,
-                          endAyah: getSurahMeta(item.surahNumber).numberOfAyahs,
-                        }))
-                      );
-                    }}
-                    className={`h-8 px-3 rounded-full font-semibold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
-                      selectedSurahs.every(
-                        (s) =>
-                          s.startAyah === 1 &&
-                          s.endAyah === getSurahMeta(s.surahNumber).numberOfAyahs
-                      )
-                        ? 'studio-pill-mint'
-                        : 'studio-pill-raised'
-                    }`}
-                  >
-                    <span>Toute</span>
-                    {Number.isFinite(planRules.maxVerses) && (
-                      <Lock className="w-3 h-3 opacity-70" />
-                    )}
-                  </button>
-                </div>
-
-                {/* Clean Hairline-Divided Surah Playlist */}
-                <div
-                  data-testid="studio-playlist-list"
-                  className="divide-y divide-[#D4D1C8] border-t border-[#D4D1C8]"
-                >
-                  {selectedSurahs.map((sel, index) => {
-                    const meta = getSurahMeta(sel.surahNumber);
-                    const maxN = meta.numberOfAyahs;
-                    const norm = normalizeVerseRange(sel.startAyah, sel.endAyah, maxN);
-                    const presets: Array<{ label: string; s: number; e: number }> = [
-                      { label: '1→5', s: 1, e: Math.min(5, maxN) },
-                    ];
-                    if (maxN > 5 && maxN <= 15) {
-                      presets.push({ label: `1→${maxN}`, s: 1, e: maxN });
-                    } else if (maxN > 15) {
-                      presets.push({ label: '1→15', s: 1, e: Math.min(15, maxN) });
-                      presets.push({ label: `1→${maxN}`, s: 1, e: maxN });
-                    }
-
-                    return (
-                      <div
-                        key={sel.id}
-                        data-testid={`studio-playlist-item-${sel.surahNumber}`}
-                        className="py-3.5 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-xs font-mono font-bold text-[#1B573E] tabular-nums shrink-0">
-                              {meta.number}.
-                            </span>
-                            <span className="text-xs sm:text-sm font-bold text-[#1F2421] truncate">
-                              {meta.name}
-                            </span>
-                            <span className="font-arabic text-base text-[#1B573E] shrink-0" dir="rtl">
-                              {meta.arabicName}
-                            </span>
-                          </div>
-
-                          {selectedSurahs.length > 1 && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => moveSurahItem(index, -1)}
-                                disabled={index === 0}
-                                aria-label={`Monter ${meta.name}`}
-                                className="w-7 h-7 rounded-full studio-pill-raised flex items-center justify-center text-[#565C58] disabled:opacity-35 cursor-pointer"
-                              >
-                                <ChevronUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveSurahItem(index, 1)}
-                                disabled={index === selectedSurahs.length - 1}
-                                aria-label={`Descendre ${meta.name}`}
-                                className="w-7 h-7 rounded-full studio-pill-raised flex items-center justify-center text-[#565C58] disabled:opacity-35 cursor-pointer"
-                              >
-                                <ChevronDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeSurahItem(sel.id)}
-                                aria-label={`Retirer ${meta.name}`}
-                                className="w-7 h-7 rounded-full studio-pill-raised hover:bg-[#EE9B98]/40 text-[#9B3431] flex items-center justify-center cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <select
-                            id={`studio-start-ayah-${sel.id}`}
-                            aria-label={`Premier verset de ${meta.name}`}
-                            value={norm.startAyah}
-                            onChange={(e) => {
-                              const nextStart = Number(e.target.value);
-                              updateSurahRange(
-                                sel.id,
-                                nextStart,
-                                Math.max(nextStart, norm.endAyah)
-                              );
-                            }}
-                            className="w-full h-9 px-3 rounded-xl studio-input-inset text-xs font-semibold text-[#1F2421] tabular-nums cursor-pointer"
-                          >
-                            {Array.from({ length: maxN }, (_, i) => i + 1).map((n) => (
-                              <option key={n} value={n} className="bg-white text-[#1F2421]">
-                                Du verset {n}
-                              </option>
-                            ))}
-                          </select>
-
-                          <select
-                            id={`studio-end-ayah-${sel.id}`}
-                            aria-label={`Dernier verset de ${meta.name}`}
-                            value={norm.endAyah}
-                            onChange={(e) => {
-                              const nextEnd = Number(e.target.value);
-                              updateSurahRange(sel.id, norm.startAyah, nextEnd);
-                            }}
-                            className="w-full h-9 px-3 rounded-xl studio-input-inset text-xs font-semibold text-[#1F2421] tabular-nums cursor-pointer"
-                          >
-                            {Array.from(
-                              { length: maxN - norm.startAyah + 1 },
-                              (_, i) => norm.startAyah + i
-                            ).map((n) => (
-                              <option key={n} value={n} className="bg-white text-[#1F2421]">
-                                Au verset {n}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                          {presets.map((preset) => {
-                            const active =
-                              norm.startAyah === preset.s && norm.endAyah === preset.e;
-                            return (
-                              <button
-                                key={preset.label}
-                                type="button"
-                                onClick={() => updateSurahRange(sel.id, preset.s, preset.e)}
-                                className={`h-7 px-3 rounded-full font-semibold cursor-pointer transition-all whitespace-nowrap tabular-nums ${
-                                  active ? 'studio-pill-mint' : 'studio-pill-raised'
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            );
-                          })}
-                          {norm.endAyah < maxN && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateSurahRange(
-                                  sel.id,
-                                  norm.startAyah,
-                                  Math.min(maxN, norm.endAyah + 10)
-                                )
-                              }
-                              aria-label="Ajouter 10 versets"
-                              className="h-7 px-2.5 rounded-full studio-pill-raised text-[#165C41] font-semibold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>10</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                {/* Récitateur (Unified in Sourate & Récitateur Tab) */}
-                <section
-                  data-testid="studio-reciter-section"
-                  className="pt-4 border-t border-[#D4D1C8] space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-                      <Headphones className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                      <span>Récitateur</span>
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#1B573E] truncate max-w-[60%]">
-                      {selectedReciter.name}
-                    </span>
-                  </div>
-
-                  <div className="divide-y divide-[#D4D1C8] rounded-2xl studio-input-inset px-2 py-1 max-h-[260px] overflow-y-auto no-scrollbar">
-                    {RECITERS.map((r) => {
-                      const active = r.id === reciterId;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          data-testid={`studio-reciter-${r.id}`}
-                          onClick={() => {
-                            setReciterId(r.id);
-                            onSyncReciter?.(r);
-                          }}
-                          className={`w-full py-2.5 px-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-all rounded-xl my-0.5 ${
-                            active
-                              ? 'studio-pill-mint'
-                              : 'text-[#1F2421] hover:bg-white/75'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-semibold truncate">{r.name}</div>
-                            <div
-                              className={`text-[11px] truncate ${
-                                active ? 'text-[#214637]' : 'text-[#565C58]'
-                              }`}
-                            >
-                              {r.style}
-                            </div>
-                          </div>
-                          {active && (
-                            <span className="w-6 h-6 rounded-full bg-white/85 flex items-center justify-center shadow-sm shrink-0">
-                              <Check className="w-3.5 h-3.5 text-[#13251D] stroke-[2.75]" />
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </div>
-            )}
-
-            {/* TAB 2: MODÈLE DE LECTURE & FOND */}
-            {activeTab === 'style_bg' && (
-              <div className="space-y-5">
-                {isVoiceNoteMode && (
-                  <VoiceNoteDesignPanel
-                    config={voiceNoteConfig}
-                    isUsingMediaBackdrop={voiceNoteUsesMediaBackdrop}
-                    customMediaCount={customMedia.length}
-                    onUseCustomMedia={handleUseImportedMediaForBackdrop}
-                    onImportMedia={() => mediaFileInputRef.current?.click()}
-                    onChangeConfig={(patch) =>
-                      setVoiceNoteConfig((prev) => {
-                        const next = { ...prev, ...patch };
-                        if (
-                          patch.themeId &&
-                          !patch.backdropMode &&
-                          isVoiceNotePhotoTheme(patch.themeId) &&
-                          prev.backdropMode === 'theme'
-                        ) {
-                          next.backdropMode = 'media';
-                        }
-                        return next;
-                      })
-                    }
-                  />
-                )}
-
-                {!isQuizMode && !isVoiceNoteMode && (
-                  <>
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-                          <Sparkles className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                          <span>Modèle de lecture</span>
-                        </div>
-                        <span className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums">
-                          {VIDEO_TEMPLATE_PRESETS.length} styles
-                        </span>
-                      </div>
-                      <StudioTemplateGrid
-                        selectedTemplate={flowMode}
-                        onSelect={setFlowMode}
-                        isLandscape={activeFormat.aspectLabel !== '9:16'}
-                      />
-                    </div>
-
-                    <div className="pt-4 border-t border-[#D4D1C8] flex flex-wrap gap-2 text-xs font-semibold">
-                      {[
-                        { label: 'Arabe', val: showArabic, toggle: () => setShowArabic((v) => !v) },
-                        { label: 'Tajweed', val: useTajweed, toggle: () => setUseTajweed((v) => !v) },
-                        { label: 'Phonétique', val: showPhonetics, toggle: () => setShowPhonetics((v) => !v) },
-                        { label: 'Français', val: showFrench, toggle: () => setShowFrench((v) => !v) },
-                        { label: 'Titre', val: showSurahHeader, toggle: () => setShowSurahHeader((v) => !v) },
-                      ].map((item) => (
-                        <button
-                          key={item.label}
-                          type="button"
-                          aria-pressed={item.val}
-                          onClick={item.toggle}
-                          className={`h-8 px-3.5 rounded-full inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                            item.val
-                              ? 'studio-pill-mint'
-                              : 'studio-pill-raised text-[#565C58]'
-                          }`}
-                        >
-                          {item.val && <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />}
-                          <span>{item.label}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Optional unlimited-length discreet text overlay for Coran videos */}
-                    <div className="pt-3 border-t border-[#D4D1C8] space-y-2.5">
-                      <button
-                        type="button"
-                        data-testid="coran-custom-overlay-toggle"
-                        onClick={() => setIsCustomOverlayOpen((v) => !v)}
-                        className="w-full h-9 px-3.5 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 text-xs font-bold text-[#1F2421] cursor-pointer"
-                      >
-                        <span className="inline-flex items-center gap-2 truncate">
-                          <MessageSquareQuote className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                          <span className="truncate">
-                            Texte libre sur la vidéo {customOverlayText.trim() ? `(${customOverlayText.trim().length} car.)` : '(optionnel)'}
-                          </span>
-                        </span>
-                        <ChevronDown
-                          className={`w-4 h-4 text-[#565C58] transition-transform shrink-0 ${
-                            isCustomOverlayOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-
-                      {isCustomOverlayOpen && (
-                        <div className="space-y-2.5 pt-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#565C58]">
-                              S’affiche sans gêner les versets ni l’image
-                            </span>
-                            {customOverlayText.trim().length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setCustomOverlayText('')}
-                                className="text-[10.5px] font-semibold text-[#9B3431] hover:underline cursor-pointer"
-                              >
-                                Effacer
-                              </button>
-                            )}
-                          </div>
-                          <textarea
-                            rows={3}
-                            data-testid="coran-custom-overlay-input"
-                            value={customOverlayText}
-                            onChange={(e) => setCustomOverlayText(e.target.value)}
-                            placeholder="Ajoutez un rappel, commentaire ou texte de n’importe quelle longueur..."
-                            className="w-full min-h-[76px] max-h-[220px] px-3 py-2 rounded-2xl studio-input-inset text-xs text-[#1F2421] leading-relaxed resize-y"
-                          />
-                          <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
-                            {(
-                              [
-                                { id: 'auto_pages', label: 'Pages auto' },
-                                { id: 'scroll', label: 'Défilement' },
-                                { id: 'static', label: 'Fixe' },
-                              ] as Array<{ id: VoiceNoteLongTextMode; label: string }>
-                            ).map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => setCustomOverlayMode(m.id)}
-                                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
-                                  customOverlayMode === m.id
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                {m.label}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="grid grid-cols-2 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
-                              {(['top', 'bottom'] as const).map((pos) => (
-                                <button
-                                  key={pos}
-                                  type="button"
-                                  onClick={() => setCustomOverlayPosition(pos)}
-                                  className={`h-7 px-1 rounded-full cursor-pointer transition-all ${
-                                    customOverlayPosition === pos
-                                      ? 'studio-pill-mint'
-                                      : 'text-[#4F5551] hover:text-[#1F2421]'
-                                  }`}
-                                >
-                                  {pos === 'top' ? 'En haut' : 'En bas'}
-                                </button>
-                              ))}
-                            </div>
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
-                              {(
-                                [
-                                  { id: 'discreet', label: 'Discret' },
-                                  { id: 'normal', label: 'Normal' },
-                                  { id: 'large', label: 'Grand' },
-                                ] as Array<{ id: VoiceNoteTextDiscretion; label: string }>
-                              ).map((sz) => (
-                                <button
-                                  key={sz.id}
-                                  type="button"
-                                  onClick={() => setCustomOverlayDiscretion(sz.id)}
-                                  className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
-                                    customOverlayDiscretion === sz.id
-                                      ? 'studio-pill-mint'
-                                      : 'text-[#4F5551] hover:text-[#1F2421]'
-                                  }`}
-                                >
-                                  {sz.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        data-testid="coran-open-subtitles-btn"
-                        onClick={() => setIsSubtitleDrawerOpen(true)}
-                        className="w-full h-9 px-3.5 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 text-xs font-bold text-[#1F2421] cursor-pointer"
-                      >
-                        <span className="inline-flex items-center gap-2 truncate">
-                          <Captions className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                          <span className="truncate">
-                            Sous-titres (FR / EN) • Auto VAD, Direct, Manuel
-                          </span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 shrink-0">
-                          {activeSubtitleCues.length > 0 && (
-                            <span className="h-5 px-2 rounded-full bg-[#E3F3EC] text-[#1B573E] text-[10.5px] font-mono font-bold inline-flex items-center">
-                              {activeSubtitleCues.length}
-                            </span>
-                          )}
-                          <ChevronRight className="w-4 h-4 text-[#565C58]" />
-                        </span>
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {isQuizMode && (
-                  <div className="space-y-4">
-                    <QuizDesignPanel
-                      designs={allQuizDesigns}
-                      activeDesign={activeQuizDesign}
-                      onSelectDesign={handleSelectQuizDesign}
-                      onChangeActiveDesign={handleChangeActiveQuizDesign}
-                      onSaveAsNewDesign={handleSaveAsNewQuizDesign}
-                      onDeleteCustomDesign={handleDeleteCustomQuizDesign}
-                    />
-
-                    <div className="pt-3 border-t border-[#D4D1C8] flex flex-wrap items-center gap-2 text-xs font-semibold">
-                      <button
-                        type="button"
-                        aria-pressed={showSurahHeader}
-                        onClick={() => setShowSurahHeader((v) => !v)}
-                        className={`h-8 px-3.5 rounded-full inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                          showSurahHeader
-                            ? 'studio-pill-mint'
-                            : 'studio-pill-raised text-[#565C58]'
-                        }`}
-                      >
-                        {showSurahHeader && <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />}
-                        <span>En-tête du quiz</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className={`grid grid-cols-2 gap-3 ${!isQuizMode ? 'pt-3 border-t border-[#D4D1C8]' : ''}`}>
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-[#565C58]">Taille</div>
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-xs font-semibold">
-                      {(['compact', 'standard', 'grand'] as const).map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          data-testid={`studio-text-scale-${sz}`}
-                          onClick={() => setTextScale(sz)}
-                          className={`h-8 rounded-full cursor-pointer transition-all ${
-                            textScale === sz
-                              ? 'studio-pill-mint'
-                              : 'text-[#4F5551] hover:text-[#1F2421]'
-                          }`}
-                        >
-                          {sz === 'compact' ? 'S' : sz === 'standard' ? 'M' : 'L'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-[#565C58]">Vitesse</div>
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-xs font-semibold tabular-nums">
-                      {([0.9, 1.0, 1.15] as const).map((pace) => (
-                        <button
-                          key={pace}
-                          type="button"
-                          data-testid={`studio-pace-${pace}`}
-                          onClick={() => setPaceMultiplier(pace)}
-                          className={`h-8 rounded-full cursor-pointer transition-all ${
-                            paceMultiplier === pace
-                              ? 'studio-pill-mint'
-                              : 'text-[#4F5551] hover:text-[#1F2421]'
-                          }`}
-                        >
-                          {pace}x
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                {/* FOND & SURFACE (available in Coran, Quiz & Note Audio) */}
-                <section
-                  data-testid="studio-bg-section"
-                  className="pt-4 border-t border-[#D4D1C8] space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-                      {isQuizMode ? (
-                        <Sparkles className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                      ) : (
-                        <ImageIcon className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
-                      )}
-                      <span>
-                        {isQuizMode ? 'Fonds islamiques animés' : 'Fond & Surface'}
-                      </span>
-                    </div>
-                    {isQuizMode ? (
-                      <span className="text-[11px] font-semibold text-[#565C58] truncate max-w-[55%]">
-                        {activeQuizAnimatedBg.name}
-                      </span>
-                    ) : (
-                      <div
-                        role="group"
-                        aria-label="Mode de fond"
-                        className="grid grid-cols-2 gap-1 p-0.5 rounded-full studio-well-inset text-[11px] font-bold"
-                      >
-                        <button
-                          type="button"
-                          data-testid="studio-bg-mode-single"
-                          aria-pressed={!bgSlideshowEnabled}
-                          onClick={() => setBgSlideshowEnabled(false)}
-                          className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
-                            !bgSlideshowEnabled
-                              ? 'studio-pill-mint'
-                              : 'text-[#4F5551] hover:text-[#1F2421]'
-                          }`}
-                        >
-                          Fond unique
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="studio-bg-mode-slideshow"
-                          aria-pressed={bgSlideshowEnabled}
-                          onClick={() => {
-                            setBgSlideshowEnabled(true);
-                            if (
-                              bgSlideshowIds.length === 0 &&
-                              imageBackgroundLookup.has(bgId)
-                            ) {
-                              setBgSlideshowIds([bgId]);
-                            }
-                            if (isVoiceNoteMode) {
-                              setVoiceNoteConfig((prev) =>
-                                prev.backdropMode === 'media'
-                                  ? prev
-                                  : { ...prev, backdropMode: 'media' }
-                              );
-                            }
-                          }}
-                          className={`h-7 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap inline-flex items-center justify-center gap-1 ${
-                            bgSlideshowEnabled
-                              ? 'studio-pill-mint'
-                              : 'text-[#4F5551] hover:text-[#1F2421]'
-                          }`}
-                        >
-                          <Layers className="w-3 h-3 shrink-0" />
-                          <span>Multi-images</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {isQuizMode ? (
-                    <QuizAnimatedBgPicker
-                      selectedBgId={quizBgId}
-                      onSelectBgId={setQuizBgId}
-                    />
-                  ) : (
-                    <>
-                      {/* STEP 1: Filter Bar + Direct Upload */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-                          {[
-                            { id: 'all' as const, label: 'Tous' },
-                            {
-                              id: 'custom' as const,
-                              label: 'Mes images',
-                              testId: 'studio-bg-filter-custom',
-                            },
-                            { id: 'noir' as const, label: 'Noir' },
-                            { id: 'blanc' as const, label: 'Blanc' },
-                            { id: '4k' as const, label: '4K' },
-                          ].map((flt) => (
-                            <button
-                              key={flt.id}
-                              type="button"
-                              data-testid={flt.testId}
-                              onClick={() => setBgFilter(flt.id)}
-                              className={`h-8 px-3 rounded-full cursor-pointer transition-all whitespace-nowrap ${
-                                bgFilter === flt.id ? 'studio-pill-mint' : 'studio-pill-raised'
-                              }`}
-                            >
-                              {flt.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          data-testid="studio-upload-media-btn"
-                          aria-label="Importer une photo ou vidéo"
-                          title="Importer une ou plusieurs photos / vidéo"
-                          disabled={isSavingMedia}
-                          onClick={() => mediaFileInputRef.current?.click()}
-                          className="w-9 h-9 rounded-full studio-pill-mint flex items-center justify-center cursor-pointer transition-all disabled:opacity-60 shrink-0"
-                        >
-                          {isSavingMedia ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Upload className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-
-                      {/* Multi-images quick bar directly above the image gallery */}
-                      {bgSlideshowEnabled && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl studio-input-inset px-3 py-2">
-                          <span className="text-[11px] font-semibold text-[#4F5551]">
-                            Touchez vos images ci-dessous pour les sélectionner
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              data-testid="studio-slideshow-import-btn"
-                              disabled={isSavingMedia}
-                              onClick={() => mediaFileInputRef.current?.click()}
-                              className="h-7 px-2.5 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                            >
-                              <Upload className="w-3 h-3 shrink-0" />
-                              <span>Importer</span>
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="studio-slideshow-add-visible-btn"
-                              onClick={() => {
-                                const visibleImageIds = visibleBackgroundCards
-                                  .filter((c) => c.kind === 'image')
-                                  .map((c) => c.id);
-                                if (visibleImageIds.length === 0) return;
-                                setBgSlideshowIds((prev) => {
-                                  const next = [...prev];
-                                  for (const id of visibleImageIds) {
-                                    if (!next.includes(id)) next.push(id);
-                                  }
-                                  return next;
-                                });
-                              }}
-                              className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                            >
-                              <Plus className="w-3 h-3 shrink-0" />
-                              <span>Tout sélectionner</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Tactile Soft-3D Color Circles (Single-background mode) */}
-                      {!bgSlideshowEnabled && (
-                        <div className="flex items-center gap-3 py-1">
-                          {STUDIO_SOLID_BACKGROUNDS.map((swatch) => {
-                            const active = bgId === swatch.id;
-                            return (
-                              <button
-                                key={swatch.id}
-                                type="button"
-                                aria-label={swatch.name}
-                                title={swatch.name}
-                                onClick={() => {
-                                  setBgId(swatch.id);
-                                  if (isVoiceNoteMode) {
-                                    setVoiceNoteConfig((prev) =>
-                                      prev.backdropMode === 'media'
-                                        ? prev
-                                        : { ...prev, backdropMode: 'media' }
-                                    );
-                                  }
-                                }}
-                                className={`w-8 h-8 rounded-full cursor-pointer transition-transform shadow-[0_4px_10px_rgba(24,28,26,0.18),inset_0_1px_1px_rgba(255,255,255,0.5)] ${
-                                  active
-                                    ? 'ring-[3px] ring-[#82C4A9] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
-                                    : 'ring-1 ring-[#C2BFB6] hover:scale-105'
-                                }`}
-                                style={{ backgroundColor: swatch.color }}
-                              />
-                            );
-                          })}
-                          {isLoadingLibrary && (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#565C58] ml-auto" />
-                          )}
-                        </div>
-                      )}
-
-                      {!bgSlideshowEnabled && activeCustomMedia?.kind === 'video' && (
-                        <div
-                          data-testid="studio-video-duration-mode-panel"
-                          className="grid grid-cols-2 gap-1.5 p-1 rounded-full studio-well-inset text-xs font-semibold"
-                        >
-                          <button
-                            type="button"
-                            data-testid="studio-duration-mode-match-video"
-                            onClick={() => setDurationMode('match_video')}
-                            className={`h-8 px-2 rounded-full cursor-pointer transition-all tabular-nums truncate ${
-                              durationMode === 'match_video'
-                                ? 'studio-pill-mint'
-                                : 'text-[#4F5551] hover:text-[#1F2421]'
-                            }`}
-                          >
-                            Vidéo complète
-                            {activeCustomMedia.durationSec
-                              ? ` (${formatTimeMMSS(activeCustomMedia.durationSec)})`
-                              : ''}
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="studio-duration-mode-verses"
-                            onClick={() => setDurationMode('verses')}
-                            className={`h-8 px-2 rounded-full cursor-pointer transition-all tabular-nums truncate ${
-                              durationMode === 'verses'
-                                ? 'studio-pill-mint'
-                                : 'text-[#4F5551] hover:text-[#1F2421]'
-                            }`}
-                          >
-                            Versets ({formatTimeMMSS(baseTimeline.totalDurationSec)})
-                          </button>
-                        </div>
-                      )}
-
-                      {/* STEP 2: IMAGE & MEDIA GALLERY (select single OR multi-images directly here) */}
-                      {bgFilter === 'custom' && customMedia.length === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => mediaFileInputRef.current?.click()}
-                          className="w-full py-8 rounded-2xl studio-input-inset border-dashed border-2 border-[#CFCBC2] hover:border-[#9CE2C5] text-center space-y-1.5 cursor-pointer transition-colors"
-                        >
-                          <Upload className="w-5 h-5 text-[#1B573E] mx-auto" />
-                          <div className="text-xs font-semibold text-[#1F2421]">
-                            Importer photo ou vidéo
-                          </div>
-                        </button>
-                      ) : (
-                        <div
-                          data-testid="studio-backgrounds-strip"
-                          className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-[250px] overflow-y-auto no-scrollbar pr-0.5 py-0.5"
-                        >
-                          {visibleBackgroundCards.map((bg) => {
-                            const slidePos = bgSlideshowEnabled
-                              ? bgSlideshowIds.indexOf(bg.id)
-                              : -1;
-                            const active = bgSlideshowEnabled
-                              ? slidePos >= 0
-                              : bgId === bg.id;
-                            const handleCardSelect = () => {
-                              if (isVoiceNoteMode) {
-                                setVoiceNoteConfig((prev) =>
-                                  prev.backdropMode === 'media'
-                                    ? prev
-                                    : { ...prev, backdropMode: 'media' }
-                                );
-                              }
-                              if (bgSlideshowEnabled) {
-                                if (bg.kind === 'video') {
-                                  setBgSlideshowEnabled(false);
-                                  setBgId(bg.id);
-                                  setDurationMode('match_video');
-                                  return;
-                                }
-                                setBgSlideshowIds((prev) =>
-                                  prev.includes(bg.id)
-                                    ? prev.filter((id) => id !== bg.id)
-                                    : [...prev, bg.id]
-                                );
-                                return;
-                              }
-                              setBgId(bg.id);
-                              if (bg.kind === 'video') {
-                                setDurationMode('match_video');
-                              }
-                            };
-                            return (
-                              <div
-                                key={bg.id}
-                                onClick={handleCardSelect}
-                                role="button"
-                                tabIndex={0}
-                                aria-label={bg.name}
-                                aria-pressed={active}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    handleCardSelect();
-                                  }
-                                }}
-                                data-testid={`studio-bg-card-${bg.id}`}
-                                className={`relative aspect-[4/5] rounded-2xl overflow-hidden cursor-pointer transition-all ${
-                                  active
-                                    ? 'ring-[3px] ring-[#82C4A9] shadow-[0_6px_14px_rgba(68,140,110,0.3)]'
-                                    : 'ring-1 ring-[#C6C3BA] shadow-[0_3px_8px_rgba(24,28,26,0.09)] hover:ring-[#9E9B92]'
-                                }`}
-                              >
-                                {bg.kind === 'video' ? (
-                                  <video
-                                    src={bg.url}
-                                    muted
-                                    loop
-                                    playsInline
-                                    autoPlay
-                                    className="absolute inset-0 w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <img
-                                    src={bg.thumbUrl || bg.url}
-                                    alt={bg.name}
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    className="absolute inset-0 w-full h-full object-cover"
-                                  />
-                                )}
-
-                                <div className="relative z-10 p-1.5 flex items-start justify-between gap-1">
-                                  {bg.kind === 'video' ? (
-                                    <span className="px-1.5 py-0.5 rounded-full bg-white/90 text-[#13251D] text-[10px] font-bold inline-flex items-center gap-0.5 tabular-nums shadow-sm">
-                                      <Video className="w-2.5 h-2.5" />
-                                      {'durationSec' in bg && bg.durationSec
-                                        ? formatTimeMMSS(bg.durationSec)
-                                        : ''}
-                                    </span>
-                                  ) : bgSlideshowEnabled ? (
-                                    <span
-                                      className={`w-6 h-6 rounded-full flex items-center justify-center shadow-sm transition-all ${
-                                        slidePos >= 0
-                                          ? 'bg-[#82C4A9] text-[#11221A]'
-                                          : 'bg-white/80 text-[#4F5551]'
-                                      }`}
-                                    >
-                                      {slidePos >= 0 ? (
-                                        <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-                                      ) : (
-                                        <Plus className="w-3.5 h-3.5" />
-                                      )}
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      data-testid={`studio-bg-multi-toggle-${bg.id}`}
-                                      aria-label={`Ajouter ${bg.name} en sélection multiple`}
-                                      title="Sélectionner plusieurs images"
-                                      onClick={(ev) => {
-                                        ev.stopPropagation();
-                                        setBgSlideshowEnabled(true);
-                                        if (isVoiceNoteMode) {
-                                          setVoiceNoteConfig((prev) =>
-                                            prev.backdropMode === 'media'
-                                              ? prev
-                                              : { ...prev, backdropMode: 'media' }
-                                          );
-                                        }
-                                        setBgSlideshowIds((prev) => {
-                                          const base =
-                                            prev.length > 0
-                                              ? [...prev]
-                                              : imageBackgroundLookup.has(bgId) && bgId !== bg.id
-                                              ? [bgId]
-                                              : [];
-                                          return base.includes(bg.id) ? base : [...base, bg.id];
-                                        });
-                                      }}
-                                      className="w-6 h-6 rounded-full bg-white/85 hover:bg-[#9CE2C5] text-[#13251D] flex items-center justify-center cursor-pointer shadow-sm transition-colors"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-
-                                  {bg.isCustom && (
-                                    <button
-                                      type="button"
-                                      aria-label={`Supprimer ${bg.name}`}
-                                      onClick={(ev) => {
-                                        ev.stopPropagation();
-                                        handleRemoveCustomMedia(bg.id);
-                                      }}
-                                      className="w-6 h-6 rounded-full bg-white/90 text-[#9B3431] hover:bg-[#EE9B98] hover:text-[#591A18] flex items-center justify-center cursor-pointer shadow-sm"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* STEP 3: SETTINGS BELOW IMAGE SELECTION (Multi-image Sequence, Transitions & Animations) */}
-                      {bgSlideshowEnabled && (
-                        <div
-                          data-testid="studio-slideshow-panel"
-                          className="rounded-2xl studio-input-inset p-3 space-y-3.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-[#1F2421]">
-                                Ordre des images sélectionnées
-                              </div>
-                              <div className="text-[10.5px] text-[#565C58]">
-                                Touchez une vignette pour prévisualiser ou réorganisez l&apos;ordre
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {resolvedSlideshowItems.length >= 2 && (
-                                <button
-                                  type="button"
-                                  data-testid="studio-slideshow-shuffle-btn"
-                                  aria-label="Mélanger l'ordre des images"
-                                  title="Mélanger l'ordre"
-                                  onClick={() => {
-                                    setBgSlideshowIds((prev) => {
-                                      const copy = [...prev];
-                                      for (let i = copy.length - 1; i > 0; i--) {
-                                        const j = Math.floor(Math.random() * (i + 1));
-                                        [copy[i], copy[j]] = [copy[j], copy[i]];
-                                      }
-                                      return copy;
-                                    });
-                                  }}
-                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#4F5551] hover:text-[#1F2421] flex items-center justify-center cursor-pointer"
-                                >
-                                  <Shuffle className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {resolvedSlideshowItems.length > 0 && (
-                                <button
-                                  type="button"
-                                  data-testid="studio-slideshow-clear-btn"
-                                  aria-label="Vider la séquence d'images"
-                                  title="Tout retirer"
-                                  onClick={() => setBgSlideshowIds([])}
-                                  className="w-7 h-7 rounded-full studio-pill-raised text-[#9B3431] hover:bg-[#EE9B98]/40 flex items-center justify-center cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Ordered Images Strip */}
-                          {resolvedSlideshowItems.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-[#C7C3B8] py-4 px-3 text-center text-[11px] text-[#565C58]">
-                              Sélectionnez deux images ou plus dans la galerie ci-dessus.
-                            </div>
-                          ) : (
-                            <div
-                              data-testid="studio-slideshow-sequence"
-                              className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-                            >
-                              {resolvedSlideshowItems.map((item, idx) => (
-                                <div
-                                  key={`${item.id}-${idx}`}
-                                  className="shrink-0 w-[68px] rounded-xl bg-white/80 ring-1 ring-[#C6C3BA] p-1 space-y-1 shadow-sm"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (simStatus === 'playing') return;
-                                      const total = Math.max(1, activeTimeline.totalDurationSec);
-                                      const n = resolvedSlideshowItems.length;
-                                      const targetSec =
-                                        bgSlideshowTimingMode === 'interval'
-                                          ? Math.min(total - 0.1, idx * bgSlideshowIntervalSec + 0.1)
-                                          : Math.min(total - 0.1, (idx / Math.max(1, n)) * total + 0.05);
-                                      handleSeekSimulation(Math.max(0, targetSec), { explicit: false });
-                                    }}
-                                    title={item.name}
-                                    className="relative w-full aspect-[4/5] rounded-lg overflow-hidden block cursor-pointer"
-                                  >
-                                    <img
-                                      src={item.thumbUrl || item.url}
-                                      alt={item.name}
-                                      className="w-full h-full object-cover"
-                                    />
-                                  </button>
-                                  <div className="flex items-center justify-between gap-0.5">
-                                    <button
-                                      type="button"
-                                      disabled={idx === 0}
-                                      aria-label="Déplacer l'image à gauche"
-                                      onClick={() => {
-                                        setBgSlideshowIds((prev) => {
-                                          if (idx <= 0 || idx >= prev.length) return prev;
-                                          const copy = [...prev];
-                                          [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
-                                          return copy;
-                                        });
-                                      }}
-                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
-                                    >
-                                      <ChevronLeft className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-label="Retirer l'image"
-                                      onClick={() => {
-                                        setBgSlideshowIds((prev) =>
-                                          prev.filter((_, i) => i !== idx)
-                                        );
-                                      }}
-                                      className="w-5 h-5 rounded-full hover:bg-[#EE9B98]/50 text-[#9B3431] flex items-center justify-center cursor-pointer"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={idx === resolvedSlideshowItems.length - 1}
-                                      aria-label="Déplacer l'image à droite"
-                                      onClick={() => {
-                                        setBgSlideshowIds((prev) => {
-                                          if (idx < 0 || idx >= prev.length - 1) return prev;
-                                          const copy = [...prev];
-                                          [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
-                                          return copy;
-                                        });
-                                      }}
-                                      className="w-5 h-5 rounded-full hover:bg-[#EAE8E1] disabled:opacity-30 flex items-center justify-center cursor-pointer"
-                                    >
-                                      <ChevronRight className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Cadence des images */}
-                          <div className="space-y-1.5 pt-2 border-t border-[#D4D1C8]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-[#565C58] inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-[#1B573E]" />
-                                <span>Rythme des images</span>
-                              </span>
-                              <span className="text-[10.5px] font-mono font-semibold text-[#1B573E] tabular-nums">
-                                {bgSlideshowTimingMode === 'even' && resolvedSlideshowItems.length > 0
-                                  ? `~${(
-                                      activeTimeline.totalDurationSec /
-                                      Math.max(1, resolvedSlideshowItems.length)
-                                    ).toFixed(1)}s / image`
-                                  : bgSlideshowTimingMode === 'per_verse'
-                                  ? 'Par verset'
-                                  : `${bgSlideshowIntervalSec}s`}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
-                              {[
-                                { id: 'even' as const, label: 'Uniforme' },
-                                { id: 'per_verse' as const, label: 'Par verset' },
-                                { id: 'interval' as const, label: 'Intervalle' },
-                              ].map((modeOpt) => (
-                                <button
-                                  key={modeOpt.id}
-                                  type="button"
-                                  data-testid={`studio-slideshow-timing-${modeOpt.id}`}
-                                  onClick={() => setBgSlideshowTimingMode(modeOpt.id)}
-                                  className={`h-7 rounded-full cursor-pointer transition-all truncate ${
-                                    bgSlideshowTimingMode === modeOpt.id
-                                      ? 'studio-pill-mint'
-                                      : 'text-[#4F5551] hover:text-[#1F2421]'
-                                  }`}
-                                >
-                                  {modeOpt.label}
-                                </button>
-                              ))}
-                            </div>
-
-                            {bgSlideshowTimingMode === 'interval' && (
-                              <label className="grid grid-cols-[90px_1fr_38px] items-center gap-2 pt-1 cursor-pointer">
-                                <span className="text-[11px] font-semibold text-[#4F5551]">
-                                  Par image
-                                </span>
-                                <input
-                                  type="range"
-                                  data-testid="studio-slideshow-interval-slider"
-                                  min={2}
-                                  max={30}
-                                  step={0.5}
-                                  value={bgSlideshowIntervalSec}
-                                  onChange={(e) =>
-                                    setBgSlideshowIntervalSec(
-                                      clampSlideshowIntervalSec(Number(e.target.value))
-                                    )
-                                  }
-                                  className="w-full studio-range-mint cursor-pointer"
-                                />
-                                <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                                  {bgSlideshowIntervalSec}s
-                                </span>
-                              </label>
-                            )}
-                          </div>
-
-                          {/* Smooth & Gentle Transitions (No Numbers in UI) */}
-                          <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1">
-                                <Sparkles className="w-3 h-3 text-[#1B573E]" />
-                                <span>Transitions fluides &amp; douces</span>
-                              </span>
-                              <span className="text-[10.5px] font-semibold text-[#1B573E] truncate max-w-[50%]">
-                                {getQuranTransitionLabel(bgSlideshowTransitionMode)}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
-                              <button
-                                type="button"
-                                data-testid="studio-transition-mode-auto-cycle"
-                                onClick={() => setBgSlideshowTransitionMode('auto_cycle')}
-                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
-                                  bgSlideshowTransitionMode === 'auto_cycle'
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                Cycle fluide
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="studio-transition-mode-auto-random"
-                                onClick={() => setBgSlideshowTransitionMode('auto_random')}
-                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
-                                  bgSlideshowTransitionMode === 'auto_random'
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                Aléatoire
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="studio-transition-mode-fixed"
-                                onClick={() => {
-                                  if (
-                                    bgSlideshowTransitionMode === 'auto_cycle' ||
-                                    bgSlideshowTransitionMode === 'auto_random'
-                                  ) {
-                                    setBgSlideshowTransitionMode('silk_crossfade');
-                                  }
-                                }}
-                                className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
-                                  bgSlideshowTransitionMode !== 'auto_cycle' &&
-                                  bgSlideshowTransitionMode !== 'auto_random'
-                                    ? 'studio-pill-mint'
-                                    : 'text-[#4F5551] hover:text-[#1F2421]'
-                                }`}
-                              >
-                                Au choix
-                              </button>
-                            </div>
-
-                            <label className="grid grid-cols-[106px_1fr_38px] items-center gap-2 cursor-pointer">
-                              <span className="text-[11px] font-semibold text-[#4F5551]">
-                                Douceur
-                              </span>
-                              <input
-                                type="range"
-                                data-testid="studio-slideshow-transition-duration-slider"
-                                min={0.4}
-                                max={4.0}
-                                step={0.1}
-                                value={bgSlideshowTransitionDurationSec}
-                                onChange={(e) =>
-                                  setBgSlideshowTransitionDurationSec(
-                                    clampSlideshowTransitionDurationSec(Number(e.target.value))
-                                  )
-                                }
-                                className="w-full studio-range-mint cursor-pointer"
-                              />
-                              <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                                {bgSlideshowTransitionDurationSec.toFixed(1)}s
-                              </span>
-                            </label>
-
-                            {/* Category filter chips */}
-                            <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-semibold">
-                              {QURAN_TRANSITION_CATEGORIES.map((cat) => (
-                                <button
-                                  key={cat.id}
-                                  type="button"
-                                  onClick={() => setTransitionCategoryFilter(cat.id)}
-                                  className={`h-6 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
-                                    transitionCategoryFilter === cat.id
-                                      ? 'studio-pill-mint'
-                                      : 'studio-pill-raised text-[#4F5551]'
-                                  }`}
-                                >
-                                  {cat.label}
-                                </button>
-                              ))}
-                            </div>
-
-                            {/* Transitions Grid */}
-                            <div
-                              data-testid="studio-transitions-grid"
-                              className="grid grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto no-scrollbar pr-0.5"
-                            >
-                              {QURAN_IMAGE_TRANSITIONS.filter(
-                                (tr) =>
-                                  transitionCategoryFilter === 'all' ||
-                                  tr.category === transitionCategoryFilter
-                              ).map((tr) => {
-                                const selected = bgSlideshowTransitionMode === tr.id;
-                                return (
-                                  <button
-                                    key={tr.id}
-                                    type="button"
-                                    data-testid={`studio-transition-item-${tr.id}`}
-                                    aria-pressed={selected}
-                                    onClick={() => {
-                                      setBgSlideshowTransitionMode(tr.id);
-                                      if (
-                                        simStatus !== 'playing' &&
-                                        resolvedSlideshowItems.length >= 2
-                                      ) {
-                                        const total = Math.max(
-                                          1,
-                                          activeTimeline.totalDurationSec
-                                        );
-                                        const cutEnd =
-                                          bgSlideshowTimingMode === 'per_verse' &&
-                                          activeTimeline.segments.length >= 2
-                                            ? activeTimeline.segments[0].endSec
-                                            : bgSlideshowTimingMode === 'interval'
-                                            ? Math.min(total, bgSlideshowIntervalSec)
-                                            : total / resolvedSlideshowItems.length;
-                                        const effDur = Math.min(
-                                          bgSlideshowTransitionDurationSec,
-                                          cutEnd * 0.45
-                                        );
-                                        const previewMidSec = Math.max(
-                                          0,
-                                          cutEnd - effDur * 0.5
-                                        );
-                                        handleSeekSimulation(previewMidSec, { explicit: false });
-                                      }
-                                    }}
-                                    className={`px-2.5 py-2 rounded-xl text-left cursor-pointer transition-all ${
-                                      selected
-                                        ? 'studio-pill-mint'
-                                        : 'bg-white/75 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="text-[11px] font-bold truncate">
-                                        {tr.label}
-                                      </span>
-                                      {selected && (
-                                        <Check className="w-3 h-3 stroke-[2.75] shrink-0 text-[#13251D]" />
-                                      )}
-                                    </div>
-                                    <div className="text-[9.5px] opacity-75 truncate mt-0.5">
-                                      {tr.description}
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Background Animations (Zoom respirant + 10 continuous motion styles, no numbers) */}
-                      {activeMediaKind === 'image' && (
-                        <div
-                          data-testid="studio-bg-animations-panel"
-                          className="pt-3 border-t border-[#D4D1C8] space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                              <Sparkles className="w-3.5 h-3.5 text-[#1B573E]" />
-                              <span>Animations du fond</span>
-                            </span>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={bgImageMotion}
-                              data-testid="studio-bg-motion-checkbox"
-                              onClick={() => setBgImageMotion((prev) => !prev)}
-                              className={`h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer transition-all inline-flex items-center gap-1.5 ${
-                                bgImageMotion
-                                  ? 'studio-pill-mint'
-                                  : 'studio-pill-raised text-[#4F5551]'
-                              }`}
-                            >
-                              {bgImageMotion && (
-                                <Check className="w-3 h-3 stroke-[2.75] text-[#13251D]" />
-                              )}
-                              <span>{bgImageMotion ? 'Activée' : 'Désactivée'}</span>
-                            </button>
-                          </div>
-
-                          <div
-                            data-testid="studio-bg-animations-grid"
-                            className="grid grid-cols-2 gap-1.5 max-h-[225px] overflow-y-auto no-scrollbar pr-0.5"
-                          >
-                            {QURAN_BACKGROUND_ANIMATIONS.map((anim) => {
-                              const isCurrentStyle = bgMotionStyle === anim.id;
-                              const isHighlighted = bgImageMotion && isCurrentStyle;
-                              return (
-                                <button
-                                  key={anim.id}
-                                  type="button"
-                                  data-testid={`studio-bg-anim-${anim.id}`}
-                                  aria-pressed={isHighlighted}
-                                  onClick={() => {
-                                    setBgMotionStyle(anim.id);
-                                    if (!bgImageMotion) {
-                                      setBgImageMotion(true);
-                                    }
-                                  }}
-                                  className={`p-2 rounded-2xl text-left cursor-pointer transition-all flex items-start gap-2 ${
-                                    isHighlighted
-                                      ? 'studio-pill-mint'
-                                      : isCurrentStyle
-                                      ? 'bg-white/90 ring-2 ring-[#82C4A9]/65 text-[#1F2421]'
-                                      : 'bg-white/75 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
-                                  }`}
-                                >
-                                  <span
-                                    aria-hidden="true"
-                                    className={`w-7 h-7 rounded-xl shrink-0 flex items-center justify-center ${
-                                      isHighlighted
-                                        ? 'bg-[#13251D]/12 text-[#13251D]'
-                                        : 'bg-[#EAE8E1] text-[#1B573E]'
-                                    }`}
-                                  >
-                                    {anim.id === 'zoom_breath' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <circle cx="12" cy="12" r="4" />
-                                        <path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'ken_burns_slow_in' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <rect x="4" y="4" width="16" height="16" rx="3" opacity="0.45" />
-                                        <rect x="8" y="8" width="8" height="8" rx="2" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'ken_burns_slow_out' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <rect x="7" y="7" width="10" height="10" rx="2" opacity="0.45" />
-                                        <rect x="4" y="4" width="16" height="16" rx="3" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'horizon_drift' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M4 12h16M16 8l4 4-4 4M8 8l-4 4 4 4" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'celestial_rise' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M12 19V5M7 10l5-5 5 5" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'floating_cloud' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M4 14c3-5 6 5 8 0s5 5 8 0" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'pendulum_sway' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M5 17c4 3 10 3 14 0" />
-                                        <path d="M12 5v9" />
-                                        <circle cx="12" cy="15.5" r="2" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'diagonal_voyage' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M6 18L18 6M11 6h7v7" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'lantern_pulse' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <circle cx="12" cy="12" r="3.5" />
-                                        <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'orbit_cinema' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <ellipse cx="12" cy="12" rx="8" ry="4.5" transform="rotate(-24 12 12)" />
-                                        <circle cx="17.5" cy="8.5" r="1.5" />
-                                      </svg>
-                                    )}
-                                    {anim.id === 'mirage_shimmer' && (
-                                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M4 9c2.5-2.5 5.5 2.5 8 0s5.5 2.5 8 0M4 15c2.5-2.5 5.5 2.5 8 0s5.5 2.5 8 0" />
-                                      </svg>
-                                    )}
-                                  </span>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="text-[11px] font-bold leading-tight truncate">
-                                        {anim.label}
-                                      </span>
-                                      {isHighlighted && (
-                                        <Check className="w-3 h-3 stroke-[2.75] shrink-0 text-[#13251D]" />
-                                      )}
-                                    </div>
-                                    <div className="text-[9.5px] opacity-75 leading-snug line-clamp-2 mt-0.5">
-                                      {anim.description}
-                                    </div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Image / Video Background Adjustments */}
-                      {activeMediaKind !== 'solid' && (
-                        <div
-                          data-testid="studio-bg-adjustments-panel"
-                          className="pt-3 border-t border-[#D4D1C8] space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-[#1F2421]">
-                              Réglages du fond
-                            </span>
-                            {(bgBrightness !== 50 || bgSharpness !== 50 || bgContrast !== 50) && (
-                              <button
-                                type="button"
-                                data-testid="studio-bg-adjustments-reset-btn"
-                                onClick={() => {
-                                  setBgBrightness(50);
-                                  setBgSharpness(50);
-                                  setBgContrast(50);
-                                }}
-                                className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1B573E] cursor-pointer"
-                              >
-                                Réinitialiser
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="space-y-2">
-                            {[
-                              {
-                                id: 'brightness',
-                                label: 'Luminosité',
-                                val: bgBrightness,
-                                onChange: setBgBrightness,
-                              },
-                              {
-                                id: 'sharpness',
-                                label: 'Netteté',
-                                val: bgSharpness,
-                                onChange: setBgSharpness,
-                              },
-                              {
-                                id: 'contrast',
-                                label: 'Contraste',
-                                val: bgContrast,
-                                onChange: setBgContrast,
-                              },
-                            ].map((ctrl) => (
-                              <label
-                                key={ctrl.id}
-                                className="grid grid-cols-[76px_1fr_32px] items-center gap-2.5 cursor-pointer"
-                              >
-                                <span className="text-[11px] font-semibold text-[#4F5551]">
-                                  {ctrl.label}
-                                </span>
-                                <input
-                                  type="range"
-                                  data-testid={`studio-bg-slider-${ctrl.id}`}
-                                  aria-label={ctrl.label}
-                                  min={0}
-                                  max={100}
-                                  step={1}
-                                  value={ctrl.val}
-                                  onChange={(e) => ctrl.onChange(Number(e.target.value))}
-                                  className="w-full studio-range-mint cursor-pointer"
-                                />
-                                <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums text-right">
-                                  {ctrl.val}
-                                </span>
-                              </label>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                {/* Bottom Readability & Color Controls */}
-                <div
-                  data-testid="studio-bottom-readability-panel"
-                  className="pt-3 border-t border-[#D4D1C8] space-y-3.5"
-                >
-                  {/* Custom Logo Image (Bottom-Right opposite Le Sanctuaire watermark) */}
-                  <div
-                    data-testid="studio-logo-panel"
-                    className="pb-3 border-b border-[#D4D1C8] flex items-center justify-between gap-2.5"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {customLogoUrl && planRules.allowCustomLogo ? (
-                        <div
-                          data-testid="studio-logo-preview"
-                          className="w-9 h-9 rounded-xl studio-input-inset p-1 flex items-center justify-center shrink-0 overflow-hidden"
-                        >
-                          <img
-                            src={customLogoUrl}
-                            alt={customLogoName || 'Logo personnalisé'}
-                            className="max-w-full max-h-full object-contain"
-                          />
-                        </div>
-                      ) : (
-                        <div className="w-9 h-9 rounded-xl studio-pill-raised flex items-center justify-center shrink-0 text-[#1B573E]">
-                          {planRules.allowCustomLogo ? (
-                            <ImageIcon className="w-4 h-4" />
-                          ) : (
-                            <Lock className="w-4 h-4 text-[#8A5A19]" />
-                          )}
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-[11.5px] font-bold text-[#1F2421] leading-tight truncate">
-                          {customLogoUrl && planRules.allowCustomLogo
-                            ? customLogoName || 'Logo personnalisé'
-                            : 'Votre logo (image)'}
-                        </div>
-                        <div className="text-[10px] text-[#565C58] leading-tight mt-0.5 truncate">
-                          {planRules.allowCustomLogo
-                            ? planRules.hasWatermark
-                              ? 'Petit en bas à droite • opposé au filigrane'
-                              : 'Centré en bas • sans filigrane Le Sanctuaire'
-                            : 'Disponible dès le forfait Basique (3 000 FCFA/mois)'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        data-testid="studio-logo-upload-btn"
-                        disabled={isSavingLogo}
-                        onClick={() => {
-                          if (!planRules.allowCustomLogo) {
-                            setPlanRestrictionNotice(
-                              'L’ajout de votre propre logo est disponible à partir du forfait Basique (3 000 FCFA/mois).'
-                            );
-                            onOpenPlansModal?.();
-                            return;
-                          }
-                          logoFileInputRef.current?.click();
-                        }}
-                        className={`h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-60 ${
-                          planRules.allowCustomLogo
-                            ? 'studio-pill-mint'
-                            : 'studio-pill-raised text-[#8A5A19]'
-                        }`}
-                      >
-                        {isSavingLogo ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : !planRules.allowCustomLogo ? (
-                          <Lock className="w-3.5 h-3.5" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {!planRules.allowCustomLogo
-                            ? 'Basique+'
-                            : customLogoUrl
-                            ? 'Changer'
-                            : 'Ajouter'}
-                        </span>
-                      </button>
-
-                      {customLogoUrl && planRules.allowCustomLogo && (
-                        <button
-                          type="button"
-                          data-testid="studio-logo-remove-btn"
-                          aria-label="Retirer le logo"
-                          title="Retirer le logo"
-                          onClick={handleRemoveCustomLogo}
-                          className="w-8 h-8 rounded-full studio-pill-raised text-[#9B3431] hover:bg-[#EE9B98]/40 flex items-center justify-center cursor-pointer transition-all"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Row 1: Polarity + Contre-fond noir + Ombre (Coran / Quiz uniquement) */}
-                  {!isVoiceNoteMode && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold text-[#565C58]">Texte</div>
-                      <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-xs font-semibold">
-                        {[
-                          { id: 'auto' as const, label: 'Auto' },
-                          { id: 'light' as const, label: 'Blanc' },
-                          { id: 'dark' as const, label: 'Noir' },
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-testid={`studio-text-polarity-${opt.id}`}
-                            onClick={() => {
-                              setTextColorOverride(opt.id);
-                              setArabicTextColor(null);
-                              setPhoneticsTextColor(null);
-                              setFrenchTextColor(null);
-                            }}
-                            className={`h-7 rounded-full cursor-pointer transition-all ${
-                              textColorOverride === opt.id && !hasCustomTextColors
-                                ? 'studio-pill-mint'
-                                : 'text-[#4F5551] hover:text-[#1F2421]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold text-[#565C58]">Lisibilité</div>
-                      <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold">
-                        <button
-                          type="button"
-                          data-testid="studio-black-backdrop-btn"
-                          aria-pressed={bgBlackBackdrop}
-                          onClick={() => {
-                            setBgBlackBackdrop((prev) => {
-                              const next = !prev;
-                              if (next && bgVeilOpacity < 0.35) {
-                                setBgVeilOpacity(0.45);
-                              }
-                              return next;
-                            });
-                          }}
-                          className={`h-9 px-2.5 rounded-full cursor-pointer transition-all truncate ${
-                            bgBlackBackdrop ? 'studio-pill-mint' : 'studio-pill-raised text-[#4F5551]'
-                          }`}
-                        >
-                          Contre-fond noir
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="studio-text-shadow-btn"
-                          aria-pressed={textShadowBoost}
-                          onClick={() => setTextShadowBoost((v) => !v)}
-                          className={`h-9 px-2.5 rounded-full cursor-pointer transition-all truncate ${
-                            textShadowBoost ? 'studio-pill-mint' : 'studio-pill-raised text-[#4F5551]'
-                          }`}
-                        >
-                          Ombre texte
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  )}
-
-                  {/* Row 2: Assombrissement / Voile (0 -> 100%) */}
-                  {(!isQuizMode || bgBlackBackdrop) && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#565C58]">
-                          {bgBlackBackdrop ? 'Contre-fond noir (opacité)' : 'Voile'}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-[#1F2421] tabular-nums">
-                          {Math.round(bgVeilOpacity * 100)}%
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2.5">
-                        <input
-                          type="range"
-                          data-testid="studio-veil-slider"
-                          aria-label="Intensité du voile noir"
-                          min={0}
-                          max={90}
-                          step={1}
-                          value={Math.round(bgVeilOpacity * 100)}
-                          onChange={(e) => setBgVeilOpacity(Number(e.target.value) / 100)}
-                          className="flex-1 min-w-0 studio-range-mint cursor-pointer"
-                        />
-                        <div className="flex items-center gap-1 p-0.5 rounded-full studio-well-inset text-[10.5px] font-semibold tabular-nums shrink-0">
-                          {[0, 0.25, 0.45, 0.65].map((alpha) => (
-                            <button
-                              key={alpha}
-                              type="button"
-                              onClick={() => setBgVeilOpacity(alpha)}
-                              className={`h-6 px-2 rounded-full cursor-pointer transition-all ${
-                                Math.abs(bgVeilOpacity - alpha) < 0.02
-                                  ? 'studio-pill-mint'
-                                  : 'text-[#4F5551] hover:text-[#1F2421]'
-                              }`}
-                            >
-                              {Math.round(alpha * 100)}%
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Row 3: Custom Text Colors (Target + 10 Swatches BEFORE Color Wheel Circle) */}
-                  {!isVoiceNoteMode && (
-                  <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#565C58]">
-                        Couleur d’écriture
-                      </span>
-                      {hasCustomTextColors && (
-                        <button
-                          type="button"
-                          data-testid="studio-text-color-reset-btn"
-                          onClick={() => {
-                            setArabicTextColor(null);
-                            setPhoneticsTextColor(null);
-                            setFrenchTextColor(null);
-                          }}
-                          className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1B573E] cursor-pointer"
-                        >
-                          Couleur auto
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Target Switcher: Tout / Arabe / Transcrit / Français (Coran uniquement) */}
-                    {!isQuizMode && (
-                      <div
-                        data-testid="studio-color-target-group"
-                        className="grid grid-cols-4 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold"
-                      >
-                        {[
-                          { id: 'all' as const, label: 'Tout', dotColor: null },
-                          { id: 'arabic' as const, label: 'Arabe', dotColor: arabicTextColor },
-                          { id: 'phonetics' as const, label: 'Transcrit', dotColor: phoneticsTextColor },
-                          { id: 'french' as const, label: 'Français', dotColor: frenchTextColor },
-                        ].map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            data-testid={`studio-color-target-${t.id}`}
-                            onClick={() => setColorTarget(t.id)}
-                            className={`h-7 px-1.5 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer transition-all truncate ${
-                              colorTarget === t.id
-                                ? 'studio-pill-mint'
-                                : 'text-[#4F5551] hover:text-[#1F2421]'
-                            }`}
-                          >
-                            <span>{t.label}</span>
-                            {t.dotColor && (
-                              <span
-                                className="w-2 h-2 rounded-full ring-1 ring-black/20 shrink-0"
-                                style={{ backgroundColor: t.dotColor }}
-                              />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* 10 Curated Color Swatches BEFORE the Color Wheel Circle */}
-                    <div
-                      data-testid="studio-text-color-swatches"
-                      className="flex flex-wrap items-center gap-2 pt-0.5"
-                    >
-                      {STUDIO_TEXT_COLOR_SWATCHES.map((sw, idx) => {
-                        const isSelected =
-                          activeTargetColorHex.toUpperCase() === sw.hex.toUpperCase() &&
-                          (colorTarget === 'all'
-                            ? arabicTextColor?.toUpperCase() === sw.hex.toUpperCase() &&
-                              frenchTextColor?.toUpperCase() === sw.hex.toUpperCase()
-                            : colorTarget === 'arabic'
-                            ? arabicTextColor?.toUpperCase() === sw.hex.toUpperCase()
-                            : colorTarget === 'phonetics'
-                            ? phoneticsTextColor?.toUpperCase() === sw.hex.toUpperCase()
-                            : frenchTextColor?.toUpperCase() === sw.hex.toUpperCase());
-                        return (
-                          <button
-                            key={sw.hex}
-                            type="button"
-                            data-testid={`studio-color-swatch-${idx}`}
-                            aria-label={`Couleur ${sw.label}`}
-                            title={sw.label}
-                            onClick={() => applyCustomTextColor(sw.hex)}
-                            className={`w-6 h-6 rounded-full cursor-pointer transition-transform shadow-[0_2px_6px_rgba(24,28,26,0.18)] ${
-                              isSelected
-                                ? 'ring-[2.5px] ring-[#1B573E] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
-                                : 'ring-1 ring-[#B8B5AC] hover:scale-110'
-                            }`}
-                            style={{ backgroundColor: sw.hex }}
-                          />
-                        );
-                      })}
-
-                      {/* Rainbow Color Wheel Circle positioned AFTER the 10 color presets */}
-                      <label
-                        data-testid="studio-color-wheel-label"
-                        title="Cercle des couleurs"
-                        aria-label="Cercle des couleurs personnalisé"
-                        className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow-[0_2px_8px_rgba(24,28,26,0.22)] ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
-                        style={{
-                          background:
-                            'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
-                        }}
-                      >
-                        <span
-                          className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
-                          style={{ backgroundColor: activeTargetColorHex }}
-                        />
-                        <input
-                          type="color"
-                          data-testid="studio-color-wheel-input"
-                          aria-label="Choisir une couleur dans le cercle"
-                          value={activeTargetColorHex}
-                          onChange={(e) => applyCustomTextColor(e.target.value)}
-                          className="sr-only"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                  )}
-
-                  {/* Row 4: Luminous Text Contours ("Contours lumineux") */}
-                  {!isQuizMode && !isVoiceNoteMode && (
-                    <div
-                      data-testid="studio-text-glow-contour-panel"
-                      className="space-y-2.5 pt-2.5 border-t border-[#D4D1C8]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-[#565C58]">
-                            Contours lumineux
-                          </span>
-                          {textOutlineGlowEnabled && (
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{
-                                backgroundColor:
-                                  textOutlineColor ||
-                                  (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24'),
-                                boxShadow: `0 0 8px ${
-                                  textOutlineColor ||
-                                  (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24')
-                                }`,
-                              }}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          data-testid="studio-text-glow-toggle-btn"
-                          aria-pressed={textOutlineGlowEnabled}
-                          onClick={() => {
-                            setTextOutlineGlowEnabled((prev) => {
-                              const next = !prev;
-                              if (next && !textOutlineColor) {
-                                setTextOutlineColor(
-                                  isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24'
-                                );
-                              }
-                              return next;
-                            });
-                          }}
-                          className={`h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                            textOutlineGlowEnabled
-                              ? 'studio-pill-mint'
-                              : 'studio-pill-raised text-[#4F5551]'
-                          }`}
-                        >
-                          {textOutlineGlowEnabled && (
-                            <Check className="w-3 h-3 stroke-[2.75] shrink-0" />
-                          )}
-                          <span>{textOutlineGlowEnabled ? 'Activés' : 'Ajouter'}</span>
-                        </button>
-                      </div>
-
-                      <div
-                        data-testid="studio-glow-color-swatches"
-                        className="flex flex-wrap items-center gap-2"
-                      >
-                        {STUDIO_GLOW_OUTLINE_SWATCHES.map((sw, idx) => {
-                          const resolvedCurrent =
-                            textOutlineColor ||
-                            (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24');
-                          const isSelected =
-                            textOutlineGlowEnabled &&
-                            resolvedCurrent.toUpperCase() === sw.hex.toUpperCase();
-                          return (
-                            <button
-                              key={sw.hex}
-                              type="button"
-                              data-testid={`studio-glow-swatch-${idx}`}
-                              aria-label={`Contour lumineux ${sw.label}`}
-                              title={sw.label}
-                              onClick={() => {
-                                setTextOutlineColor(sw.hex);
-                                setTextOutlineGlowEnabled(true);
-                              }}
-                              className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
-                                isSelected
-                                  ? 'ring-[2.5px] ring-[#1B573E] ring-offset-2 ring-offset-[#EAE8E1] scale-110'
-                                  : 'ring-1 ring-white/75 hover:scale-110'
-                              }`}
-                              style={{
-                                backgroundColor: sw.hex,
-                                boxShadow: `0 0 8px ${sw.hex}99`,
-                              }}
-                            />
-                          );
-                        })}
-
-                        <label
-                          data-testid="studio-glow-color-wheel-label"
-                          title="Couleur de contour personnalisée"
-                          aria-label="Choisir une couleur de contour lumineux"
-                          className="relative w-7 h-7 rounded-full cursor-pointer flex items-center justify-center shadow-[0_2px_8px_rgba(24,28,26,0.22)] ring-1 ring-white/70 hover:scale-110 transition-transform shrink-0"
-                          style={{
-                            background:
-                              'conic-gradient(#EF4444, #F59E0B, #EAB308, #22C55E, #06B6D4, #3B82F6, #A855F7, #EC4899, #EF4444)',
-                          }}
-                        >
-                          <span
-                            className="w-3 h-3 rounded-full ring-2 ring-white shadow-sm pointer-events-none"
-                            style={{
-                              backgroundColor:
-                                textOutlineColor ||
-                                (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24'),
-                            }}
-                          />
-                          <input
-                            type="color"
-                            data-testid="studio-glow-color-wheel-input"
-                            aria-label="Cercle des couleurs de contour lumineux"
-                            value={
-                              textOutlineColor ||
-                              (isLightSurface && !bgBlackBackdrop ? '#047857' : '#FBBF24')
-                            }
-                            onChange={(e) => {
-                              setTextOutlineColor(e.target.value);
-                              setTextOutlineGlowEnabled(true);
-                            }}
-                            className="sr-only"
-                          />
-                        </label>
-                      </div>
-
-                      {textOutlineGlowEnabled && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px] font-semibold">
-                              <span className="text-[#565C58]">Épaisseur du contour</span>
-                              <span className="font-mono font-bold text-[#1F2421] tabular-nums">
-                                {textOutlineWidth}px
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              data-testid="studio-glow-width-slider"
-                              aria-label="Épaisseur du contour lumineux"
-                              min={1}
-                              max={8}
-                              step={1}
-                              value={textOutlineWidth}
-                              onChange={(e) => setTextOutlineWidth(Number(e.target.value))}
-                              className="w-full studio-range-mint cursor-pointer"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px] font-semibold">
-                              <span className="text-[#565C58]">Intensité lumineuse</span>
-                              <span className="font-mono font-bold text-[#1F2421] tabular-nums">
-                                {textGlowIntensity}%
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              data-testid="studio-glow-intensity-slider"
-                              aria-label="Intensité lumineuse du contour"
-                              min={10}
-                              max={100}
-                              step={5}
-                              value={textGlowIntensity}
-                              onChange={(e) => setTextGlowIntensity(Number(e.target.value))}
-                              className="w-full studio-range-mint cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-                </section>
-              </div>
-            )}
-          </div>
-        </div>
+              }
+              return next;
+            });
+          }}
+          textOutlineColor={textOutlineColor}
+          onChangeTextOutlineColor={(hex) => {
+            setTextOutlineColor(hex);
+            setTextOutlineGlowEnabled(true);
+          }}
+          textOutlineWidth={textOutlineWidth}
+          onChangeTextOutlineWidth={setTextOutlineWidth}
+          textGlowIntensity={textGlowIntensity}
+          onChangeTextGlowIntensity={setTextGlowIntensity}
+          customLogoUrl={customLogoUrl}
+          customLogoName={customLogoName}
+          isSavingLogo={isSavingLogo}
+          onTriggerLogoUpload={() => {
+            if (!planRules.allowCustomLogo) {
+              setPlanRestrictionNotice(
+                'L’ajout de votre propre logo est disponible à partir du forfait Basique (3 000 FCFA/mois).'
+              );
+              onOpenPlansModal?.();
+              return;
+            }
+            logoFileInputRef.current?.click();
+          }}
+          onRemoveCustomLogo={handleRemoveCustomLogo}
+          customOverlayText={customOverlayText}
+          onChangeCustomOverlayText={setCustomOverlayText}
+          customOverlayMode={customOverlayMode}
+          onChangeCustomOverlayMode={setCustomOverlayMode}
+          customOverlayPosition={customOverlayPosition}
+          onChangeCustomOverlayPosition={setCustomOverlayPosition}
+          customOverlayDiscretion={customOverlayDiscretion}
+          onChangeCustomOverlayDiscretion={setCustomOverlayDiscretion}
+          isCustomOverlayOpen={isCustomOverlayOpen}
+          onToggleCustomOverlayOpen={() => setIsCustomOverlayOpen((v) => !v)}
+          subtitleCues={activeSubtitleCues}
+          subtitleStyle={subtitleStyle}
+          onChangeSubtitleStyle={handleUpdateSubtitleStyle}
+          onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+          onJumpToBottomMedia={() => setBottomBrowserTab('media')}
+        />
       </div>
 
       {/* Multi-Surah Picker Overlay */}
@@ -6260,7 +4524,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     onClick={() => toggleDraftSurah(s.number)}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left cursor-pointer transition-colors ${
                       checked
-                        ? 'bg-[#9ED9C1]/50 text-[#11221A]'
+                        ? 'bg-[#DBEAFE] text-[#1E3A8A]'
                         : 'hover:bg-[#DFDDD5]/70 text-[#1F2421]'
                     }`}
                   >
@@ -6268,7 +4532,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                       <span
                         className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
                           checked
-                            ? 'bg-[#83C6AA] border-[#5BB68F] text-[#11221A]'
+                            ? 'bg-[#2563EB] border-[#1D4ED8] text-white'
                             : 'border-[#B8B5AC] bg-[#F2F0EA]'
                         }`}
                       >
@@ -6278,7 +4542,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                         {s.number}. {s.name}
                       </span>
                     </div>
-                    <span className="font-arabic text-base text-[#1B573E] shrink-0 pl-2" dir="rtl">
+                    <span className="font-arabic text-base text-[#1D4ED8] shrink-0 pl-2" dir="rtl">
                       {s.arabicName}
                     </span>
                   </button>

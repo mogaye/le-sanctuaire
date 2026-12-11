@@ -276,7 +276,7 @@ export const QuizAnimatedBgPicker: React.FC<QuizAnimatedBgPickerProps> = ({
               onClick={() => onSelectBgId(preset.id)}
               className={`group relative rounded-2xl overflow-hidden text-left cursor-pointer transition-all flex flex-col ${
                 active
-                  ? 'ring-[3px] ring-[#82C4A9] shadow-[0_6px_14px_rgba(68,140,110,0.3)]'
+                  ? 'ring-[3px] ring-[#3B82F6] shadow-[0_6px_14px_rgba(37,99,235,0.28)]'
                   : 'ring-1 ring-[#C6C3BA] shadow-[0_3px_8px_rgba(24,28,26,0.09)] hover:ring-[#9E9B92]'
               }`}
             >
@@ -284,7 +284,7 @@ export const QuizAnimatedBgPicker: React.FC<QuizAnimatedBgPickerProps> = ({
                 <AnimatedPresetThumb preset={preset} />
                 {active && (
                   <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-white/95 flex items-center justify-center shadow-sm">
-                    <Check className="w-3 h-3 text-[#13251D] stroke-[2.75]" />
+                    <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
                   </span>
                 )}
               </div>

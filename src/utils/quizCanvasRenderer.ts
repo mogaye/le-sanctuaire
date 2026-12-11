@@ -5,6 +5,7 @@ import {
   VideoCanvasRenderOptions,
 } from './canvasVideoRenderer';
 import { renderQuizAnimatedIslamicBackground } from './quizAnimatedBackgrounds';
+import { renderColorGradingCompositeOverlays } from './studioColorGrading';
 import { ContinuousTimeline, wrapTextLines } from './mobileVideoStudioUtils';
 import {
   DEFAULT_QUIZ_DESIGN,
@@ -1123,6 +1124,10 @@ export function renderQuizCanvasFrame(
     quizConfig.quizBgId,
     opts
   );
+
+  if (opts.colorGrading) {
+    renderColorGradingCompositeOverlays(ctx, width, height, opts.colorGrading, resScale);
+  }
 
   const hasCustomLogo = Boolean(
     opts.logoImage &&

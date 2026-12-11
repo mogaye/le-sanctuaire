@@ -5,18 +5,25 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  Grid3x3,
   Loader2,
   Lock,
   Maximize2,
   Minimize2,
   Monitor,
+  MousePointer2,
   Pause,
   Play,
+  Scan,
   Share2,
   Smartphone,
   Square,
   Tablet,
+  Volume2,
+  VolumeX,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   ContinuousTimeline,
@@ -51,6 +58,7 @@ import {
   VoiceNoteTextDiscretion,
 } from '../../utils/voiceNoteUtils';
 import { SubtitleCue, SubtitleStyleConfig } from '../../utils/subtitleUtils';
+import type { StudioColorGradingConfig } from '../../utils/studioColorGrading';
 import { SubtitleOverlayLayer } from './SubtitleOverlayLayer';
 
 export interface StudioDirectDownloadState {
@@ -157,6 +165,20 @@ interface StudioLiveMonitorProps {
   subtitleStyle?: SubtitleStyleConfig;
   liveSubtitleInterimText?: string;
   onOpenSubtitleDrawer?: () => void;
+  colorGrading?: StudioColorGradingConfig;
+  bypassColorGrading?: boolean;
+  onToggleBypassColorGrading?: () => void;
+  showGridOverlay?: boolean;
+  onToggleGridOverlay?: () => void;
+  showSafeZones?: boolean;
+  onToggleSafeZones?: () => void;
+  canvasZoomPct?: number | null;
+  onChangeCanvasZoomPct?: (pct: number | null) => void;
+  audioMuted?: boolean;
+  onToggleAudioMute?: () => void;
+  audioVolumePct?: number;
+  onChangeAudioVolumePct?: (pct: number) => void;
+  compactNleMode?: boolean;
 }
 
 export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
@@ -240,6 +262,20 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   subtitleStyle,
   liveSubtitleInterimText,
   onOpenSubtitleDrawer,
+  colorGrading,
+  bypassColorGrading = false,
+  onToggleBypassColorGrading,
+  showGridOverlay = false,
+  onToggleGridOverlay,
+  showSafeZones = false,
+  onToggleSafeZones,
+  canvasZoomPct = null,
+  onChangeCanvasZoomPct,
+  audioMuted = false,
+  onToggleAudioMute,
+  audioVolumePct = 100,
+  onChangeAudioVolumePct,
+  compactNleMode = false,
 }) => {
   const videoHostRef = useRef<HTMLDivElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
@@ -493,6 +529,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       customOverlayMode,
       customOverlayPosition,
       customOverlayDiscretion,
+      colorGrading: bypassColorGrading ? undefined : colorGrading,
     }),
     [
       format.previewWidth,
@@ -540,6 +577,8 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       customOverlayMode,
       customOverlayPosition,
       customOverlayDiscretion,
+      colorGrading,
+      bypassColorGrading,
     ]
   );
 
@@ -683,20 +722,65 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   const isPreparingDownload = downloadState.status === 'preparing';
   const isDownloadReady = downloadState.status === 'ready' && Boolean(downloadState.url);
 
+  const zoomScale =
+    typeof canvasZoomPct === 'number' && canvasZoomPct > 0 ? canvasZoomPct / 100 : 1;
+
   const renderLiveCanvasElement = () => (
     <>
-      <canvas
-        ref={canvasRef}
-        data-testid="studio-monitor-canvas"
-        width={format.previewWidth}
-        height={format.previewHeight}
-        onClick={() => {
-          if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
-            onTogglePlay();
-          }
-        }}
-        className="w-full h-full object-contain cursor-pointer"
-      />
+      <div
+        className="w-full h-full flex items-center justify-center transition-transform duration-150"
+        style={zoomScale !== 1 ? { transform: `scale(${zoomScale})` } : undefined}
+      >
+        <canvas
+          ref={canvasRef}
+          data-testid="studio-monitor-canvas"
+          width={format.previewWidth}
+          height={format.previewHeight}
+          onClick={() => {
+            if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
+              onTogglePlay();
+            }
+          }}
+          className="w-full h-full object-contain cursor-pointer"
+        />
+      </div>
+
+      {/* Rule-of-Thirds Overlay (Canvas guide only, never exported) */}
+      {showGridOverlay && (
+        <div
+          aria-hidden="true"
+          data-testid="studio-monitor-grid-overlay"
+          className="pointer-events-none absolute inset-0 z-10"
+        >
+          <div className="absolute inset-y-0 left-1/3 w-px bg-white/45 shadow-[0_0_2px_rgba(0,0,0,0.55)]" />
+          <div className="absolute inset-y-0 left-2/3 w-px bg-white/45 shadow-[0_0_2px_rgba(0,0,0,0.55)]" />
+          <div className="absolute inset-x-0 top-1/3 h-px bg-white/45 shadow-[0_0_2px_rgba(0,0,0,0.55)]" />
+          <div className="absolute inset-x-0 top-2/3 h-px bg-white/45 shadow-[0_0_2px_rgba(0,0,0,0.55)]" />
+        </div>
+      )}
+
+      {/* Broadcast / Social Safe Zones (Guide only, never exported) */}
+      {showSafeZones && (
+        <div
+          aria-hidden="true"
+          data-testid="studio-monitor-safe-zones"
+          className="pointer-events-none absolute inset-0 z-10"
+        >
+          <div className="absolute inset-[5%] border border-dashed border-sky-400/75 rounded-lg" />
+          <div className="absolute inset-[10%] border border-dotted border-amber-300/80 rounded-md" />
+        </div>
+      )}
+
+      {/* Before / After Comparison Badge */}
+      {bypassColorGrading && (
+        <div
+          data-testid="studio-monitor-original-badge"
+          className="pointer-events-none absolute top-2 left-2 z-30 px-2 py-0.5 rounded-full bg-[#2563EB] text-white text-[10px] font-bold tracking-wide shadow"
+        >
+          AVANT • ORIGINAL
+        </div>
+      )}
+
       {subtitleStyle && (
         <SubtitleOverlayLayer
           cues={subtitleCues}
@@ -796,9 +880,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           }`}
         >
           {isBufferingSim ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#13251D]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
           ) : isPlaying ? (
-            <Pause className="w-4 h-4 fill-current text-[#13251D]" />
+            <Pause className="w-4 h-4 fill-current text-white" />
           ) : (
             <Play className="w-4 h-4 fill-current ml-0.5 text-[#1F2421]" />
           )}
@@ -833,6 +917,39 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         >
           {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(timeline.totalDurationSec)}
         </span>
+
+        {onToggleAudioMute && (
+          <div className="hidden sm:flex items-center gap-1 pl-1">
+            <button
+              type="button"
+              data-testid="studio-audio-mute-btn"
+              onClick={onToggleAudioMute}
+              aria-label={audioMuted ? 'Réactiver le son' : 'Couper le son'}
+              title={audioMuted ? 'Réactiver le son' : 'Couper le son'}
+              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-all ${
+                audioMuted ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'studio-pill-raised text-[#1F2421]'
+              }`}
+            >
+              {audioMuted || audioVolumePct === 0 ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {onChangeAudioVolumePct && (
+              <input
+                type="range"
+                aria-label="Volume d'aperçu"
+                min={0}
+                max={100}
+                step={5}
+                value={audioMuted ? 0 : audioVolumePct}
+                onChange={(e) => onChangeAudioVolumePct(Number(e.target.value))}
+                className="w-14 studio-range-mint cursor-pointer"
+              />
+            )}
+          </div>
+        )}
 
         {onOpenSubtitleDrawer && (
           <button
@@ -874,7 +991,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           }`}
         >
           {isFullscreenSim ? (
-            <Minimize2 className="w-4 h-4 text-[#13251D]" />
+            <Minimize2 className="w-4 h-4 text-white" />
           ) : (
             <Maximize2 className="w-4 h-4 text-[#1F2421]" />
           )}
@@ -1005,7 +1122,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
               className={`h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap tabular-nums transition-colors ${
                 remainingVideos === 0
                   ? 'bg-[#FCE8E6] border border-[#DC2626]/30 text-[#B91C1C] cursor-pointer'
-                  : 'studio-pill-raised text-[#1B573E] cursor-pointer'
+                  : 'studio-pill-raised text-[#1D4ED8] cursor-pointer'
               }`}
               title={planId === 'admin' ? 'Accès Super Admin illimité' : 'Gérer mon forfait vidéo'}
             >
@@ -1121,7 +1238,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       />
 
       {/* Fullscreen Header Bar (Same-Page Overlay) */}
-      {isFullscreenSim && (
+      {isFullscreenSim ? (
         <div
           data-testid="studio-fullscreen-header"
           className="shrink-0 flex flex-wrap items-center justify-between gap-2"
@@ -1129,11 +1246,11 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-8 h-8 rounded-full studio-pill-mint flex items-center justify-center shrink-0">
               {activeSimMeta.deviceType === 'pc' ? (
-                <Monitor className="w-4 h-4 text-[#13251D]" />
+                <Monitor className="w-4 h-4 text-white" />
               ) : activeSimMeta.deviceType === 'tablet' ? (
-                <Tablet className="w-4 h-4 text-[#13251D]" />
+                <Tablet className="w-4 h-4 text-white" />
               ) : (
-                <Smartphone className="w-4 h-4 text-[#13251D]" />
+                <Smartphone className="w-4 h-4 text-white" />
               )}
             </span>
             <span className="text-xs sm:text-sm font-bold text-[#1F2421] truncate">
@@ -1183,10 +1300,112 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             <span className="hidden sm:inline">Réduire</span>
           </button>
         </div>
+      ) : (
+        /* Screenshot 1 Canvas Micro-Toolbar */
+        <div
+          data-testid="studio-canvas-micro-toolbar"
+          className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[#D8D5CD]"
+        >
+          <div className="flex items-center gap-1">
+            <span
+              title="Sélection & Aperçu interactif"
+              className="w-7 h-7 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] flex items-center justify-center"
+            >
+              <MousePointer2 className="w-3.5 h-3.5" />
+            </span>
+
+            {onToggleGridOverlay && (
+              <button
+                type="button"
+                data-testid="studio-toolbar-grid-btn"
+                aria-pressed={showGridOverlay}
+                onClick={onToggleGridOverlay}
+                title="Grille des tiers (3×3)"
+                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  showGridOverlay
+                    ? 'studio-pill-mint'
+                    : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Grille</span>
+              </button>
+            )}
+
+            {onToggleSafeZones && (
+              <button
+                type="button"
+                data-testid="studio-toolbar-safezone-btn"
+                aria-pressed={showSafeZones}
+                onClick={onToggleSafeZones}
+                title="Zones sûres (TikTok / Reels / YouTube)"
+                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  showSafeZones
+                    ? 'studio-pill-mint'
+                    : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                <Scan className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Zones sûres</span>
+              </button>
+            )}
+
+            {onToggleBypassColorGrading && (
+              <button
+                type="button"
+                data-testid="studio-toolbar-compare-btn"
+                aria-pressed={bypassColorGrading}
+                onClick={onToggleBypassColorGrading}
+                title="Comparer Avant / Après l'étalonnage couleur"
+                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  bypassColorGrading
+                    ? 'bg-[#2563EB] text-white shadow-sm'
+                    : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {bypassColorGrading ? 'Original' : 'Avant/Après'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {onChangeCanvasZoomPct && (
+              <div className="flex items-center gap-0.5 p-0.5 rounded-lg studio-well-inset text-[10px] font-mono font-bold">
+                <ZoomIn className="w-3 h-3 text-[#565C58] ml-1 mr-0.5 hidden sm:inline" />
+                {[
+                  { val: null, label: 'Ajust.' },
+                  { val: 125, label: '125%' },
+                  { val: 150, label: '150%' },
+                ].map((z) => {
+                  const active = (canvasZoomPct ?? null) === z.val;
+                  return (
+                    <button
+                      key={z.label}
+                      type="button"
+                      onClick={() => onChangeCanvasZoomPct(z.val)}
+                      className={`h-6 px-1.5 rounded-md cursor-pointer tabular-nums ${
+                        active ? 'studio-pill-mint' : 'text-[#565C58] hover:text-[#1F2421]'
+                      }`}
+                    >
+                      {z.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <span className="hidden md:inline text-[10.5px] font-mono font-semibold text-[#565C58] tabular-nums px-1.5 py-0.5 rounded-md studio-well-inset">
+              {format.aspectLabel}
+            </span>
+          </div>
+        </div>
       )}
 
       {/* Preview Stage */}
-      <div className="flex-1 min-h-0 flex items-center justify-center py-2 sm:py-3 overflow-hidden">
+      <div className="flex-1 min-h-0 flex items-center justify-center py-1.5 sm:py-2 overflow-hidden">
         {isFullscreenSim ? (
           renderFullscreenDeviceStage()
         ) : (
@@ -1200,27 +1419,27 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         )}
       </div>
 
-      {/* Transport & Scrubber + Format/Quality/Download Bar */}
+      {/* Transport & Scrubber (+ Optional Format/Quality/Download Bar when not in NLE TopBar mode) */}
       <div
         data-testid="studio-monitor-bottom-bar"
         className={
           isFullscreenSim
             ? 'w-full max-w-5xl mx-auto studio-surface-raised rounded-2xl px-3.5 py-2 space-y-2 shrink-0'
-            : 'space-y-3 pt-2.5 shrink-0'
+            : 'space-y-2.5 pt-2 border-t border-[#D8D5CD] shrink-0'
         }
       >
-        {isPreparingDownload && (
+        {isPreparingDownload && !compactNleMode && (
           <div
             data-testid="studio-download-progress"
             className="flex items-center gap-2.5 pt-0.5"
           >
             <div className="flex-1 h-2.5 rounded-full studio-well-inset overflow-hidden p-0.5">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#8ACBB0] to-[#5BB68F] transition-all duration-200"
+                className="h-full rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2563EB] transition-all duration-200"
                 style={{ width: `${downloadState.progressPct}%` }}
               />
             </div>
-            <span className="text-[11px] font-mono font-bold text-[#1B573E] tabular-nums shrink-0">
+            <span className="text-[11px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
               {downloadState.progressPct}%
             </span>
             <button
@@ -1234,7 +1453,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           </div>
         )}
 
-        {downloadState.status === 'error' && downloadState.errorMsg && (
+        {downloadState.status === 'error' && downloadState.errorMsg && !compactNleMode && (
           <div className="px-3 py-1.5 rounded-full bg-[#E3908D]/90 text-[#591A18] text-xs font-semibold shadow-sm truncate">
             {downloadState.errorMsg}
           </div>
@@ -1243,9 +1462,15 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         {isFullscreenSim ? (
           <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-3">
             {renderTransportControls(true)}
-            <div className="hidden md:block w-px h-6 bg-[#CFCBC2] shrink-0" aria-hidden="true" />
-            {renderQualityAndDownloadControls(true)}
+            {!compactNleMode && (
+              <>
+                <div className="hidden md:block w-px h-6 bg-[#CFCBC2] shrink-0" aria-hidden="true" />
+                {renderQualityAndDownloadControls(true)}
+              </>
+            )}
           </div>
+        ) : compactNleMode ? (
+          renderTransportControls(false)
         ) : (
           <>
             {renderTransportControls(false)}

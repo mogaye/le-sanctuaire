@@ -13,9 +13,11 @@ import {
   EyeOff,
   FileText,
   Globe,
+  Link2,
   Loader2,
   Mic,
   MicOff,
+  Palette,
   Play,
   Plus,
   Scissors,
@@ -23,7 +25,9 @@ import {
   Sparkles,
   SplitSquareHorizontal,
   Square,
+  Target,
   Trash2,
+  Type,
   Upload,
   Wand2,
   X,
@@ -31,9 +35,13 @@ import {
 import {
   BrowserSpeechRecognition,
   DEFAULT_VAD_OPTIONS,
+  SUBTITLE_DESIGN_TEMPLATES,
   SUBTITLE_LANGUAGE_OPTIONS,
+  SubtitleAnimationStyle,
   SubtitleContrastStyle,
   SubtitleCue,
+  SubtitleDesignTemplateId,
+  SubtitleFontFamily,
   SubtitleFontSize,
   SubtitleLanguage,
   SubtitlePosition,
@@ -41,13 +49,17 @@ import {
   TimelineAudioSlice,
   VadAnalysisOptions,
   alignScriptToSpeechSegments,
+  applySubtitleDesignTemplate,
   applySubtitleTimeOffset,
   createSubtitleCueId,
   findActiveSubtitleCues,
   formatSubtitleCompactTime,
   getSpeechRecognitionConstructor,
+  mergeSubtitleCueWithNext,
+  normalizeSubtitleStyle,
   parseSubtitleFileContent,
   parseSubtitleTimestamp,
+  refineSubtitleCuesWithVad,
   serializeSubtitlesToSrt,
   serializeSubtitlesToVtt,
   sortAndNormalizeSubtitleCues,
@@ -418,6 +430,32 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
     onChangeCues(splitSubtitleCueAtMidpoint(cues, id));
   };
 
+  const handleMergeCueWithNext = (id: string) => {
+    onChangeCues(mergeSubtitleCueWithNext(cues, id));
+  };
+
+  const handleSnapAllCuesToVad = async () => {
+    if (!vadAudioSource.hasAudio || cues.length === 0) return;
+    setIsAnalyzingVad(true);
+    setVadErrorMsg(null);
+    try {
+      const speechSegments = await vadAudioSource.detectSpeechSegments(vadOptions);
+      if (speechSegments.length === 0) {
+        setIoNotice('Aucune frontière vocale détectée pour le recadrage.');
+        return;
+      }
+      const refined = refineSubtitleCuesWithVad(cues, speechSegments, 0.38);
+      onChangeCues(refined);
+      setIoNotice(`${refined.length} segment${refined.length > 1 ? 's' : ''} recalé${refined.length > 1 ? 's' : ''} sur les contours vocaux.`);
+    } catch {
+      setIoNotice('Impossible de recaler sur la piste audio.');
+    } finally {
+      setIsAnalyzingVad(false);
+    }
+  };
+
+  const resolvedStyle = useMemo(() => normalizeSubtitleStyle(style), [style]);
+
   // =========================================================================
   // DIRECT EXACT AUDIO TRANSCRIPTION (LOCAL WHISPER IN WEB WORKER)
   // =========================================================================
@@ -637,12 +675,12 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
         <div className="shrink-0 px-4 py-3 border-b border-[#CECBC2] bg-[#EAE8E1]/95 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-xl studio-pill-mint flex items-center justify-center shrink-0">
-              <Captions className="w-4 h-4 text-[#13251D]" />
+              <Captions className="w-4 h-4 text-[#1E3A8A]" />
             </span>
             <div className="min-w-0">
               <div className="text-sm font-bold text-[#1F2421] flex items-center gap-2 truncate">
                 <span>Sous-titres</span>
-                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#E3F3EC] text-[#1B573E] tabular-nums">
+                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] tabular-nums">
                   {cues.length}
                 </span>
               </div>
@@ -689,7 +727,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[#1B573E]" />
+                <Globe className="w-3.5 h-3.5 text-[#1D4ED8]" />
                 <span>Langue</span>
               </span>
               <div
@@ -810,10 +848,10 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-bold text-[#1F2421] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#1B573E]" />
+                    <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
                     <span>Extraction exacte depuis l’audio</span>
                   </div>
-                  <span className="text-[10.5px] font-semibold text-[#1B573E] truncate max-w-[155px]">
+                  <span className="text-[10.5px] font-semibold text-[#1D4ED8] truncate max-w-[155px]">
                     {vadAudioSource.hasAudio ? vadAudioSource.label : 'Aucun audio'}
                   </span>
                 </div>
@@ -892,13 +930,13 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                   <div className="rounded-xl studio-input-inset p-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#1F2421]">
                       <span className="truncate">{transcribeProgress.detail}</span>
-                      <span className="font-mono tabular-nums text-[#1B573E]">
+                      <span className="font-mono tabular-nums text-[#1D4ED8]">
                         {transcribeProgress.progress}%
                       </span>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-[#D8D5CD] overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-[#1B573E] transition-all duration-200"
+                        className="h-full rounded-full bg-[#1D4ED8] transition-all duration-200"
                         style={{ width: `${Math.max(4, Math.min(100, transcribeProgress.progress))}%` }}
                       />
                     </div>
@@ -906,7 +944,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                 )}
 
                 {transcribeStatusMsg && (
-                  <div className="rounded-xl px-3 py-2 bg-[#E3F3EC] border border-[#1B573E]/25 text-[#13251D] text-[11px] font-semibold flex items-center gap-1.5">
+                  <div className="rounded-xl px-3 py-2 bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A] text-[11px] font-semibold flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5 shrink-0" />
                     <span>{transcribeStatusMsg}</span>
                   </div>
@@ -929,7 +967,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                   className="w-full flex items-center justify-between gap-2 py-1 text-[11px] font-bold text-[#4F5551] hover:text-[#1F2421] cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Activity className="w-3.5 h-3.5 text-[#1B573E]" />
+                    <Activity className="w-3.5 h-3.5 text-[#1D4ED8]" />
                     <span>Ou caler un script déjà rédigé (VAD)</span>
                   </span>
                   {showVadScriptPanel ? (
@@ -949,7 +987,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => setScriptText(defaultScriptText)}
-                          className="text-[10px] font-bold text-[#1B573E] hover:underline cursor-pointer whitespace-nowrap"
+                          className="text-[10px] font-bold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap"
                         >
                           Charger texte
                         </button>
@@ -1035,13 +1073,13 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                         onClick={() => handleRunVadAlignment('empty_slots')}
                         className="h-9 px-3 rounded-xl studio-pill-raised text-[11.5px] font-bold text-[#1F2421] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Scissors className="w-3.5 h-3.5 shrink-0 text-[#1B573E]" />
+                        <Scissors className="w-3.5 h-3.5 shrink-0 text-[#1D4ED8]" />
                         <span>Segments vides (VAD)</span>
                       </button>
                     </div>
 
                     {vadStatusMsg && (
-                      <div className="rounded-xl px-3 py-2 bg-[#E3F3EC] border border-[#1B573E]/25 text-[#13251D] text-[11px] font-semibold flex items-center gap-1.5">
+                      <div className="rounded-xl px-3 py-2 bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A] text-[11px] font-semibold flex items-center gap-1.5">
                         <Check className="w-3.5 h-3.5 shrink-0" />
                         <span>{vadStatusMsg}</span>
                       </div>
@@ -1067,7 +1105,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
             >
               <div className="text-xs font-bold text-[#1F2421] flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
-                  <Mic className="w-3.5 h-3.5 text-[#1B573E]" />
+                  <Mic className="w-3.5 h-3.5 text-[#1D4ED8]" />
                   <span>Capture en direct (Web Speech API)</span>
                 </span>
                 <span className="text-[10.5px] font-mono text-[#565C58]">
@@ -1117,7 +1155,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
 
                   {isListeningLive && (
                     <div className="rounded-xl studio-input-inset px-3 py-2 text-xs text-[#1F2421] min-h-[40px]">
-                      <span className="text-[10px] font-bold uppercase tracking-wide text-[#1B573E] block mb-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[#1D4ED8] block mb-0.5">
                         Écoute active ({style.language})...
                       </span>
                       <span className="italic opacity-80">
@@ -1137,12 +1175,15 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
             </section>
           )}
 
-          {/* STYLE CUSTOMIZATION (Size, Contrast, Position, Burn-in Export) */}
-          <section className="rounded-2xl studio-surface-raised p-3 space-y-2.5">
+          {/* STYLE CUSTOMIZATION + 13 DESIGN TEMPLATES */}
+          <section
+            data-testid="subtitle-appearance-section"
+            className="rounded-2xl studio-surface-raised p-3 space-y-3"
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-bold text-[#1F2421] flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#1B573E]" />
-                <span>Apparence des sous-titres</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>Modèles &amp; Apparence des sous-titres</span>
               </div>
               <button
                 type="button"
@@ -1156,7 +1197,85 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            {/* 13 Visual Design Templates */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#565C58]">
+                <span className="inline-flex items-center gap-1">
+                  <Palette className="w-3 h-3 text-[#1D4ED8]" />
+                  <span>Modèles design ({SUBTITLE_DESIGN_TEMPLATES.length})</span>
+                </span>
+                <span className="text-[10px] font-bold text-[#1D4ED8]">
+                  {resolvedStyle.template.name}
+                </span>
+              </div>
+              <div
+                data-testid="subtitle-design-templates-grid"
+                className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5"
+              >
+                {SUBTITLE_DESIGN_TEMPLATES.map((tpl) => {
+                  const selected = resolvedStyle.templateId === tpl.id;
+                  const isTransparent = tpl.bgColor === 'transparent';
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      data-testid={`subtitle-template-${tpl.id}`}
+                      onClick={() =>
+                        onChangeStyle(
+                          applySubtitleDesignTemplate(style, tpl.id as SubtitleDesignTemplateId)
+                        )
+                      }
+                      className={`text-left rounded-xl p-2 border transition-all cursor-pointer space-y-1 ${
+                        selected
+                          ? 'bg-[#EFF6FF] border-[#2563EB] ring-2 ring-[#2563EB]/25'
+                          : 'bg-[#F4F2EC] border-[#CECBC2] hover:border-[#2563EB]/45'
+                      }`}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: isTransparent ? '#1E293B' : tpl.bgColor,
+                          borderColor: tpl.bgBorderColor || 'rgba(255,255,255,0.12)',
+                          borderLeft: tpl.leftStripeColor
+                            ? `3px solid ${tpl.leftStripeColor}`
+                            : undefined,
+                        }}
+                        className="h-7 rounded-lg border px-1.5 flex items-center justify-center gap-1 overflow-hidden"
+                      >
+                        <span
+                          style={{ color: tpl.textColor }}
+                          className={`text-[9.5px] font-bold truncate ${
+                            tpl.uppercase ? 'uppercase' : ''
+                          }`}
+                        >
+                          Mot
+                        </span>
+                        <span
+                          style={{
+                            color:
+                              tpl.animationStyle === 'karaoke_highlight'
+                                ? '#FFFFFF'
+                                : tpl.accentColor,
+                            backgroundColor:
+                              tpl.animationStyle === 'karaoke_highlight'
+                                ? tpl.accentColor
+                                : 'transparent',
+                          }}
+                          className="text-[9.5px] font-bold px-1 rounded truncate"
+                        >
+                          Actif
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-bold text-[#1F2421] truncate leading-tight">
+                        {tpl.name}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Size + Contrast */}
+            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-[#D4D1C8]">
               <div className="space-y-1">
                 <div className="text-[10px] font-semibold text-[#565C58]">Taille</div>
                 <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
@@ -1206,26 +1325,151 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="text-[10.5px] font-semibold text-[#565C58]">Position</span>
-              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full studio-well-inset text-[10.5px] font-bold w-36">
+            {/* Font Family */}
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold text-[#565C58] inline-flex items-center gap-1">
+                <Type className="w-3 h-3 text-[#1D4ED8]" />
+                <span>Police</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
                 {(
                   [
-                    { id: 'bottom', label: 'En bas' },
-                    { id: 'top', label: 'En haut' },
-                  ] as Array<{ id: SubtitlePosition; label: string }>
-                ).map((pos) => (
+                    { id: 'sans', label: 'Sans' },
+                    { id: 'rounded', label: 'Rond' },
+                    { id: 'serif', label: 'Sérif' },
+                    { id: 'editorial', label: 'Édito' },
+                    { id: 'mono', label: 'Mono' },
+                  ] as Array<{ id: SubtitleFontFamily; label: string }>
+                ).map((ff) => (
                   <button
-                    key={pos.id}
+                    key={ff.id}
                     type="button"
-                    onClick={() => onChangeStyle({ position: pos.id })}
-                    className={`h-6 rounded-full cursor-pointer ${
-                      style.position === pos.id ? 'studio-pill-mint' : 'text-[#565C58]'
+                    onClick={() => onChangeStyle({ fontFamily: ff.id })}
+                    className={`h-6 rounded-full cursor-pointer truncate px-1 ${
+                      resolvedStyle.fontFamily === ff.id ? 'studio-pill-mint' : 'text-[#565C58]'
                     }`}
                   >
-                    {pos.label}
+                    {ff.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Animation Mode */}
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold text-[#565C58]">Animation mot par mot</div>
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl studio-well-inset text-[10px] font-bold">
+                {(
+                  [
+                    { id: 'karaoke_highlight', label: 'Karaoké bloc' },
+                    { id: 'karaoke_fill', label: 'Karaoké texte' },
+                    { id: 'pop', label: 'Pop actif' },
+                    { id: 'fade', label: 'Fondu' },
+                    { id: 'slide_up', label: 'Glissement' },
+                    { id: 'none', label: 'Statique' },
+                  ] as Array<{ id: SubtitleAnimationStyle; label: string }>
+                ).map((anim) => (
+                  <button
+                    key={anim.id}
+                    type="button"
+                    onClick={() => onChangeStyle({ animationStyle: anim.id })}
+                    className={`h-6 rounded-full cursor-pointer truncate px-1.5 ${
+                      resolvedStyle.animationStyle === anim.id
+                        ? 'studio-pill-mint'
+                        : 'text-[#565C58]'
+                    }`}
+                  >
+                    {anim.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Colors & Uppercase */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-2">
+                <label className="text-[10px] font-semibold text-[#565C58] inline-flex items-center gap-1 cursor-pointer">
+                  <span>Texte</span>
+                  <input
+                    type="color"
+                    aria-label="Couleur du texte des sous-titres"
+                    value={
+                      resolvedStyle.textColor.startsWith('#') ? resolvedStyle.textColor : '#FFFFFF'
+                    }
+                    onChange={(e) => onChangeStyle({ textColor: e.target.value })}
+                    className="w-5 h-5 rounded border border-[#CECBC2] bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="text-[10px] font-semibold text-[#565C58] inline-flex items-center gap-1 cursor-pointer">
+                  <span>Mot actif</span>
+                  <input
+                    type="color"
+                    aria-label="Couleur d'accent karaoké des sous-titres"
+                    value={
+                      resolvedStyle.accentColor.startsWith('#')
+                        ? resolvedStyle.accentColor
+                        : '#2563EB'
+                    }
+                    onChange={(e) => onChangeStyle({ accentColor: e.target.value })}
+                    className="w-5 h-5 rounded border border-[#CECBC2] bg-transparent cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={resolvedStyle.uppercase}
+                onClick={() => onChangeStyle({ uppercase: !resolvedStyle.uppercase })}
+                className={`h-6 px-2.5 rounded-full text-[10px] font-bold cursor-pointer transition-all ${
+                  resolvedStyle.uppercase ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
+                }`}
+              >
+                AA Majuscules
+              </button>
+            </div>
+
+            {/* Position + Vertical Offset */}
+            <div className="grid grid-cols-2 gap-2.5 items-center pt-0.5">
+              <div className="space-y-1">
+                <span className="text-[10.5px] font-semibold text-[#565C58] block">Position</span>
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full studio-well-inset text-[10.5px] font-bold">
+                  {(
+                    [
+                      { id: 'bottom', label: 'En bas' },
+                      { id: 'top', label: 'En haut' },
+                    ] as Array<{ id: SubtitlePosition; label: string }>
+                  ).map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => onChangeStyle({ position: pos.id })}
+                      className={`h-6 rounded-full cursor-pointer ${
+                        style.position === pos.id ? 'studio-pill-mint' : 'text-[#565C58]'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#565C58]">
+                  <span>Marge bord</span>
+                  <span className="font-mono text-[#1F2421] tabular-nums">
+                    {resolvedStyle.verticalOffsetPct}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Marge verticale des sous-titres"
+                  min={4}
+                  max={32}
+                  step={1}
+                  value={resolvedStyle.verticalOffsetPct}
+                  onChange={(e) => onChangeStyle({ verticalOffsetPct: Number(e.target.value) })}
+                  className="w-full studio-range-mint cursor-pointer"
+                />
               </div>
             </div>
           </section>
@@ -1248,7 +1492,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                 onClick={() => importInputRef.current?.click()}
                 className="h-8 px-2.5 rounded-full studio-pill-raised text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-[#1B573E]" />
+                <Upload className="w-3.5 h-3.5 text-[#1D4ED8]" />
                 <span>Importer .SRT / .VTT</span>
               </button>
 
@@ -1259,7 +1503,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                 onClick={() => handleExportFormat('srt')}
                 className="h-8 px-2.5 rounded-full studio-pill-raised text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
               >
-                <Download className="w-3.5 h-3.5 text-[#1B573E]" />
+                <Download className="w-3.5 h-3.5 text-[#1D4ED8]" />
                 <span>.SRT</span>
               </button>
 
@@ -1270,13 +1514,13 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                 onClick={() => handleExportFormat('vtt')}
                 className="h-8 px-2.5 rounded-full studio-pill-raised text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
               >
-                <FileText className="w-3.5 h-3.5 text-[#1B573E]" />
+                <FileText className="w-3.5 h-3.5 text-[#1D4ED8]" />
                 <span>.VTT</span>
               </button>
             </div>
 
             {ioNotice && (
-              <div className="text-[11px] font-semibold text-[#1B573E] px-1">
+              <div className="text-[11px] font-semibold text-[#1D4ED8] px-1">
                 {ioNotice}
               </div>
             )}
@@ -1285,7 +1529,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
             {cues.length > 0 && (
               <div className="pt-2 border-t border-[#D4D1C8] flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-[10.5px] font-bold text-[#565C58] inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#1B573E]" />
+                  <Clock className="w-3 h-3 text-[#1D4ED8]" />
                   <span>Décalage global</span>
                 </span>
                 <div className="flex items-center gap-1">
@@ -1327,11 +1571,24 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
 
           {/* SEGMENT LIST (QUICK EDITING + CLICK TO SEEK) */}
           <section className="space-y-2">
-            <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
               <span className="text-xs font-bold text-[#1F2421]">
                 Segments ({cues.length})
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {cues.length > 0 && vadAudioSource.hasAudio && (
+                  <button
+                    type="button"
+                    data-testid="subtitle-vad-snap-btn"
+                    disabled={isAnalyzingVad}
+                    onClick={handleSnapAllCuesToVad}
+                    title="Recaler les débuts et fins sur les silences/prises de parole réelles"
+                    className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                  >
+                    <Target className="w-3 h-3" />
+                    <span>{isAnalyzingVad ? 'Calage...' : 'Recaler VAD'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleAddManualCue}
@@ -1382,7 +1639,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                       data-testid={`subtitle-cue-row-${idx}`}
                       className={`rounded-2xl p-2.5 border transition-all space-y-1.5 ${
                         isActive
-                          ? 'bg-[#E3F3EC] border-[#1B573E]/40 shadow-sm'
+                          ? 'bg-[#EFF6FF] border-[#1D4ED8]/40 shadow-sm'
                           : 'bg-[#F4F2EC] border-[#CECBC2]'
                       }`}
                     >
@@ -1394,7 +1651,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                             onClick={() => onSeek(cue.startSec)}
                             title="Sauter à ce moment dans le lecteur"
                             className={`h-7 px-2 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                              isActive ? 'studio-pill-mint' : 'studio-pill-raised text-[#1B573E]'
+                              isActive ? 'studio-pill-mint' : 'studio-pill-raised text-[#1D4ED8]'
                             }`}
                           >
                             <Play className="w-2.5 h-2.5 fill-current" />
@@ -1426,10 +1683,48 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            title="Caler le début sur le curseur du lecteur"
+                            onClick={() =>
+                              handleUpdateCue(cue.id, {
+                                startSec: Number(Math.max(0, currentTimeSec).toFixed(3)),
+                                endSec: Math.max(currentTimeSec + 0.15, cue.endSec),
+                              })
+                            }
+                            className="h-7 px-1.5 rounded-full studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                          >
+                            [I
+                          </button>
+                          <button
+                            type="button"
+                            title="Caler la fin sur le curseur du lecteur"
+                            onClick={() =>
+                              handleUpdateCue(cue.id, {
+                                endSec: Number(
+                                  Math.max(cue.startSec + 0.15, currentTimeSec).toFixed(3)
+                                ),
+                              })
+                            }
+                            className="h-7 px-1.5 rounded-full studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                          >
+                            O]
+                          </button>
+                          {idx < cues.length - 1 && (
+                            <button
+                              type="button"
+                              title="Fusionner avec le segment suivant"
+                              aria-label={`Fusionner segment ${idx + 1} avec le suivant`}
+                              onClick={() => handleMergeCueWithNext(cue.id)}
+                              className="w-7 h-7 rounded-full studio-pill-raised text-[#565C58] hover:text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+                            >
+                              <Link2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
                             title="Scinder ce segment en deux"
                             aria-label={`Scinder segment ${idx + 1}`}
                             onClick={() => handleSplitCue(cue.id)}
-                            className="w-7 h-7 rounded-full studio-pill-raised text-[#565C58] hover:text-[#1B573E] flex items-center justify-center cursor-pointer"
+                            className="w-7 h-7 rounded-full studio-pill-raised text-[#565C58] hover:text-[#1D4ED8] flex items-center justify-center cursor-pointer"
                           >
                             <SplitSquareHorizontal className="w-3.5 h-3.5" />
                           </button>

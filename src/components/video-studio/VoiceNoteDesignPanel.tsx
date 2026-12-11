@@ -47,7 +47,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
       <div className="rounded-2xl studio-input-inset p-2.5 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-            <ImageIcon className="w-3.5 h-3.5 text-[#1B573E]" />
+            <ImageIcon className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span>Arrière-plan</span>
           </span>
           <div className="flex items-center gap-1.5">
@@ -67,7 +67,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 type="button"
                 data-testid="voice-note-quick-import-bg-btn"
                 onClick={onImportMedia}
-                className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3 h-3 shrink-0" />
                 <span>Importer</span>
@@ -108,7 +108,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-            <Sparkles className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+            <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
             <span>Designs de Note Audio</span>
           </div>
           <span className="text-[11px] font-mono font-semibold text-[#565C58]">
@@ -186,17 +186,25 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs font-bold text-[#1F2421] truncate flex items-center gap-1.5">
+                  <div
+                    className={`text-xs font-bold truncate flex items-center gap-1.5 ${
+                      active ? 'text-white' : 'text-[#1F2421]'
+                    }`}
+                  >
                     <span className="truncate">{theme.name}</span>
                   </div>
-                  <div className="text-[10.5px] text-[#565C58] line-clamp-1 mt-0.5">
+                  <div
+                    className={`text-[10.5px] line-clamp-1 mt-0.5 ${
+                      active ? 'text-white/85' : 'text-[#565C58]'
+                    }`}
+                  >
                     {theme.subtitle}
                   </div>
                 </div>
 
                 {active && (
-                  <span className="w-5 h-5 rounded-full bg-white/85 flex items-center justify-center shadow-sm shrink-0">
-                    <Check className="w-3 h-3 text-[#13251D] stroke-[2.75]" />
+                  <span className="w-5 h-5 rounded-full bg-white/95 flex items-center justify-center shadow-sm shrink-0">
+                    <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
                   </span>
                 )}
               </button>
@@ -209,7 +217,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
       <div className="pt-4 border-t border-[#D4D1C8] grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-            <Square className="w-3.5 h-3.5 text-[#1B573E]" />
+            <Square className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span>Contour &amp; Fond du bloc</span>
           </div>
           <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
@@ -233,7 +241,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
 
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-            <Type className="w-3.5 h-3.5 text-[#1B573E]" />
+            <Type className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span>Police d’écriture</span>
           </div>
           <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[11px] font-semibold">
@@ -260,7 +268,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
       <div className="pt-3 border-t border-[#D4D1C8] space-y-3">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-            <AudioLines className="w-3.5 h-3.5 text-[#1B573E]" />
+            <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span>Style d’onde sonore</span>
           </div>
           <div className="grid grid-cols-5 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
@@ -284,7 +292,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
 
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-            <LayoutTemplate className="w-3.5 h-3.5 text-[#1B573E]" />
+            <LayoutTemplate className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span>Disposition sur l’écran</span>
           </div>
           <div className="grid grid-cols-4 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
@@ -311,7 +319,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
       <div className="pt-4 border-t border-[#D4D1C8] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-            <Palette className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+            <Palette className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
             <span>Couleur d’onde &amp; barre</span>
           </div>
           <button
@@ -339,7 +347,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 onClick={() => onChangeConfig({ accentColor: sw.hex })}
                 className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
                   active
-                    ? 'scale-110 border-[#1B573E] ring-2 ring-[#1B573E]/25'
+                    ? 'scale-110 border-[#2563EB] ring-2 ring-[#2563EB]/25'
                     : 'border-white/80 hover:scale-105'
                 }`}
                 style={{ backgroundColor: sw.hex }}

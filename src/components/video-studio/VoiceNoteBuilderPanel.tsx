@@ -264,7 +264,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
         <section className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-              <AudioLines className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+              <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
               <span>Audio depuis votre téléphone</span>
             </div>
             {audioLibrary.length > 0 && (
@@ -326,7 +326,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                     data-testid={`voice-note-audio-item-${item.id}`}
                     className={`rounded-2xl p-2.5 flex items-center gap-2.5 transition-all border ${
                       isActive
-                        ? 'bg-[#E3F3EC] border-[#1B573E]/30 shadow-sm'
+                        ? 'bg-[#EFF6FF] border-[#2563EB]/35 shadow-sm'
                         : 'bg-[#F4F2EC] border-[#CECBC2] hover:bg-white/80'
                     }`}
                   >
@@ -341,7 +341,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                         }`}
                       >
                         {isActive ? (
-                          <Check className="w-3.5 h-3.5 text-[#13251D] stroke-[2.6]" />
+                          <Check className="w-3.5 h-3.5 text-white stroke-[2.6]" />
                         ) : (
                           <AudioLines className="w-3.5 h-3.5 text-[#565C58]" />
                         )}
@@ -352,7 +352,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                           {item.name}
                         </div>
                         <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[10.5px] font-mono font-semibold text-[#1B573E] tabular-nums">
+                          <span className="text-[10.5px] font-mono font-semibold text-[#1D4ED8] tabular-nums">
                             {formatVoiceNoteElapsedTime(item.durationSec)}
                           </span>
                           <span className="text-[10px] text-[#6B716D] tabular-nums">
@@ -365,7 +365,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                                 className="w-[2px] rounded-full"
                                 style={{
                                   height: `${Math.max(25, Math.round(p * 100))}%`,
-                                  backgroundColor: isActive ? '#1B573E' : '#9CA3AF',
+                                  backgroundColor: isActive ? '#2563EB' : '#9CA3AF',
                                 }}
                               />
                             ))}
@@ -396,14 +396,14 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               className="w-full h-10 px-3 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
             >
               <span className="flex items-center gap-2 min-w-0">
-                <Captions className="w-4 h-4 text-[#1B573E] shrink-0" />
+                <Captions className="w-4 h-4 text-[#1D4ED8] shrink-0" />
                 <span className="text-xs font-bold text-[#1F2421] truncate">
                   Sous-titres (FR / EN) • Auto VAD, Direct, Manuel
                 </span>
               </span>
               <span className="flex items-center gap-1.5 shrink-0">
                 {subtitleCount > 0 && (
-                  <span className="h-5 px-2 rounded-full bg-[#E3F3EC] text-[#1B573E] text-[10.5px] font-mono font-bold inline-flex items-center">
+                  <span className="h-5 px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] text-[10.5px] font-mono font-bold inline-flex items-center">
                     {subtitleCount}
                   </span>
                 )}
@@ -426,7 +426,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="w-7 h-7 rounded-xl studio-pill-mint flex items-center justify-center shrink-0">
-                  <Layers className="w-3.5 h-3.5 text-[#13251D]" />
+                  <Layers className="w-3.5 h-3.5 text-white" />
                 </span>
                 <span className="text-xs font-bold text-[#1F2421] truncate">
                   {playlistSummaryLabel}
@@ -435,7 +435,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               <ChevronRight className="w-4 h-4 text-[#565C58] shrink-0" />
             </button>
             {(isLoadingVerses || isDecodingQuranPeaks) && (
-              <Loader2 className="w-4 h-4 animate-spin text-[#1B573E] shrink-0" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#2563EB] shrink-0" />
             )}
           </div>
 
@@ -513,10 +513,10 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                <Headphones className="w-3.5 h-3.5 text-[#1B573E]" />
+                <Headphones className="w-3.5 h-3.5 text-[#1D4ED8]" />
                 <span>Récitateur</span>
               </span>
-              <span className="text-[11px] font-semibold text-[#1B573E] truncate max-w-[60%]">
+              <span className="text-[11px] font-semibold text-[#1D4ED8] truncate max-w-[60%]">
                 {selectedReciter.name}
               </span>
             </div>
@@ -534,9 +534,15 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold truncate">{r.name}</div>
-                      <div className="text-[10.5px] text-[#565C58] truncate">{r.style}</div>
+                      <div
+                        className={`text-[10.5px] truncate ${
+                          active ? 'text-white/85' : 'text-[#565C58]'
+                        }`}
+                      >
+                        {r.style}
+                      </div>
                     </div>
-                    {active && <Check className="w-3.5 h-3.5 text-[#13251D] stroke-[2.6] shrink-0" />}
+                    {active && <Check className="w-3.5 h-3.5 text-white stroke-[2.6] shrink-0" />}
                   </button>
                 );
               })}
@@ -622,11 +628,11 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F2421]">
-              <Scissors className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+              <Scissors className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
               <span>Intervalles à lire dans la vidéo</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-mono font-bold text-[#1B573E] tabular-nums">
+              <span className="text-[11px] font-mono font-bold text-[#1D4ED8] tabular-nums">
                 {formatVoiceNoteElapsedTime(selectedTotalSec)} /{' '}
                 {formatVoiceNoteElapsedTime(activeAudioTotalSec)}
               </span>
@@ -636,7 +642,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   data-testid="voice-note-intervals-reset-btn"
                   onClick={() => onChangeIntervals([])}
                   title="Tout lire"
-                  className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer"
+                  className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-2.5 h-2.5" />
                   <span>Tout</span>
@@ -661,7 +667,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   className="flex-1 rounded-full transition-colors"
                   style={{
                     height: `${Math.max(24, Math.round(p * 100))}%`,
-                    backgroundColor: inSlice ? '#1B573E' : '#C8C5BC',
+                    backgroundColor: inSlice ? '#2563EB' : '#C8C5BC',
                     opacity: inSlice ? 1 : 0.45,
                   }}
                 />
@@ -744,13 +750,13 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-[#1F2421] inline-flex items-center gap-1.5">
-                      <Clock className="w-3 h-3 text-[#1B573E]" />
+                      <Clock className="w-3 h-3 text-[#1D4ED8]" />
                       <span>
                         {normalizedIntervals.length > 1
                           ? `Intervalle ${idx + 1}`
                           : 'Passage sélectionné'}
                       </span>
-                      <span className="font-mono text-[#1B573E] font-semibold">
+                      <span className="font-mono text-[#1D4ED8] font-semibold">
                         ({formatVoiceNoteElapsedTime(dur)})
                       </span>
                     </span>
@@ -837,7 +843,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
           <>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-                <MessageSquareQuote className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+                <MessageSquareQuote className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                 <span>Texte sur la vidéo (longueur libre)</span>
               </div>
               <div className="flex items-center gap-2">
@@ -1082,7 +1088,11 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   subtitlesEnabled && subtitleCount > 0 ? 'studio-pill-mint' : 'studio-well-inset'
                 }`}
               >
-                <Captions className="w-3.5 h-3.5 text-[#13251D]" />
+                <Captions
+                  className={`w-3.5 h-3.5 ${
+                    subtitlesEnabled && subtitleCount > 0 ? 'text-white' : 'text-[#1D4ED8]'
+                  }`}
+                />
               </span>
               <span className="text-left min-w-0">
                 <span className="block text-xs font-bold text-[#1F2421] truncate">
@@ -1095,7 +1105,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             </span>
             <span className="flex items-center gap-1.5 shrink-0">
               {subtitleCount > 0 && (
-                <span className="h-5 px-2 rounded-full bg-[#E3F3EC] text-[#1B573E] text-[10.5px] font-mono font-bold inline-flex items-center">
+                <span className="h-5 px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] text-[10.5px] font-mono font-bold inline-flex items-center">
                   {subtitleCount}
                 </span>
               )}

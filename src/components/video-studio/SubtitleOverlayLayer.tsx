@@ -2,8 +2,11 @@ import React, { useEffect, useMemo } from 'react';
 import {
   SUBTITLE_LANGUAGE_OPTIONS,
   SubtitleCue,
+  SubtitleFontFamily,
   SubtitleStyleConfig,
   findActiveSubtitleCues,
+  getSubtitleCueWordStates,
+  normalizeSubtitleStyle,
   serializeSubtitlesToVtt,
 } from '../../utils/subtitleUtils';
 
@@ -15,13 +18,31 @@ interface SubtitleOverlayLayerProps {
   compactStage?: boolean;
 }
 
+function getCssSubtitleFontFamily(fontFamily: SubtitleFontFamily): string {
+  switch (fontFamily) {
+    case 'serif':
+      return "'Playfair Display', Georgia, 'Times New Roman', serif";
+    case 'editorial':
+      return "'Cormorant Garamond', Georgia, serif";
+    case 'rounded':
+      return "'Nunito', 'Quicksand', 'Plus Jakarta Sans', system-ui, sans-serif";
+    case 'mono':
+      return "ui-monospace, 'SFMono-Regular', Menlo, monospace";
+    default:
+      return "'Plus Jakarta Sans', system-ui, sans-serif";
+  }
+}
+
 export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
   cues,
   currentTimeSec,
-  style,
+  style: rawStyle,
   liveInterimText,
   compactStage = false,
 }) => {
+  const style = useMemo(() => normalizeSubtitleStyle(rawStyle), [rawStyle]);
+  const tpl = style.template;
+
   const activeCues = useMemo(
     () => findActiveSubtitleCues(cues, currentTimeSec),
     [cues, currentTimeSec]
@@ -51,40 +72,85 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
   const trackLang =
     SUBTITLE_LANGUAGE_OPTIONS.find((l) => l.code === style.language)?.trackLang || 'fr';
 
-  const displayText = liveInterimText?.trim()
-    ? liveInterimText.trim()
-    : activeCues
-        .map((c) => c.text.trim())
-        .filter(Boolean)
-        .join('\n');
+  const interimText = liveInterimText?.trim() || '';
+  const hasVisibleCues = interimText.length > 0 || activeCues.length > 0;
 
-  const sizeClasses = compactStage
+  const wordStates = useMemo(() => {
+    if (interimText) {
+      return interimText.split(/\s+/).filter(Boolean).map((t) => ({
+        text: t,
+        startSec: currentTimeSec,
+        endSec: currentTimeSec + 0.5,
+        isActive: false,
+        isPast: true,
+        progress: 1,
+      }));
+    }
+    if (activeCues.length === 0) return [];
+    if (activeCues.length === 1) {
+      return getSubtitleCueWordStates(activeCues[0], currentTimeSec);
+    }
+    return activeCues.flatMap((c) => getSubtitleCueWordStates(c, currentTimeSec));
+  }, [interimText, activeCues, currentTimeSec]);
+
+  const isOutlineOnly = style.contrast === 'outline' || tpl.bgColor === 'transparent';
+  const isKaraokeMode =
+    style.animationStyle === 'karaoke_highlight' ||
+    style.animationStyle === 'karaoke_fill' ||
+    style.animationStyle === 'pop';
+
+  const fontSizeClass = compactStage
     ? style.fontSize === 'sm'
-      ? 'text-[10px] leading-snug px-2 py-1'
+      ? 'text-[10px] leading-snug'
       : style.fontSize === 'lg'
-      ? 'text-[13px] leading-snug px-2.5 py-1.5'
-      : 'text-[11.5px] leading-snug px-2 py-1'
+      ? 'text-[13px] leading-snug'
+      : 'text-[11.5px] leading-snug'
     : style.fontSize === 'sm'
-    ? 'text-xs sm:text-sm leading-snug px-2.5 py-1'
+    ? 'text-xs sm:text-sm leading-snug'
     : style.fontSize === 'lg'
-    ? 'text-base sm:text-lg leading-snug px-3.5 py-2'
-    : 'text-sm sm:text-base leading-snug px-3 py-1.5';
+    ? 'text-base sm:text-lg leading-snug'
+    : 'text-sm sm:text-base leading-snug';
 
-  const contrastClasses =
-    style.contrast === 'outline'
-      ? 'bg-transparent text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.98),0_0_8px_rgba(0,0,0,0.95),-1px_-1px_0_#000,1px_-1px_0_#000,-1px_1px_0_#000,1px_1px_0_#000]'
-      : style.contrast === 'soft'
-      ? 'bg-slate-950/60 backdrop-blur-sm border border-white/20 text-white shadow-md'
-      : 'bg-[#0A0E0C]/88 text-white shadow-[0_4px_14px_rgba(0,0,0,0.55)] border border-white/10';
+  const padStyle: React.CSSProperties = isOutlineOnly
+    ? { padding: compactStage ? '2px 6px' : '4px 10px' }
+    : {
+        padding: compactStage
+          ? `4px 9px 4px ${tpl.leftStripeColor ? '12px' : '9px'}`
+          : `6px 14px 6px ${tpl.leftStripeColor ? '18px' : '14px'}`,
+      };
 
-  const positionClasses =
+  const bgStyle: React.CSSProperties = isOutlineOnly
+    ? {
+        backgroundColor: 'transparent',
+        textShadow: tpl.shadowGlow
+          ? `0 2px 6px rgba(0,0,0,0.96), 0 0 12px ${style.accentColor}, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000`
+          : '0 2px 4px rgba(0,0,0,0.98), 0 0 8px rgba(0,0,0,0.95), -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000',
+      }
+    : {
+        background:
+          tpl.id === 'soft_gradient_bar'
+            ? 'linear-gradient(135deg, rgba(30, 58, 138, 0.90), rgba(37, 99, 235, 0.80))'
+            : style.bgColor && style.bgColor !== 'transparent'
+            ? style.bgColor
+            : style.contrast === 'high'
+            ? 'rgba(10, 14, 18, 0.86)'
+            : 'rgba(17, 24, 39, 0.58)',
+        border: tpl.bgBorderColor
+          ? `1px solid ${tpl.bgBorderColor}`
+          : style.contrast === 'soft'
+          ? '1px solid rgba(255,255,255,0.22)'
+          : '1px solid rgba(255,255,255,0.1)',
+        borderRadius: `${compactStage ? Math.max(6, Math.round(tpl.pillRadiusPx * 0.7)) : tpl.pillRadiusPx}px`,
+        backdropFilter: style.contrast === 'soft' ? 'blur(6px)' : undefined,
+        boxShadow: tpl.shadowGlow
+          ? `0 6px 20px rgba(0,0,0,0.45), 0 0 14px ${style.accentColor}40`
+          : '0 4px 14px rgba(0,0,0,0.48)',
+      };
+
+  const verticalStyle: React.CSSProperties =
     style.position === 'top'
-      ? compactStage
-        ? 'top-2.5'
-        : 'top-4 sm:top-6'
-      : compactStage
-      ? 'bottom-8'
-      : 'bottom-11 sm:bottom-14';
+      ? { top: `${Math.max(4, Math.min(34, style.verticalOffsetPct))}%` }
+      : { bottom: `${Math.max(4, Math.min(34, style.verticalOffsetPct))}%` };
 
   return (
     <div
@@ -105,12 +171,63 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
         </audio>
       )}
 
-      {style.enabled && displayText && (
+      {style.enabled && hasVisibleCues && wordStates.length > 0 && (
         <div
           data-testid="studio-subtitle-active-cue"
-          className={`absolute left-1/2 -translate-x-1/2 w-max max-w-[94%] rounded-xl font-bold text-center whitespace-pre-line break-words transition-all duration-150 ${positionClasses} ${sizeClasses} ${contrastClasses}`}
+          style={{
+            ...verticalStyle,
+            ...bgStyle,
+            ...padStyle,
+            fontFamily: getCssSubtitleFontFamily(style.fontFamily),
+            fontWeight: style.fontFamily === 'editorial' ? 600 : 700,
+          }}
+          className={`absolute left-1/2 -translate-x-1/2 w-max max-w-[92%] text-center break-words overflow-hidden transition-all duration-150 ${fontSizeClass} ${
+            style.uppercase ? 'uppercase tracking-wide' : ''
+          }`}
         >
-          {displayText}
+          {!isOutlineOnly && tpl.leftStripeColor && (
+            <span
+              aria-hidden="true"
+              style={{ backgroundColor: tpl.leftStripeColor }}
+              className="absolute left-0 top-0 bottom-0 w-1"
+            />
+          )}
+          <span className="inline-flex flex-wrap items-center justify-center gap-x-[0.3em] gap-y-0.5">
+            {wordStates.map((w, idx) => {
+              const highlight = isKaraokeMode && w.isActive;
+              const isPast = style.animationStyle === 'karaoke_fill' && w.isPast;
+              const isKaraokeBlock = highlight && style.animationStyle === 'karaoke_highlight';
+              const isPop = highlight && style.animationStyle === 'pop';
+
+              return (
+                <span
+                  key={`${w.text}-${idx}`}
+                  style={{
+                    color: isKaraokeBlock
+                      ? '#FFFFFF'
+                      : highlight
+                      ? style.accentColor
+                      : style.textColor,
+                    backgroundColor: isKaraokeBlock ? style.accentColor : 'transparent',
+                    opacity:
+                      style.animationStyle === 'karaoke_fill' && !highlight && !isPast
+                        ? 0.78
+                        : 1,
+                    transform: isPop ? 'scale(1.1)' : 'scale(1)',
+                    textShadow:
+                      tpl.shadowGlow && highlight
+                        ? `0 0 10px ${style.accentColor}`
+                        : undefined,
+                  }}
+                  className={`inline-block rounded-md transition-transform duration-100 ${
+                    isKaraokeBlock ? 'px-1.5 py-0.25 shadow-sm' : ''
+                  }`}
+                >
+                  {w.text}
+                </span>
+              );
+            })}
+          </span>
         </div>
       )}
     </div>

@@ -213,7 +213,7 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
       {/* Header + Toggle Creator */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-          <Palette className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+          <Palette className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
           <span>Modèles & Design ({designs.length})</span>
         </div>
 
@@ -223,7 +223,7 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
           aria-expanded={isCreatorOpen}
           onClick={() => setIsCreatorOpen((v) => !v)}
           className={`h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
-            isCreatorOpen ? 'studio-pill-mint' : 'studio-pill-raised text-[#1B573E]'
+            isCreatorOpen ? 'studio-pill-mint' : 'studio-pill-raised text-[#1D4ED8]'
           }`}
         >
           <Sparkles className="w-3 h-3 shrink-0" />
@@ -254,7 +254,7 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
               }}
               className={`relative rounded-2xl p-2.5 cursor-pointer transition-all text-left space-y-2 ${
                 isSelected
-                  ? 'ring-[2.5px] ring-[#1B573E] bg-[#E3F3EC]/70 shadow-sm'
+                  ? 'ring-[2.5px] ring-[#2563EB] bg-[#EFF6FF]/85 shadow-sm'
                   : 'studio-input-inset hover:ring-1 hover:ring-[#9E9B92]'
               }`}
             >
@@ -278,7 +278,7 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
                     <Trash2 className="w-3 h-3" />
                   </button>
                 ) : isSelected ? (
-                  <Check className="w-3.5 h-3.5 text-[#1B573E] stroke-[2.75] shrink-0" />
+                  <Check className="w-3.5 h-3.5 text-[#1D4ED8] stroke-[2.75] shrink-0" />
                 ) : null}
               </div>
             </div>
@@ -520,7 +520,7 @@ export const QuizDesignPanel: React.FC<QuizDesignPanelProps> = ({
                       onClick={() => row.onChange(hex)}
                       className={`w-5 h-5 rounded-full cursor-pointer transition-transform border border-[#B8B5AC] ${
                         row.value.toLowerCase() === hex.toLowerCase()
-                          ? 'ring-2 ring-[#1B573E] scale-110'
+                          ? 'ring-2 ring-[#2563EB] scale-110'
                           : 'hover:scale-105'
                       }`}
                       style={{ backgroundColor: hex }}

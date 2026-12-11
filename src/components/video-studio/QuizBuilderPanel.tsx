@@ -151,17 +151,17 @@ const NarrationBlockCard: React.FC<NarrationCardProps> = ({
     <div
       data-testid={`studio-quiz-narration-block-${block.id}`}
       data-slot={block.slot}
-      className="rounded-2xl border border-[#1B573E]/25 bg-[#EAF3EE]/80 p-3 space-y-2.5"
+      className="rounded-2xl border border-[#2563EB]/25 bg-[#EFF6FF]/90 p-3 space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="w-6 h-6 rounded-full bg-[#1B573E] text-white flex items-center justify-center shrink-0">
+          <span className="w-6 h-6 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0">
             <Mic className="w-3 h-3" />
           </span>
           <button
             type="button"
             onClick={() => onFocusBlock?.(`step_narr_${block.id}`)}
-            className="text-xs font-extrabold text-[#1B573E] hover:underline cursor-pointer truncate"
+            className="text-xs font-extrabold text-[#1D4ED8] hover:underline cursor-pointer truncate"
           >
             Narration · {slotLabel}
           </button>
@@ -598,7 +598,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+                <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                 <span className="text-xs font-extrabold text-[#1F2421]">
                   Coller un script &amp; Remplissage auto (Gemini IA + Local)
                 </span>
@@ -674,7 +674,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                         setAiParseError(null);
                         setAutoFillNotice(null);
                       }}
-                      className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1B573E] cursor-pointer whitespace-nowrap"
+                      className="h-6 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1D4ED8] cursor-pointer whitespace-nowrap"
                     >
                       Exemple QCM
                     </button>
@@ -759,7 +759,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-extrabold">
-                            <span className="px-2 py-0.5 rounded-full bg-[#E3F3EC] text-[#1B573E] tabular-nums">
+                            <span className="px-2 py-0.5 rounded-full bg-[#DBEAFE] text-[#1D4ED8] tabular-nums">
                               {parsedPasteResult.questions.length} question
                               {parsedPasteResult.questions.length > 1 ? 's' : ''} ·{' '}
                               {parsedPasteResult.answersDetectedCount} rép.
@@ -777,7 +777,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                               </span>
                             )}
                             {parsedPasteResult.source === 'gemini' && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#1B573E] text-white">
+                              <span className="px-2 py-0.5 rounded-full bg-[#2563EB] text-white">
                                 Gemini IA
                               </span>
                             )}
@@ -793,7 +793,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                           {parsedPasteResult.openingText && (
                             <div
                               data-testid="studio-quiz-paste-preview-opening"
-                              className="rounded-lg bg-[#EAF3EE] border border-[#1B573E]/25 px-2.5 py-1 text-[10.5px] font-semibold text-[#1B573E] line-clamp-2"
+                              className="rounded-lg bg-[#EFF6FF] border border-[#2563EB]/25 px-2.5 py-1 text-[10.5px] font-semibold text-[#1D4ED8] line-clamp-2"
                             >
                               Ouverture : {parsedPasteResult.openingText}
                             </div>
@@ -822,7 +822,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                                         key={oIdx}
                                         className={`px-1.5 py-0.5 rounded text-[10px] font-semibold truncate max-w-[150px] ${
                                           isRight
-                                            ? 'bg-[#1B573E] text-white'
+                                            ? 'bg-[#2563EB] text-white'
                                             : 'bg-white/80 text-[#4F5551] border border-[#D4D1C8]'
                                         }`}
                                       >
@@ -832,7 +832,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                                   })}
                                 </div>
                                 {qb.afterText && (
-                                  <div className="text-[10px] font-semibold text-[#1B573E] bg-[#EAF3EE] rounded px-1.5 py-0.5 line-clamp-1">
+                                  <div className="text-[10px] font-semibold text-[#1D4ED8] bg-[#EFF6FF] rounded px-1.5 py-0.5 line-clamp-1">
                                     Après Q{pIdx + 1} : {qb.afterText}
                                   </div>
                                 )}
@@ -851,7 +851,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                           {parsedPasteResult.closingText && (
                             <div
                               data-testid="studio-quiz-paste-preview-closing"
-                              className="rounded-lg bg-[#EAF3EE] border border-[#1B573E]/25 px-2.5 py-1 text-[10.5px] font-semibold text-[#1B573E] line-clamp-2"
+                              className="rounded-lg bg-[#EFF6FF] border border-[#2563EB]/25 px-2.5 py-1 text-[10.5px] font-semibold text-[#1D4ED8] line-clamp-2"
                             >
                               Clôture : {parsedPasteResult.closingText}
                             </div>
@@ -872,7 +872,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                     data-testid="studio-quiz-paste-gemini-btn"
                     disabled={isAiParsing || !pasteInputText.trim()}
                     onClick={handleAnalyzeWithGemini}
-                    className="w-full sm:w-auto flex-1 min-w-[205px] h-9 px-3 rounded-full bg-[#1B573E] text-white hover:bg-[#164732] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shadow-sm transition-all"
+                    className="w-full sm:w-auto flex-1 min-w-[205px] h-9 px-3 rounded-full bg-[#2563EB] text-white hover:bg-[#1D4ED8] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shadow-sm transition-all"
                   >
                     {isAiParsing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -952,7 +952,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                   <span className="text-[11px] font-bold text-[#565C58]">
                     Thème des questions
                   </span>
-                  <span className="text-[10.5px] font-semibold text-[#1B573E] bg-[#DDE8E2] px-2 py-0.5 rounded-full tabular-nums">
+                  <span className="text-[10.5px] font-semibold text-[#1D4ED8] bg-[#DBEAFE] px-2 py-0.5 rounded-full tabular-nums">
                     {autoFillPoolCount} questions prêtes
                   </span>
                 </div>
@@ -1087,7 +1087,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                             : 'Aucun champ vide à compléter.'
                         );
                       }}
-                      className="w-full h-8 px-3 rounded-full bg-[#E3F3EC] border border-[#1B573E]/30 text-[11px] font-bold text-[#1B573E] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="w-full h-8 px-3 rounded-full bg-[#EFF6FF] border border-[#2563EB]/30 text-[11px] font-bold text-[#1D4ED8] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <RefreshCw className="w-3 h-3 shrink-0" />
                       <span>
@@ -1104,7 +1104,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
             {autoFillNotice && (
               <div
                 data-testid="studio-quiz-autofill-notice"
-                className="rounded-xl bg-[#E3F3EC] border border-[#1B573E]/25 px-3 py-2 text-[11px] font-semibold text-[#1B573E]"
+                className="rounded-xl bg-[#EFF6FF] border border-[#2563EB]/25 px-3 py-2 text-[11px] font-semibold text-[#1D4ED8]"
               >
                 {autoFillNotice}
               </div>
@@ -1120,7 +1120,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Mic className="w-3.5 h-3.5 text-[#1B573E] shrink-0" />
+                <Mic className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                 <span className="text-xs font-extrabold text-[#1F2421]">
                   Voix Narration ({QUIZ_NARRATOR_VOICES.length} voix gratuites &amp; Gemini)
                 </span>
@@ -1251,11 +1251,11 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                           className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold leading-none ${
                             voice.tier === 'gemini'
                               ? selected
-                                ? 'bg-[#13251D]/20 text-[#13251D]'
+                                ? 'bg-white/25 text-white'
                                 : 'bg-[#EDE9FE] text-[#5B21B6]'
                               : selected
-                              ? 'bg-[#13251D]/15 text-[#13251D]'
-                              : 'bg-[#E3F3EC] text-[#1B573E]'
+                              ? 'bg-white/25 text-white'
+                              : 'bg-[#DBEAFE] text-[#1D4ED8]'
                           }`}
                         >
                           {voice.gender === 'femme' ? 'F' : 'H'} · {voice.providerLabel}
@@ -1403,7 +1403,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                         disabled={alreadyInList}
                         className={`h-7 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-all ${
                           alreadyInList
-                            ? 'bg-[#DDE8E2] text-[#1B573E] opacity-75 cursor-default'
+                            ? 'bg-[#DBEAFE] text-[#1D4ED8] opacity-75 cursor-default'
                             : 'studio-pill-mint cursor-pointer'
                         }`}
                       >
@@ -1557,7 +1557,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
           type="button"
           data-testid="studio-quiz-add-opening-btn"
           onClick={() => handleAddNarrationBlock('video_opening')}
-          className="w-full h-8 px-3 rounded-full studio-pill-raised text-[11px] font-bold text-[#1B573E] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+          className="w-full h-8 px-3 rounded-full studio-pill-raised text-[11px] font-bold text-[#1D4ED8] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
         >
           <Mic className="w-3.5 h-3.5 shrink-0" />
           <span>+ Ajouter une voix d’ouverture vidéo</span>
@@ -1600,7 +1600,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onJumpToQuestion?.(index)}
-                      className="text-xs font-extrabold text-[#1B573E] hover:underline cursor-pointer whitespace-nowrap tabular-nums"
+                      className="text-xs font-extrabold text-[#1D4ED8] hover:underline cursor-pointer whitespace-nowrap tabular-nums"
                       title="Voir cette question dans l'aperçu vidéo"
                     >
                       Question {index + 1}
@@ -1612,7 +1612,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                       onClick={() =>
                         handleAddNarrationBlock('before_question', q.id, index)
                       }
-                      className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       title={`Ajouter un texte lu avant la question ${index + 1}`}
                     >
                       <Mic className="w-2.5 h-2.5 shrink-0" />
@@ -1625,7 +1625,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                       onClick={() =>
                         handleAddNarrationBlock('after_question', q.id, index)
                       }
-                      className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1B573E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="h-6 px-2 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       title={`Ajouter un texte lu après la question ${index + 1}`}
                     >
                       <Mic className="w-2.5 h-2.5 shrink-0" />
@@ -1648,7 +1648,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                         className={`h-6 px-2 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-all ${
                           isBlankOrPlaceholderQuizQuestion(q)
                             ? 'studio-pill-mint'
-                            : 'studio-pill-raised text-[#1B573E]'
+                            : 'studio-pill-raised text-[#1D4ED8]'
                         }`}
                       >
                         {isBlankOrPlaceholderQuizQuestion(q) ? (
@@ -1732,7 +1732,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                           key={letter}
                           className={`flex items-center gap-2 rounded-xl p-1 transition-all ${
                             isCorrect
-                              ? 'bg-[#E3F3EC]/85 ring-1 ring-[#1B573E]/30'
+                              ? 'bg-[#EFF6FF]/90 ring-1 ring-[#2563EB]/30'
                               : 'bg-transparent'
                           }`}
                         >
@@ -1749,7 +1749,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                             }}
                             className={`w-8 h-8 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 cursor-pointer transition-all ${
                               isCorrect
-                                ? 'bg-[#1B573E] text-white shadow-sm'
+                                ? 'bg-[#2563EB] text-white shadow-sm'
                                 : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
                             }`}
                           >
@@ -1842,7 +1842,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
           type="button"
           data-testid="studio-quiz-add-closing-btn"
           onClick={() => handleAddNarrationBlock('video_closing')}
-          className="w-full h-8 px-3 rounded-full studio-pill-raised text-[11px] font-bold text-[#1B573E] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+          className="w-full h-8 px-3 rounded-full studio-pill-raised text-[11px] font-bold text-[#1D4ED8] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
         >
           <Mic className="w-3.5 h-3.5 shrink-0" />
           <span>+ Ajouter une voix de fin de vidéo</span>
