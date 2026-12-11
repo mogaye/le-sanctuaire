@@ -17,6 +17,10 @@ import {
   precomputeVideoCanvasLayout,
   renderVideoCanvasFrame,
 } from './canvasVideoRenderer';
+import {
+  SerializedExtraAudioTrack,
+  scheduleExtraAudioTracks,
+} from './studioAmbientAudio';
 
 export interface Mp4ExportParams {
   canvas: HTMLCanvasElement;
@@ -27,6 +31,7 @@ export interface Mp4ExportParams {
   renderOpts: VideoCanvasRenderOptions;
   audioCtx: AudioContext;
   decodedBuffers: DecodedVerseBuffer[];
+  extraAudioTracks?: SerializedExtraAudioTrack[];
   paceMultiplier: number;
   monitorAudioDuringExport: boolean;
   abortSignal: AbortSignal;
@@ -268,7 +273,8 @@ async function renderTimelineOfflineAudio(
   timeline: ContinuousTimeline,
   paceMultiplier: number,
   sampleRate = 48000,
-  numChannels = 2
+  numChannels = 2,
+  extraAudioTracks?: SerializedExtraAudioTrack[]
 ): Promise<AudioBuffer> {
   const totalSec = Math.max(1.5, timeline.totalDurationSec);
   const frameCount = Math.ceil(totalSec * sampleRate);
@@ -286,6 +292,16 @@ async function renderTimelineOfflineAudio(
     [offlineCtx.destination],
     paceMultiplier
   );
+
+  if (extraAudioTracks && extraAudioTracks.length > 0) {
+    scheduleExtraAudioTracks(
+      offlineCtx,
+      extraAudioTracks,
+      offlineCtx.destination,
+      totalSec,
+      0
+    );
+  }
 
   return offlineCtx.startRendering();
 }
@@ -346,7 +362,8 @@ async function muxVideoBlobWithOfflineAudio(
   decodedBuffers: DecodedVerseBuffer[],
   timeline: ContinuousTimeline,
   paceMultiplier: number,
-  abortSignal: AbortSignal
+  abortSignal: AbortSignal,
+  extraAudioTracks?: SerializedExtraAudioTrack[]
 ): Promise<Uint8Array | null> {
   const durSec = timeline.totalDurationSec;
   const offlineRate = durSec > 900 ? 24000 : durSec > 180 ? 44100 : 48000;
@@ -356,7 +373,8 @@ async function muxVideoBlobWithOfflineAudio(
     timeline,
     paceMultiplier,
     offlineRate,
-    offlineChannels
+    offlineChannels,
+    extraAudioTracks
   );
   if (abortSignal.aborted) return null;
 
@@ -502,7 +520,8 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
     params.timeline,
     params.paceMultiplier,
     audioSampleRate,
-    audioChannels
+    audioChannels,
+    params.extraAudioTracks
   );
   if (params.abortSignal.aborted) return null;
 
@@ -872,6 +891,7 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
   let pumpIntervalId: ReturnType<typeof setInterval> | null = null;
   let stopWorkerHeartbeat: (() => void) | null = null;
   let playbackHandle: ReturnType<typeof scheduleContinuousAudioSequence> | null = null;
+  let extraAudioHandle: ReturnType<typeof scheduleExtraAudioTracks> | null = null;
 
   const stopLoopTimers = () => {
     if (rafId !== null) {
@@ -892,6 +912,7 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     recorder.onstop = () => {
       stopLoopTimers();
       playbackHandle?.stop();
+      extraAudioHandle?.stop();
       keepalive.dispose();
       const rawMime = recorder.mimeType || chosenMime || 'video/webm';
       const rawBlob = new Blob(chunks, { type: rawMime });
@@ -903,6 +924,7 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     };
     recorder.onerror = () => {
       stopLoopTimers();
+      extraAudioHandle?.stop();
       reject(new Error('Erreur MediaRecorder lors de la création vidéo.'));
     };
   });
@@ -931,11 +953,22 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     params.paceMultiplier
   );
 
+  if (params.extraAudioTracks && params.extraAudioTracks.length > 0) {
+    extraAudioHandle = scheduleExtraAudioTracks(
+      audioCtx,
+      params.extraAudioTracks,
+      keepalive.feedNode,
+      totalSec,
+      0
+    );
+  }
+
   const startAudioClock = audioCtx.currentTime;
 
   const onAbort = () => {
     stopLoopTimers();
     playbackHandle?.stop();
+    extraAudioHandle?.stop();
     if (recorder.state !== 'inactive') {
       try {
         recorder.stop();
@@ -1027,7 +1060,8 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
           decodedBuffers,
           timeline,
           params.paceMultiplier,
-          params.abortSignal
+          params.abortSignal,
+          params.extraAudioTracks
         );
         if (muxedBytes && muxedBytes.byteLength >= 1024) {
           return {

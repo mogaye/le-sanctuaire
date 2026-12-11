@@ -78,6 +78,7 @@ import {
   renderSubtitleOverlayOnCanvas,
 } from './subtitleUtils';
 import type { StudioColorGradingConfig } from './studioColorGrading';
+import type { SerializedExtraAudioTrack } from './studioAmbientAudio';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -183,6 +184,7 @@ export interface StartBackgroundVideoExportParams {
   customOverlayDiscretion?: VoiceNoteTextDiscretion;
   subtitleCues?: SubtitleCue[];
   subtitleStyle?: SubtitleStyleConfig;
+  extraAudioTracks?: SerializedExtraAudioTrack[];
 }
 
 function isRunningInIframe(): boolean {
@@ -1324,6 +1326,7 @@ export async function startBackgroundVideoExport(
       renderOpts,
       audioCtx: ctx,
       decodedBuffers: exportDecoded,
+      extraAudioTracks: params.extraAudioTracks,
       paceMultiplier: params.paceMultiplier,
       monitorAudioDuringExport: false,
       abortSignal: abortCtrl.signal,

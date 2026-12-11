@@ -707,10 +707,10 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
 
   const aspectBoxClass =
     format.aspectLabel === '16:9'
-      ? 'aspect-video w-full max-w-[min(100%,calc(26dvh*16/9))] md:max-w-[min(100%,calc(48dvh*16/9))]'
+      ? 'aspect-video w-full max-w-[min(100%,calc(26dvh*16/9))] md:max-w-[min(100%,calc(55dvh*16/9))]'
       : format.aspectLabel === '1:1'
-      ? 'aspect-square w-full max-w-[min(100%,24dvh)] md:max-w-[min(100%,44dvh)]'
-      : 'aspect-[9/16] h-[25dvh] md:h-[48dvh] max-w-full';
+      ? 'aspect-square w-full max-w-[min(100%,24dvh)] md:max-w-[min(100%,51dvh)]'
+      : 'aspect-[9/16] h-[25dvh] md:h-[55dvh] max-w-full';
 
   const activeSimMeta = useMemo(
     () => getDeviceSimulationMeta(format.aspectLabel),
@@ -1219,7 +1219,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       className={
         isFullscreenSim
           ? 'fixed inset-0 z-[10070] studio-paper-canvas flex flex-col justify-between gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-8 sm:py-3.5 overflow-hidden'
-          : 'flex flex-col justify-between min-h-0 px-3.5 py-2.5 md:p-5 studio-surface-raised md:studio-surface-stacked md:rounded-3xl border-b border-[#CECBC2] md:border-none shrink-0 md:shrink'
+          : 'flex flex-col justify-between lg:flex-1 min-h-0 px-3 py-2 md:p-3.5 studio-surface-raised md:studio-surface-stacked md:rounded-3xl border-b border-[#CECBC2] md:border-none shrink-0 md:shrink'
       }
     >
       <div
