@@ -188,12 +188,12 @@ import {
   StudioLeftToolId,
   StudioLeftToolRail,
 } from './video-studio/StudioLeftToolRail';
+import { StudioBottomTimelineDock } from './video-studio/StudioBottomTimelineDock';
 import {
   StudioBackgroundCardItem,
   StudioBottomBrowserTab,
-  StudioBottomTimelineDock,
   StudioMediaFilterId,
-} from './video-studio/StudioBottomTimelineDock';
+} from './video-studio/StudioMediaBrowserPanel';
 import {
   StudioInspectorTier,
   StudioRightInspector,
@@ -1770,6 +1770,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       if (tool === 'content' || tool === 'audio_pace') {
         setActiveTab('verses_audio');
         setRightTab('content');
+      } else if (tool === 'media') {
+        setActiveTab('style_bg');
+        setRightTab('media');
+        setBottomBrowserTab('media');
       } else if (tool === 'color') {
         setActiveTab('style_bg');
         setRightTab('color');
@@ -1786,19 +1790,31 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           setIsCustomOverlayOpen(true);
         }
       } else if (tool === 'transitions') {
+        setActiveTab('style_bg');
+        setRightTab('media');
         setBottomBrowserTab('transitions');
       } else if (tool === 'animations') {
+        setActiveTab('style_bg');
+        setRightTab('media');
         setBottomBrowserTab('effects');
       } else if (tool === 'my_media') {
+        setActiveTab('style_bg');
+        setRightTab('media');
         setBottomBrowserTab('media');
         setBgFilter('custom');
       } else if (tool === 'library') {
+        setActiveTab('style_bg');
+        setRightTab('media');
         setBottomBrowserTab('media');
         setBgFilter('all');
       } else if (tool === 'favorites') {
+        setActiveTab('style_bg');
+        setRightTab('media');
         setBottomBrowserTab('media');
         setBgFilter('favorites');
       } else if (tool === 'recent') {
+        setActiveTab('style_bg');
+        setRightTab('media');
         setBottomBrowserTab('media');
         setBgFilter('recent');
       }
@@ -3869,6 +3885,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       } else {
         const k = ev.key.toLowerCase();
         if (k === 'v') handleSelectLeftTool('content');
+        else if (k === 'm') handleSelectLeftTool('media');
         else if (k === 't') handleSelectLeftTool('model_text');
         else if (k === 'c') handleSelectLeftTool('color');
         else if (k === 'f') handleSelectLeftTool('effects');
@@ -4002,6 +4019,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           activeTool={leftTool}
           onSelectTool={handleSelectLeftTool}
           subtitleCount={activeSubtitleCues.length}
+          allMediaCount={mediaCounts.all}
           customMediaCount={customMedia.length}
           favoritesCount={favoriteBgIds.length}
         />
@@ -4164,8 +4182,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           </div>
 
           <StudioBottomTimelineDock
-            browserTab={bottomBrowserTab}
-            onChangeBrowserTab={setBottomBrowserTab}
             timeline={activeTimeline}
             simTimeSec={simTimeSec}
             onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
@@ -4173,86 +4189,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             subtitleCues={activeSubtitleCues}
             onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
             isQuizMode={isQuizMode}
-            quizBgId={quizBgId}
-            onChangeQuizBgId={setQuizBgId}
-            quizBgName={activeQuizAnimatedBg.name}
             isVoiceNoteMode={isVoiceNoteMode}
-            bgId={bgId}
-            onSelectSingleBg={(id, kind) => {
-              setBgId(id);
-              markBgRecent(id);
-              if (kind === 'video') {
-                setDurationMode('match_video');
-              }
-              if (isVoiceNoteMode) {
-                setVoiceNoteConfig((prev) =>
-                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
-                );
-              }
-            }}
-            bgSlideshowEnabled={bgSlideshowEnabled}
-            onToggleSlideshowEnabled={(enabled) => {
-              setBgSlideshowEnabled(enabled);
-              if (
-                enabled &&
-                bgSlideshowIds.length === 0 &&
-                imageBackgroundLookup.has(bgId)
-              ) {
-                setBgSlideshowIds([bgId]);
-              }
-              if (enabled && isVoiceNoteMode) {
-                setVoiceNoteConfig((prev) =>
-                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
-                );
-              }
-            }}
-            bgSlideshowIds={bgSlideshowIds}
-            onChangeSlideshowIds={setBgSlideshowIds}
-            resolvedSlideshowItems={resolvedSlideshowItems}
-            bgSlideshowTimingMode={bgSlideshowTimingMode}
-            onChangeSlideshowTimingMode={setBgSlideshowTimingMode}
-            bgSlideshowIntervalSec={bgSlideshowIntervalSec}
-            onChangeSlideshowIntervalSec={setBgSlideshowIntervalSec}
-            bgSlideshowTransitionMode={bgSlideshowTransitionMode}
-            onChangeSlideshowTransitionMode={setBgSlideshowTransitionMode}
-            bgSlideshowTransitionDurationSec={bgSlideshowTransitionDurationSec}
-            onChangeSlideshowTransitionDurationSec={setBgSlideshowTransitionDurationSec}
-            transitionCategoryFilter={transitionCategoryFilter}
-            onChangeTransitionCategoryFilter={setTransitionCategoryFilter}
-            bgImageMotion={bgImageMotion}
-            onToggleBgImageMotion={() => setBgImageMotion((v) => !v)}
-            bgMotionStyle={bgMotionStyle}
-            onSelectBgMotionStyle={(id) => {
-              setBgMotionStyle(id);
-              if (!bgImageMotion) setBgImageMotion(true);
-            }}
-            mediaFilter={bgFilter}
-            onChangeMediaFilter={setBgFilter}
-            mediaSearchQuery={mediaSearchQuery}
-            onChangeMediaSearchQuery={setMediaSearchQuery}
-            mediaViewMode={mediaViewMode}
-            onChangeMediaViewMode={setMediaViewMode}
-            visibleBackgroundCards={visibleBackgroundCards}
-            mediaCounts={mediaCounts}
-            favoriteBgIds={favoriteBgIds}
-            onToggleFavoriteBgId={toggleFavoriteBgId}
-            onRemoveCustomMedia={handleRemoveCustomMedia}
-            onTriggerUploadMedia={() => mediaFileInputRef.current?.click()}
-            isSavingMedia={isSavingMedia}
-            isLoadingLibrary={isLoadingLibrary}
-            activeCustomVideoDurationSec={
-              activeCustomMedia?.kind === 'video'
-                ? activeCustomMedia.durationSec || 0
-                : undefined
-            }
-            durationMode={durationMode}
-            onChangeDurationMode={setDurationMode}
-            baseTimelineDurationSec={baseTimeline.totalDurationSec}
-            activeMediaKind={activeMediaKind}
-            colorGrading={colorGrading}
-            customPresets={customColorPresets}
-            onApplyColorPreset={handleApplyColorPreset}
-            simStatus={simStatus}
           />
         </div>
 
@@ -4262,6 +4199,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           onChangeTab={(t) => {
             setRightTab(t);
             setActiveTab(t === 'content' ? 'verses_audio' : 'style_bg');
+            if (t === 'media') {
+              setLeftTool(
+                bottomBrowserTab === 'transitions'
+                  ? 'transitions'
+                  : bottomBrowserTab === 'effects'
+                  ? 'animations'
+                  : 'media'
+              );
+            }
             scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           tier={inspectorTier}
@@ -4470,7 +4416,97 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           subtitleStyle={subtitleStyle}
           onChangeSubtitleStyle={handleUpdateSubtitleStyle}
           onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
-          onJumpToBottomMedia={() => setBottomBrowserTab('media')}
+          onJumpToMedia={() => {
+            setIsInspectorCollapsed(false);
+            setRightTab('media');
+            setBottomBrowserTab('media');
+            setLeftTool('media');
+          }}
+          mediaBrowserProps={{
+            browserTab: bottomBrowserTab,
+            onChangeBrowserTab: setBottomBrowserTab,
+            timeline: activeTimeline,
+            onSeek: (sec) => handleSeekSimulation(sec, { explicit: true }),
+            isQuizMode,
+            quizBgId,
+            onChangeQuizBgId: setQuizBgId,
+            quizBgName: activeQuizAnimatedBg.name,
+            bgId,
+            onSelectSingleBg: (id, kind) => {
+              setBgId(id);
+              markBgRecent(id);
+              if (kind === 'video') {
+                setDurationMode('match_video');
+              }
+              if (isVoiceNoteMode) {
+                setVoiceNoteConfig((prev) =>
+                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+                );
+              }
+            },
+            bgSlideshowEnabled,
+            onToggleSlideshowEnabled: (enabled) => {
+              setBgSlideshowEnabled(enabled);
+              if (
+                enabled &&
+                bgSlideshowIds.length === 0 &&
+                imageBackgroundLookup.has(bgId)
+              ) {
+                setBgSlideshowIds([bgId]);
+              }
+              if (enabled && isVoiceNoteMode) {
+                setVoiceNoteConfig((prev) =>
+                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+                );
+              }
+            },
+            bgSlideshowIds,
+            onChangeSlideshowIds: setBgSlideshowIds,
+            resolvedSlideshowItems,
+            bgSlideshowTimingMode,
+            onChangeSlideshowTimingMode: setBgSlideshowTimingMode,
+            bgSlideshowIntervalSec,
+            onChangeSlideshowIntervalSec: setBgSlideshowIntervalSec,
+            bgSlideshowTransitionMode,
+            onChangeSlideshowTransitionMode: setBgSlideshowTransitionMode,
+            bgSlideshowTransitionDurationSec,
+            onChangeSlideshowTransitionDurationSec: setBgSlideshowTransitionDurationSec,
+            transitionCategoryFilter,
+            onChangeTransitionCategoryFilter: setTransitionCategoryFilter,
+            bgImageMotion,
+            onToggleBgImageMotion: () => setBgImageMotion((v) => !v),
+            bgMotionStyle,
+            onSelectBgMotionStyle: (id) => {
+              setBgMotionStyle(id);
+              if (!bgImageMotion) setBgImageMotion(true);
+            },
+            mediaFilter: bgFilter,
+            onChangeMediaFilter: setBgFilter,
+            mediaSearchQuery,
+            onChangeMediaSearchQuery: setMediaSearchQuery,
+            mediaViewMode,
+            onChangeMediaViewMode: setMediaViewMode,
+            visibleBackgroundCards,
+            mediaCounts,
+            favoriteBgIds,
+            onToggleFavoriteBgId: toggleFavoriteBgId,
+            onRemoveCustomMedia: handleRemoveCustomMedia,
+            onTriggerUploadMedia: () => mediaFileInputRef.current?.click(),
+            isSavingMedia,
+            isLoadingLibrary,
+            activeCustomVideoDurationSec:
+              activeCustomMedia?.kind === 'video'
+                ? activeCustomMedia.durationSec || 0
+                : undefined,
+            durationMode,
+            onChangeDurationMode: setDurationMode,
+            baseTimelineDurationSec: baseTimeline.totalDurationSec,
+            activeMediaKind,
+            colorGrading,
+            customPresets: customColorPresets,
+            onApplyColorPreset: handleApplyColorPreset,
+            simStatus,
+          }}
         />
       </div>
 

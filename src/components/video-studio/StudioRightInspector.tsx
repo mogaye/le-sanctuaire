@@ -10,6 +10,7 @@ import {
   Droplets,
   Eye,
   EyeOff,
+  Film,
   Headphones,
   Image as ImageIcon,
   Layers,
@@ -77,9 +78,14 @@ import { QuizBuilderPanel } from './QuizBuilderPanel';
 import { QuizDesignPanel } from './QuizDesignPanel';
 import { VoiceNoteBuilderPanel } from './VoiceNoteBuilderPanel';
 import { VoiceNoteDesignPanel } from './VoiceNoteDesignPanel';
+import {
+  StudioMediaBrowserPanel,
+  StudioMediaBrowserPanelProps,
+} from './StudioMediaBrowserPanel';
 
 export type StudioRightInspectorTab =
   | 'content'
+  | 'media'
   | 'layers'
   | 'adjustments'
   | 'color'
@@ -363,7 +369,9 @@ interface StudioRightInspectorProps {
   subtitleStyle: SubtitleStyleConfig;
   onChangeSubtitleStyle: (patch: Partial<SubtitleStyleConfig>) => void;
   onOpenSubtitleDrawer: () => void;
-  onJumpToBottomMedia: () => void;
+  onJumpToMedia: () => void;
+  // Media / Animations / Transitions Panel (Opposite Side Browser)
+  mediaBrowserProps: StudioMediaBrowserPanelProps;
 }
 
 export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props) => {
@@ -427,6 +435,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'content', label: 'Contenu', icon: BookOpen },
+    { id: 'media', label: 'Média', icon: Film },
     { id: 'layers', label: 'Calques', icon: Layers },
     { id: 'adjustments', label: 'Réglages', icon: Sliders },
     { id: 'color', label: 'Couleur', icon: Palette },
@@ -438,11 +447,11 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
     <aside
       data-testid="studio-right-inspector"
       aria-label="Inspecteur du studio"
-      className="lg:w-[356px] xl:w-[376px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#CECBC2] bg-[#EAE8E1]/95 flex flex-col min-h-0 overflow-hidden"
+      className="lg:w-[368px] xl:w-[388px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#CECBC2] bg-[#EAE8E1]/95 flex flex-col min-h-0 overflow-hidden"
     >
-      {/* Top Tabs + Screenshot 2 Basic/Advanced Tier Switcher */}
+      {/* Top Tabs + Basic/Advanced Tier Switcher */}
       <div className="shrink-0 px-2.5 pt-2 pb-2 border-b border-[#D4D1C8] space-y-2 bg-[#E6E3DC]">
-        <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-1">
+        <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-4 gap-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -598,6 +607,11 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
               </button>
             </div>
           </div>
+        )}
+
+        {/* ==================== TAB: MEDIA / ANIMATIONS / TRANSITIONS ==================== */}
+        {activeTab === 'media' && (
+          <StudioMediaBrowserPanel {...props.mediaBrowserProps} />
         )}
 
         {/* ==================== TAB: CONTENT ==================== */}
@@ -1030,8 +1044,8 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 title: 'Fond / Média',
                 subtitle: props.activeMediaKind.toUpperCase(),
                 visible: true,
-                onToggleVisible: props.onJumpToBottomMedia,
-                onFocus: props.onJumpToBottomMedia,
+                onToggleVisible: props.onJumpToMedia,
+                onFocus: props.onJumpToMedia,
               },
             ].map((layer) => (
               <div

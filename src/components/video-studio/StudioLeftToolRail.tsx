@@ -5,6 +5,7 @@ import {
   BookOpen,
   Captions,
   Clock,
+  Film,
   Image as ImageIcon,
   Layers,
   Palette,
@@ -18,6 +19,7 @@ import {
 
 export type StudioLeftToolId =
   | 'content'
+  | 'media'
   | 'model_text'
   | 'color'
   | 'effects'
@@ -36,6 +38,7 @@ interface StudioLeftToolRailProps {
   activeTool: StudioLeftToolId;
   onSelectTool: (tool: StudioLeftToolId) => void;
   subtitleCount: number;
+  allMediaCount: number;
   customMediaCount: number;
   favoritesCount: number;
 }
@@ -53,6 +56,7 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
   activeTool,
   onSelectTool,
   subtitleCount,
+  allMediaCount,
   customMediaCount,
   favoritesCount,
 }) => {
@@ -66,6 +70,14 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
           shortcut: 'V',
           testId: 'studio-jump-verses-audio-btn',
           icon: BookOpen,
+        },
+        {
+          id: 'media',
+          label: 'Média',
+          shortcut: 'M',
+          badge: allMediaCount > 0 ? allMediaCount : undefined,
+          testId: 'studio-rail-media',
+          icon: Film,
         },
         {
           id: 'model_text',
@@ -156,7 +168,7 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
   ];
 
   const mobileFlatItems: ToolDef[] = [
-    ...groups[0].items.slice(0, 5),
+    ...groups[0].items.slice(0, 6),
     groups[1].items[0],
     groups[2].items[0],
     groups[2].items[1],
