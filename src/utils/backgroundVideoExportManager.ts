@@ -273,8 +273,8 @@ async function stageVideoBlobOnServer(
     return null;
   }
   const timeoutMs = Math.min(
-    60_000,
-    Math.max(15_000, Math.round(blob.size / (5 * 1024 * 1024)) * 1000)
+    180_000,
+    Math.max(20_000, Math.round(blob.size / (3 * 1024 * 1024)) * 1000)
   );
   const localCtrl = new AbortController();
   const timer = setTimeout(() => localCtrl.abort(), timeoutMs);
@@ -1307,12 +1307,6 @@ export async function startBackgroundVideoExport(
         }
       : baseRenderFrameFn;
 
-    if (customRenderFrameFn) {
-      customRenderFrameFn(canvasCtx, 0, renderOpts);
-    } else {
-      renderVideoCanvasFrame(canvasCtx, layout, exactTimeline, 0, renderOpts);
-    }
-
     if (ctx.state !== 'running') {
       await ctx.resume().catch(() => {});
     }
@@ -1382,8 +1376,11 @@ export async function startBackgroundVideoExport(
         });
 
     const inIframe = isRunningInIframe();
+    const shouldStageHere =
+      shouldStageVideoDownload(exportResult.blob.size, inIframe, MAX_STAGE_DOWNLOAD_BYTES) &&
+      (inIframe || exportResult.blob.size <= 32 * 1024 * 1024);
     let readyStagedUrl: string | null = null;
-    if (shouldStageVideoDownload(exportResult.blob.size, inIframe, MAX_STAGE_DOWNLOAD_BYTES)) {
+    if (shouldStageHere) {
       updateSnapshot({
         progressPct: 98,
         statusLabel: 'Préparation du lien de téléchargement...',

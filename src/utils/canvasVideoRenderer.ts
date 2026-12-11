@@ -29,6 +29,7 @@ import {
   buildAdvancedCanvasFilter,
   normalizeStudioColorGrading,
   renderColorGradingCompositeOverlays,
+  serializeColorGradingSignature,
 } from './studioColorGrading';
 
 export const MANDATORY_WATERMARK_BRAND = 'Le Sanctuaire';
@@ -492,6 +493,11 @@ function computeFluidPanT(segmentProgress: number): number {
  * If even the smallest readable scale exceeds boxH, computes a smooth internal vertical pan offset
  * so the verse never clips outside its safe zone and stays 100% readable from start to end.
  */
+const fittedBoxLayoutCache =
+  typeof WeakMap !== 'undefined'
+    ? new WeakMap<LaidOutVerseBlock, Map<string, Omit<FittedBoxContent, 'panOffsetPx'>>>()
+    : null;
+
 function fitVerseIntoBox(
   ctx: CanvasRenderingContext2D,
   block: LaidOutVerseBlock,
@@ -520,6 +526,20 @@ function fitVerseIntoBox(
   const frFontFamily = config?.frFontFamily ?? "'Plus Jakarta Sans', system-ui, sans-serif";
   const frFontStyle = config?.frFontStyle ?? 'normal';
   const frFontWeight = config?.frFontWeight ?? '500';
+
+  const cacheKey = `${safeW}|${safeH}|${resScale.toFixed(3)}|${useAr ? 1 : 0}${useTr ? 1 : 0}${useFr ? 1 : 0}|${arMult}|${trMult}|${frMult}|${minScale}|${arFontFamily}|${arFontWeight}|${trFontFamily}|${trFontStyle}|${trFontWeight}|${frFontFamily}|${frFontStyle}|${frFontWeight}`;
+  let blockCache = fittedBoxLayoutCache?.get(block);
+  const cachedBase = blockCache?.get(cacheKey);
+  if (cachedBase) {
+    const panOffsetPx =
+      cachedBase.overflowPx > 0
+        ? Math.round(cachedBase.overflowPx * computeFluidPanT(segmentProgress))
+        : 0;
+    return {
+      ...cachedBase,
+      panOffsetPx,
+    };
+  }
 
   const measureAtScale = (fitScale: number) => {
     const arPx = Math.max(Math.round(14 * resScale), Math.round(block.arFontPx * arMult * fitScale));
@@ -568,9 +588,7 @@ function fitVerseIntoBox(
   }
 
   const overflowPx = Math.max(0, chosen.contentH - safeH);
-  const panOffsetPx = overflowPx > 0 ? Math.round(overflowPx * computeFluidPanT(segmentProgress)) : 0;
-
-  return {
+  const baseResult: Omit<FittedBoxContent, 'panOffsetPx'> = {
     ...chosen,
     arFontFamily,
     arFontWeight,
@@ -581,6 +599,23 @@ function fitVerseIntoBox(
     frFontStyle,
     frFontWeight,
     overflowPx,
+  };
+
+  if (fittedBoxLayoutCache) {
+    if (!blockCache) {
+      blockCache = new Map();
+      fittedBoxLayoutCache.set(block, blockCache);
+    }
+    if (blockCache.size > 12) {
+      blockCache.clear();
+    }
+    blockCache.set(cacheKey, baseResult);
+  }
+
+  const panOffsetPx = overflowPx > 0 ? Math.round(overflowPx * computeFluidPanT(segmentProgress)) : 0;
+
+  return {
+    ...baseResult,
     panOffsetPx,
   };
 }
@@ -2123,6 +2158,150 @@ function drawMotionTransformedBackground(
   ctx.restore();
 }
 
+const preFilteredBgImageCache =
+  typeof WeakMap !== 'undefined'
+    ? new WeakMap<HTMLImageElement, { key: string; source: HTMLCanvasElement; width: number; height: number }>()
+    : null;
+
+function resolveOptimizedImageSource(
+  img: HTMLImageElement,
+  cssFilter: string,
+  sharpenAmount: number,
+  targetW: number,
+  targetH: number
+): { source: CanvasImageSource; width: number; height: number; cssFilter: string } {
+  const sharpened =
+    sharpenAmount > 0.04 ? getSharpenedImageSource(img, sharpenAmount) : img;
+
+  if (
+    typeof document === 'undefined' ||
+    !preFilteredBgImageCache ||
+    !img.width ||
+    !img.height
+  ) {
+    return { source: sharpened, width: img.width, height: img.height, cssFilter };
+  }
+
+  const needsFilter = Boolean(cssFilter && cssFilter !== 'none');
+  const maxSrcDim = Math.max(img.width, img.height);
+  const targetMaxDim = Math.max(targetW, targetH);
+  const needsDownscale = maxSrcDim > Math.max(2560, targetMaxDim * 1.45);
+  if (!needsFilter && !needsDownscale) {
+    return { source: sharpened, width: img.width, height: img.height, cssFilter };
+  }
+
+  // Pre-bake cover-sized (with 1.32x motion overscan) filtered bitmap once per slide + filter
+  const baseCover = computeCoverDrawRect(img.width, img.height, targetW, targetH);
+  const overscan = 1.32;
+  const maxDim = 4096;
+  const rawOutW = Math.max(64, Math.round(baseCover.w * overscan));
+  const rawOutH = Math.max(64, Math.round(baseCover.h * overscan));
+  const capScale = Math.min(1, maxDim / Math.max(rawOutW, rawOutH));
+  const outW = Math.max(64, Math.round(rawOutW * capScale));
+  const outH = Math.max(64, Math.round(rawOutH * capScale));
+
+  const key = `${img.width}x${img.height}|${outW}x${outH}|${cssFilter}|${sharpenAmount.toFixed(2)}`;
+  const cached = preFilteredBgImageCache.get(img);
+  if (cached && cached.key === key) {
+    return { source: cached.source, width: cached.width, height: cached.height, cssFilter: 'none' };
+  }
+
+  try {
+    const offCanvas = cached?.source || document.createElement('canvas');
+    offCanvas.width = outW;
+    offCanvas.height = outH;
+    const offCtx = offCanvas.getContext('2d');
+    if (!offCtx) {
+      return { source: sharpened, width: img.width, height: img.height, cssFilter };
+    }
+    offCtx.save();
+    offCtx.imageSmoothingEnabled = true;
+    offCtx.imageSmoothingQuality = 'high';
+    if (needsFilter && 'filter' in offCtx) {
+      offCtx.filter = cssFilter;
+    }
+    offCtx.drawImage(sharpened, 0, 0, outW, outH);
+    offCtx.restore();
+    preFilteredBgImageCache.set(img, { key, source: offCanvas, width: outW, height: outH });
+    return { source: offCanvas, width: outW, height: outH, cssFilter: 'none' };
+  } catch {
+    return { source: sharpened, width: img.width, height: img.height, cssFilter };
+  }
+}
+
+const staticFullBgCache =
+  typeof WeakMap !== 'undefined'
+    ? new WeakMap<HTMLImageElement, { key: string; canvas: HTMLCanvasElement }>()
+    : null;
+
+let cachedStaticScrimOverlay: { key: string; canvas: HTMLCanvasElement } | null = null;
+
+function getOrBuildStaticScrimOverlay(
+  width: number,
+  height: number,
+  opts: {
+    hasDrawnVisualBg: boolean;
+    bgBlackBackdrop?: boolean;
+    isLightSurface: boolean;
+    bgVeilOpacity?: number;
+  }
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || (!opts.hasDrawnVisualBg && !opts.bgBlackBackdrop)) {
+    return null;
+  }
+  const useBlackScrim = Boolean(opts.bgBlackBackdrop) || !opts.isLightSurface;
+  const rawVeil =
+    typeof opts.bgVeilOpacity === 'number'
+      ? Math.max(0, Math.min(0.92, opts.bgVeilOpacity))
+      : opts.isLightSurface
+      ? 0.14
+      : 0.28;
+  const veilAlpha = opts.bgBlackBackdrop ? Math.max(0.25, rawVeil) : rawVeil;
+  if (veilAlpha <= 0.005 && !opts.bgBlackBackdrop) {
+    return null;
+  }
+
+  const key = `${width}x${height}|${useBlackScrim ? 1 : 0}|${opts.bgBlackBackdrop ? 1 : 0}|${veilAlpha.toFixed(3)}`;
+  if (cachedStaticScrimOverlay && cachedStaticScrimOverlay.key === key) {
+    return cachedStaticScrimOverlay.canvas;
+  }
+
+  try {
+    const c = cachedStaticScrimOverlay?.canvas || document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    const oCtx = c.getContext('2d');
+    if (!oCtx) return null;
+    oCtx.clearRect(0, 0, width, height);
+    if (veilAlpha > 0.005) {
+      oCtx.fillStyle = useBlackScrim
+        ? `rgba(0, 0, 0, ${veilAlpha})`
+        : `rgba(255, 255, 255, ${veilAlpha})`;
+      oCtx.fillRect(0, 0, width, height);
+    }
+    if (opts.bgBlackBackdrop && typeof oCtx.createRadialGradient === 'function') {
+      const cx = width / 2;
+      const cy = height / 2;
+      const scrimGrad = oCtx.createRadialGradient(
+        cx,
+        cy,
+        Math.min(width, height) * 0.14,
+        cx,
+        cy,
+        Math.max(width, height) * 0.72
+      );
+      scrimGrad.addColorStop(0, `rgba(0, 0, 0, ${Math.min(0.55, veilAlpha * 0.65).toFixed(2)})`);
+      scrimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+      oCtx.fillStyle = scrimGrad;
+      oCtx.fillRect(0, 0, width, height);
+    }
+    cachedStaticScrimOverlay = { key, canvas: c };
+    return c;
+  } catch {
+    return null;
+  }
+}
+
 export function renderVideoBackgroundLayer(
   ctx: CanvasRenderingContext2D,
   currentSec: number,
@@ -2156,11 +2335,10 @@ export function renderVideoBackgroundLayer(
   const normGrading = opts.colorGrading ? normalizeStudioColorGrading(opts.colorGrading) : null;
 
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = width >= 2160 || height >= 2160 ? 'medium' : 'high';
 
   // 1. Solid base
-  ctx.fillStyle = opts.bgSurfaceColor || (isLightSurface ? '#FCFCFB' : '#000000');
-  ctx.fillRect(0, 0, width, height);
+  const solidFill = opts.bgSurfaceColor || (isLightSurface ? '#FCFCFB' : '#000000');
 
   // 2. Background Video OR Multi-Image Slideshow OR Single Image
   const videoEl = opts.bgVideo;
@@ -2171,16 +2349,6 @@ export function renderVideoBackgroundLayer(
     normGrading,
     resScale
   );
-  const applyBgFilter = () => {
-    if ('filter' in ctx) {
-      ctx.filter = bgFilter.cssFilter;
-    }
-  };
-  const resetBgFilter = () => {
-    if ('filter' in ctx) {
-      ctx.filter = 'none';
-    }
-  };
 
   const validSlides = (opts.bgSlideshowImages || []).filter(
     (img): img is HTMLImageElement =>
@@ -2203,6 +2371,107 @@ export function renderVideoBackgroundLayer(
       scale: m.scale * manualZoom * rotBleed,
       rotationRad: m.rotationRad + manualRotRad,
     };
+  };
+
+  // Ultra-fast single-blit cache for static image backgrounds (eliminates per-frame 4K blur/grading/radial rasterization)
+  if (
+    typeof document !== 'undefined' &&
+    staticFullBgCache &&
+    !videoEl &&
+    validSlides.length < 2 &&
+    singleFallbackImg &&
+    singleFallbackImg.width > 0 &&
+    singleFallbackImg.height > 0 &&
+    !motionEnabled
+  ) {
+    const gradingSig = normGrading ? serializeColorGradingSignature(normGrading) : 'none';
+    const staticKey = [
+      width,
+      height,
+      singleFallbackImg.width,
+      singleFallbackImg.height,
+      solidFill,
+      isLightSurface ? 'L' : 'D',
+      bgFilter.cssFilter,
+      bgFilter.sharpenAmount.toFixed(2),
+      gradingSig,
+      opts.bgBlackBackdrop ? 'B1' : 'B0',
+      typeof opts.bgVeilOpacity === 'number' ? opts.bgVeilOpacity.toFixed(3) : 'def',
+    ].join('|');
+
+    const cached = staticFullBgCache.get(singleFallbackImg);
+    if (cached && cached.key === staticKey) {
+      ctx.drawImage(cached.canvas, 0, 0, width, height);
+      return resScale;
+    }
+
+    try {
+      const staticCanvas = cached?.canvas || document.createElement('canvas');
+      staticCanvas.width = width;
+      staticCanvas.height = height;
+      const sCtx = staticCanvas.getContext('2d');
+      if (sCtx) {
+        sCtx.imageSmoothingEnabled = true;
+        sCtx.imageSmoothingQuality = 'high';
+        sCtx.fillStyle = solidFill;
+        sCtx.fillRect(0, 0, width, height);
+
+        const imgSource =
+          bgFilter.sharpenAmount > 0.04
+            ? getSharpenedImageSource(singleFallbackImg, bgFilter.sharpenAmount)
+            : singleFallbackImg;
+        const singleMotion = applyManualTransform(
+          computeBackgroundAnimationTransform({
+            timeSec: 0,
+            enabled: false,
+            style: motionStyle,
+            slotIndex: 0,
+            blurBleed,
+          })
+        );
+        drawMotionTransformedBackground(
+          sCtx,
+          imgSource,
+          singleFallbackImg.width,
+          singleFallbackImg.height,
+          width,
+          height,
+          bgFilter.cssFilter,
+          singleMotion
+        );
+        if (normGrading) {
+          renderColorGradingCompositeOverlays(sCtx, width, height, normGrading, resScale);
+        }
+        const scrimOverlay = getOrBuildStaticScrimOverlay(width, height, {
+          hasDrawnVisualBg: true,
+          bgBlackBackdrop: opts.bgBlackBackdrop,
+          isLightSurface,
+          bgVeilOpacity: opts.bgVeilOpacity,
+        });
+        if (scrimOverlay) {
+          sCtx.drawImage(scrimOverlay, 0, 0, width, height);
+        }
+        staticFullBgCache.set(singleFallbackImg, { key: staticKey, canvas: staticCanvas });
+        ctx.drawImage(staticCanvas, 0, 0, width, height);
+        return resScale;
+      }
+    } catch {
+      // Fall through to direct rendering if offscreen bake is unavailable
+    }
+  }
+
+  ctx.fillStyle = solidFill;
+  ctx.fillRect(0, 0, width, height);
+
+  const applyBgFilter = () => {
+    if ('filter' in ctx) {
+      ctx.filter = bgFilter.cssFilter;
+    }
+  };
+  const resetBgFilter = () => {
+    if ('filter' in ctx) {
+      ctx.filter = 'none';
+    }
   };
 
   let hasDrawnVisualBg = false;
@@ -2259,10 +2528,13 @@ export function renderVideoBackgroundLayer(
     });
 
     const fromImg = validSlides[slideState.currentIndex] || validSlides[0];
-    const fromSource =
-      bgFilter.sharpenAmount > 0.04
-        ? getSharpenedImageSource(fromImg, bgFilter.sharpenAmount)
-        : fromImg;
+    const fromPrep = resolveOptimizedImageSource(
+      fromImg,
+      bgFilter.cssFilter,
+      bgFilter.sharpenAmount,
+      width,
+      height
+    );
     const motionTimeSec =
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
         ? opts.bgMotionTimeSec
@@ -2284,10 +2556,13 @@ export function renderVideoBackgroundLayer(
       validSlides[slideState.nextIndex]
     ) {
       const toImg = validSlides[slideState.nextIndex];
-      const toSource =
-        bgFilter.sharpenAmount > 0.04
-          ? getSharpenedImageSource(toImg, bgFilter.sharpenAmount)
-          : toImg;
+      const toPrep = resolveOptimizedImageSource(
+        toImg,
+        bgFilter.cssFilter,
+        bgFilter.sharpenAmount,
+        width,
+        height
+      );
       const toMotion = applyManualTransform(
         computeBackgroundAnimationTransform({
           timeSec: motionTimeSec,
@@ -2302,38 +2577,41 @@ export function renderVideoBackgroundLayer(
         ctx,
         width,
         height,
-        fromSource,
-        fromNaturalWidth: fromImg.width,
-        fromNaturalHeight: fromImg.height,
-        toSource,
-        toNaturalWidth: toImg.width,
-        toNaturalHeight: toImg.height,
+        fromSource: fromPrep.source,
+        fromNaturalWidth: fromPrep.width,
+        fromNaturalHeight: fromPrep.height,
+        toSource: toPrep.source,
+        toNaturalWidth: toPrep.width,
+        toNaturalHeight: toPrep.height,
         fromScale: fromMotion.scale,
         toScale: toMotion.scale,
         fromMotion,
         toMotion,
-        baseFilter: bgFilter.cssFilter,
+        baseFilter: fromPrep.cssFilter,
         progress: slideState.transitionProgress,
         transitionId: slideState.transitionId,
       });
     } else {
       drawMotionTransformedBackground(
         ctx,
-        fromSource,
-        fromImg.width,
-        fromImg.height,
+        fromPrep.source,
+        fromPrep.width,
+        fromPrep.height,
         width,
         height,
-        bgFilter.cssFilter,
+        fromPrep.cssFilter,
         fromMotion
       );
     }
     hasDrawnVisualBg = true;
   } else if (singleFallbackImg) {
-    const imgSource =
-      bgFilter.sharpenAmount > 0.04
-        ? getSharpenedImageSource(singleFallbackImg, bgFilter.sharpenAmount)
-        : singleFallbackImg;
+    const prep = resolveOptimizedImageSource(
+      singleFallbackImg,
+      bgFilter.cssFilter,
+      bgFilter.sharpenAmount,
+      width,
+      height
+    );
     const motionTimeSec =
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
         ? opts.bgMotionTimeSec
@@ -2349,12 +2627,12 @@ export function renderVideoBackgroundLayer(
     );
     drawMotionTransformedBackground(
       ctx,
-      imgSource,
-      singleFallbackImg.width,
-      singleFallbackImg.height,
+      prep.source,
+      prep.width,
+      prep.height,
       width,
       height,
-      bgFilter.cssFilter,
+      prep.cssFilter,
       singleMotion
     );
     hasDrawnVisualBg = true;
@@ -2367,35 +2645,45 @@ export function renderVideoBackgroundLayer(
 
   // Veil OR Black Counter-Backdrop ("Contre-fond noir") to tame bright photos/videos cleanly
   if (hasDrawnVisualBg || opts.bgBlackBackdrop) {
-    const useBlackScrim = Boolean(opts.bgBlackBackdrop) || !isLightSurface;
-    const rawVeil =
-      typeof opts.bgVeilOpacity === 'number'
-        ? Math.max(0, Math.min(0.92, opts.bgVeilOpacity))
-        : isLightSurface
-        ? 0.14
-        : 0.28;
-    const veilAlpha = opts.bgBlackBackdrop ? Math.max(0.25, rawVeil) : rawVeil;
-    if (veilAlpha > 0.005) {
-      ctx.fillStyle = useBlackScrim
-        ? `rgba(0, 0, 0, ${veilAlpha})`
-        : `rgba(255, 255, 255, ${veilAlpha})`;
-      ctx.fillRect(0, 0, width, height);
-    }
-    if (opts.bgBlackBackdrop && typeof ctx.createRadialGradient === 'function') {
-      const cx = width / 2;
-      const cy = height / 2;
-      const scrimGrad = ctx.createRadialGradient(
-        cx,
-        cy,
-        Math.min(width, height) * 0.14,
-        cx,
-        cy,
-        Math.max(width, height) * 0.72
-      );
-      scrimGrad.addColorStop(0, `rgba(0, 0, 0, ${Math.min(0.55, veilAlpha * 0.65).toFixed(2)})`);
-      scrimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
-      ctx.fillStyle = scrimGrad;
-      ctx.fillRect(0, 0, width, height);
+    const cachedScrim = getOrBuildStaticScrimOverlay(width, height, {
+      hasDrawnVisualBg,
+      bgBlackBackdrop: opts.bgBlackBackdrop,
+      isLightSurface,
+      bgVeilOpacity: opts.bgVeilOpacity,
+    });
+    if (cachedScrim) {
+      ctx.drawImage(cachedScrim, 0, 0, width, height);
+    } else {
+      const useBlackScrim = Boolean(opts.bgBlackBackdrop) || !isLightSurface;
+      const rawVeil =
+        typeof opts.bgVeilOpacity === 'number'
+          ? Math.max(0, Math.min(0.92, opts.bgVeilOpacity))
+          : isLightSurface
+          ? 0.14
+          : 0.28;
+      const veilAlpha = opts.bgBlackBackdrop ? Math.max(0.25, rawVeil) : rawVeil;
+      if (veilAlpha > 0.005) {
+        ctx.fillStyle = useBlackScrim
+          ? `rgba(0, 0, 0, ${veilAlpha})`
+          : `rgba(255, 255, 255, ${veilAlpha})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+      if (opts.bgBlackBackdrop && typeof ctx.createRadialGradient === 'function') {
+        const cx = width / 2;
+        const cy = height / 2;
+        const scrimGrad = ctx.createRadialGradient(
+          cx,
+          cy,
+          Math.min(width, height) * 0.14,
+          cx,
+          cy,
+          Math.max(width, height) * 0.72
+        );
+        scrimGrad.addColorStop(0, `rgba(0, 0, 0, ${Math.min(0.55, veilAlpha * 0.65).toFixed(2)})`);
+        scrimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+        ctx.fillStyle = scrimGrad;
+        ctx.fillRect(0, 0, width, height);
+      }
     }
   }
 

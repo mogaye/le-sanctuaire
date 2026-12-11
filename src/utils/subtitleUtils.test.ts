@@ -26,6 +26,7 @@ import {
   serializeSubtitlesToVtt,
   splitScriptIntoReadableChunks,
   splitSubtitleCueAtMidpoint,
+  splitWordStatesIntoBalancedCharLines,
   SUBTITLE_DESIGN_TEMPLATES,
 } from './subtitleUtils';
 
@@ -403,4 +404,71 @@ test('Forced alignment matches exact pasted script to recognized Whisper words w
   assert.ok(unmatchedFallback[0].startSec >= 1.4 && unmatchedFallback[0].endSec <= 5.1);
 });
 
+test('Balanced subtitle splitting avoids 1-word orphans and balances multi-line rows & VAD weights', () => {
+  // 1. Long single clause should split near the middle rather than [maxChars] + [tiny trailing word]
+  const longClause =
+    'Nous rappelons toujours la patience et la gratitude envers notre Createur chaque matin.';
+  const chunks = splitScriptIntoReadableChunks(longClause, 48);
+  assert.equal(chunks.length, 2);
+  assert.ok(chunks[0].length <= 48 && chunks[1].length <= 48);
+  assert.ok(
+    Math.abs(chunks[0].length - chunks[1].length) <= 18,
+    `Expected balanced chunk split, got: ${JSON.stringify(chunks)}`
+  );
+
+  // 2. Weight-aware VAD alignment matches dense script chunks to longer speech segments
+  const weightedScript =
+    'Premiere tres longue phrase remplie de mots importants et profonds pour mediter longuement. Court mot.';
+  const weightedAligned = alignScriptToSpeechSegments(
+    weightedScript,
+    [
+      { startSec: 0.2, endSec: 6.2 }, // 6.0s speech segment
+      { startSec: 6.8, endSec: 8.2 }, // 1.4s speech segment
+    ],
+    8.5,
+    48
+  );
+  assert.ok(weightedAligned.length >= 3);
+  const lastCue = weightedAligned[weightedAligned.length - 1];
+  assert.equal(lastCue.text, 'Court mot.');
+  assert.ok(lastCue.startSec >= 6.75 && lastCue.endSec <= 8.25);
+
+  // 3. Whisper grouping eliminates 1-word orphan trailing cues inside a single sentence
+  const nineWordTokens = [
+    'La',
+    'patience',
+    'eclaire',
+    'toujours',
+    'le',
+    'coeur',
+    'des',
+    'croyants',
+    'sinceres.',
+  ].map((text, idx) => ({
+    text: ` ${text}`,
+    timestamp: [idx * 0.4, idx * 0.4 + 0.35] as [number, number],
+  }));
+  const whisperCues = groupWhisperWordChunksIntoSubtitleCues(nineWordTokens, {
+    maxWordsPerCue: 8,
+    maxCharsPerCue: 46,
+    maxCueDurationSec: 3.0,
+  });
+  assert.equal(whisperCues.length, 2);
+  assert.ok((whisperCues[0].words?.length ?? 0) >= 3);
+  assert.ok((whisperCues[1].words?.length ?? 0) >= 2);
+
+  // 4. Balanced char rows keep two-line display visually even
+  const wordStates = getSubtitleCueWordStates(
+    {
+      id: 'bal_1',
+      startSec: 0,
+      endSec: 4,
+      text: 'Gardez espoir car la lumiere arrive',
+    },
+    1.0
+  );
+  const rows = splitWordStatesIntoBalancedCharLines(wordStates, 24);
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].length >= 2 && rows[1].length >= 2);
+});
 

@@ -16,10 +16,10 @@ function paydunyaApiPlugin(): Plugin {
           req.on('end', async () => {
             try {
               const parsed = JSON.parse(body || '{}');
-              const masterKey = process.env.VITE_PAYDUNYA_MASTER_KEY || 'DbDQF7UZ-eGTd-AvLI-rKX0-TRalACuat69v';
-              const publicKey = process.env.VITE_PAYDUNYA_PUBLIC_KEY || 'live_public_sQarWhJMc6Tgjy1uDroFvTxuSer';
-              const privateKey = process.env.VITE_PAYDUNYA_PRIVATE_KEY || 'live_private_vp0fK771yioUfxI5MUz9pDscnrY';
-              const token = process.env.VITE_PAYDUNYA_TOKEN || 'pBMNpVEEk3jX2VINqMvJ';
+              const masterKey = process.env.VITE_PAYDUNYA_MASTER_KEY || '';
+              const publicKey = process.env.VITE_PAYDUNYA_PUBLIC_KEY || '';
+              const privateKey = process.env.VITE_PAYDUNYA_PRIVATE_KEY || '';
+              const token = process.env.VITE_PAYDUNYA_TOKEN || '';
 
               const paydunyaRes = await fetch('https://app.paydunya.com/api/v1/checkout-invoice/create', {
                 method: 'POST',

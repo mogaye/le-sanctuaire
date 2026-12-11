@@ -1266,19 +1266,62 @@ export async function decodeAudioBufferFromMediaUrl(
 function wrapWordsToMaxChars(text: string, maxChars: number): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
-  const chunks: string[] = [];
-  let current = '';
+  const totalJoinedLen = words.reduce((acc, w, idx) => acc + w.length + (idx > 0 ? 1 : 0), 0);
+  if (totalJoinedLen <= maxChars || words.length === 1) {
+    return [words.join(' ')];
+  }
 
+  // Greedy line count gives an upper bound; try exact balanced DP around ideal line width
+  let greedyLines = 1;
+  let curLen = 0;
   for (const w of words) {
-    const candidate = current ? `${current} ${w}` : w;
-    if (candidate.length <= maxChars) {
-      current = candidate;
+    const add = curLen > 0 ? 1 + w.length : w.length;
+    if (curLen > 0 && curLen + add > maxChars) {
+      greedyLines++;
+      curLen = w.length;
     } else {
-      if (current) chunks.push(current);
-      current = w;
+      curLen += add;
     }
   }
-  if (current) chunks.push(current);
+
+  const n = words.length;
+  const targetWidth = Math.min(maxChars, Math.max(16, Math.round(totalJoinedLen / greedyLines)));
+  const prefixLens = new Array<number>(n + 1).fill(0);
+  for (let i = 0; i < n; i++) {
+    prefixLens[i + 1] = prefixLens[i] + words[i].length;
+  }
+  const lineLen = (i: number, j: number) =>
+    prefixLens[j] - prefixLens[i] + (j - i - 1);
+
+  const INF = 1e12;
+  const dp = new Array<number>(n + 1).fill(INF);
+  const nextIdx = new Array<number>(n + 1).fill(n);
+  dp[n] = 0;
+
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = i + 1; j <= n; j++) {
+      const len = lineLen(i, j);
+      if (len > maxChars && j > i + 1) break;
+      const diff = targetWidth - len;
+      // Extra penalty for single-word lines (unless single long word > target) to avoid orphans
+      const singleWordPenalty = j - i === 1 && len < targetWidth * 0.65 ? 360 : 0;
+      const clauseBonus =
+        j < n && /[,;:]$/.test(words[j - 1]) ? -Math.min(120, targetWidth * 2) : 0;
+      const cost = diff * diff + singleWordPenalty + clauseBonus + dp[j];
+      if (cost < dp[i]) {
+        dp[i] = cost;
+        nextIdx[i] = j;
+      }
+    }
+  }
+
+  const chunks: string[] = [];
+  let cursor = 0;
+  while (cursor < n) {
+    const end = Math.max(cursor + 1, nextIdx[cursor]);
+    chunks.push(words.slice(cursor, end).join(' '));
+    cursor = end;
+  }
   return chunks;
 }
 
@@ -1314,25 +1357,47 @@ export function splitScriptIntoReadableChunks(
         .map((c) => c.trim())
         .filter(Boolean);
 
+      const sentenceChunks: string[] = [];
       let buffer = '';
       for (const clause of clauses) {
         if (clause.length > maxChars) {
           if (buffer) {
-            chunks.push(buffer);
+            sentenceChunks.push(buffer);
             buffer = '';
           }
-          chunks.push(...wrapWordsToMaxChars(clause, maxChars));
+          sentenceChunks.push(...wrapWordsToMaxChars(clause, maxChars));
         } else {
           const joined = buffer ? `${buffer} ${clause}` : clause;
           if (joined.length <= maxChars) {
             buffer = joined;
           } else {
-            if (buffer) chunks.push(buffer);
+            if (buffer) sentenceChunks.push(buffer);
             buffer = clause;
           }
         }
       }
-      if (buffer) chunks.push(buffer);
+      if (buffer) sentenceChunks.push(buffer);
+
+      // Balance adjacent chunks within the same sentence so short trailing fragments aren't orphaned
+      for (let i = sentenceChunks.length - 1; i >= 1; i--) {
+        const cur = sentenceChunks[i];
+        const prev = sentenceChunks[i - 1];
+        const curWords = cur.split(/\s+/).filter(Boolean);
+        const prevWords = prev.split(/\s+/).filter(Boolean);
+        if (curWords.length === 1 && cur.length < Math.round(maxChars * 0.35)) {
+          const combined = `${prev} ${cur}`;
+          if (combined.length <= maxChars) {
+            sentenceChunks.splice(i - 1, 2, combined);
+          } else if (prevWords.length >= 4) {
+            const rebalanced = wrapWordsToMaxChars(combined, maxChars);
+            if (rebalanced.length === 2) {
+              sentenceChunks.splice(i - 1, 2, ...rebalanced);
+            }
+          }
+        }
+      }
+
+      chunks.push(...sentenceChunks);
     }
   }
 
@@ -1383,7 +1448,8 @@ function buildProportionalWordsForChunk(
 
 function splitLongSpeechSegment(
   seg: SpeechSegmentRange,
-  targetChunkSec: number = 4.2
+  targetChunkSec: number = 4.2,
+  valleys?: number[]
 ): SpeechSegmentRange[] {
   const dur = seg.endSec - seg.startSec;
   if (dur <= targetChunkSec * 1.45) {
@@ -1392,12 +1458,23 @@ function splitLongSpeechSegment(
   const count = Math.max(2, Math.round(dur / targetChunkSec));
   const step = dur / count;
   const parts: SpeechSegmentRange[] = [];
+  let cursor = seg.startSec;
   for (let i = 0; i < count; i++) {
-    const s = Number((seg.startSec + i * step).toFixed(3));
-    const e = Number(
-      (i === count - 1 ? seg.endSec : seg.startSec + (i + 1) * step).toFixed(3)
-    );
-    parts.push({ startSec: s, endSec: Math.max(s + 0.15, e) });
+    const s = Number(cursor.toFixed(3));
+    let rawEnd = i === count - 1 ? seg.endSec : seg.startSec + (i + 1) * step;
+    if (i < count - 1 && valleys && valleys.length > 0) {
+      const snapped = findNearestEnergyValley(
+        valleys,
+        rawEnd,
+        s + Math.max(0.4, step * 0.45),
+        seg.endSec - (count - 1 - i) * 0.4,
+        Math.min(0.65, step * 0.32)
+      );
+      if (snapped !== null) rawEnd = snapped;
+    }
+    const e = Number(Math.max(s + 0.15, rawEnd).toFixed(3));
+    parts.push({ startSec: s, endSec: e });
+    cursor = e;
   }
   return parts;
 }
@@ -1423,6 +1500,61 @@ function findNearestEnergyValley(
   return best;
 }
 
+function distributeChunkCountsBalancedByWeight(
+  chunks: string[],
+  segDurations: number[]
+): number[] {
+  const S = segDurations.length;
+  const C = chunks.length;
+  if (S === 0) return [];
+  if (S === 1) return [C];
+
+  const chunkWeights = chunks.map((c) => estimateSpokenChunkWeight(c));
+  const prefixW = new Array<number>(C + 1).fill(0);
+  for (let i = 0; i < C; i++) {
+    prefixW[i + 1] = prefixW[i] + chunkWeights[i];
+  }
+  const totalWeight = Math.max(0.1, prefixW[C]);
+  const totalDur = Math.max(0.2, segDurations.reduce((a, b) => a + b, 0));
+
+  // Monotonic DP: assign contiguous chunk groups [prev..cur) to segment sIdx (at least 1 chunk per segment)
+  const INF = 1e12;
+  const dp: number[][] = Array.from({ length: S + 1 }, () => new Array<number>(C + 1).fill(INF));
+  const parent: number[][] = Array.from({ length: S + 1 }, () => new Array<number>(C + 1).fill(0));
+  dp[0][0] = 0;
+
+  for (let s = 1; s <= S; s++) {
+    const segShare = segDurations[s - 1] / totalDur;
+    const targetW = Math.max(0.5, segShare * totalWeight);
+    const minEnd = s;
+    const maxEnd = C - (S - s);
+
+    for (let endC = minEnd; endC <= maxEnd; endC++) {
+      const minStart = s - 1;
+      const maxStart = endC - 1;
+      for (let startC = minStart; startC <= maxStart; startC++) {
+        if (dp[s - 1][startC] >= INF) continue;
+        const groupW = prefixW[endC] - prefixW[startC];
+        const ratioErr = (groupW - targetW) / targetW;
+        const cost = dp[s - 1][startC] + ratioErr * ratioErr;
+        if (cost < dp[s][endC]) {
+          dp[s][endC] = cost;
+          parent[s][endC] = startC;
+        }
+      }
+    }
+  }
+
+  const counts = new Array<number>(S).fill(1);
+  let curC = C;
+  for (let s = S; s >= 1; s--) {
+    const prevC = parent[s][curC];
+    counts[s - 1] = Math.max(1, curC - prevC);
+    curC = prevC;
+  }
+  return counts;
+}
+
 export function alignScriptToSpeechSegments(
   scriptText: string,
   speechSegments: SpeechSegmentRange[],
@@ -1440,8 +1572,8 @@ export function alignScriptToSpeechSegments(
   if (chunks.length === 0) {
     const baseRanges =
       speechSegments.length > 0
-        ? speechSegments.flatMap((s) => splitLongSpeechSegment(s, 4.5))
-        : splitLongSpeechSegment({ startSec: 0, endSec: safeTotal }, 4);
+        ? speechSegments.flatMap((s) => splitLongSpeechSegment(s, 4.5, valleys))
+        : splitLongSpeechSegment({ startSec: 0, endSec: safeTotal }, 4, valleys);
 
     return sortAndNormalizeSubtitleCues(
       baseRanges.map((seg, idx) => ({
@@ -1453,26 +1585,27 @@ export function alignScriptToSpeechSegments(
     );
   }
 
-  // Case 2: Script provided, no speech regions detected -> weight by spoken syllables & energy valleys
+  // Case 2: Script provided, no speech regions detected -> progressive spoken-weight + energy valleys
   if (speechSegments.length === 0) {
     const weights = chunks.map((c) => estimateSpokenChunkWeight(c));
-    const sumWeights = weights.reduce((a, b) => a + b, 0);
     let cursor = 0;
     const cues: SubtitleCue[] = chunks.map((text, idx) => {
-      const sliceDur = (weights[idx] / sumWeights) * safeTotal;
+      const remainingWeight = weights.slice(idx).reduce((a, b) => a + b, 0);
+      const remainingSpan = Math.max(0.25 * (chunks.length - idx), safeTotal - cursor);
+      const sliceDur = (weights[idx] / Math.max(0.1, remainingWeight)) * remainingSpan;
       const startSec = Number(cursor.toFixed(3));
       let rawEnd = idx === chunks.length - 1 ? safeTotal : cursor + sliceDur;
       if (idx < chunks.length - 1 && valleys && valleys.length > 0) {
         const snapped = findNearestEnergyValley(
           valleys,
           rawEnd,
-          startSec + 0.35,
+          startSec + Math.max(0.3, sliceDur * 0.45),
           safeTotal - (chunks.length - 1 - idx) * 0.25,
           0.55
         );
         if (snapped !== null) rawEnd = snapped;
       }
-      const endSec = Number(Math.max(startSec + 0.25, rawEnd).toFixed(3));
+      const endSec = Number(Math.max(startSec + 0.25, Math.min(safeTotal, rawEnd)).toFixed(3));
       cursor = endSec;
       return {
         id: createSubtitleCueId(),
@@ -1485,7 +1618,7 @@ export function alignScriptToSpeechSegments(
     return sortAndNormalizeSubtitleCues(cues);
   }
 
-  // Case 3: Align script chunks across detected VAD speech segments
+  // Case 3: Align script chunks across detected VAD speech segments balanced by spoken syllable weight
   const targetSegments = speechSegments.map((s) => ({ ...s }));
   if (chunks.length < targetSegments.length) {
     while (targetSegments.length > chunks.length && targetSegments.length > 1) {
@@ -1506,24 +1639,7 @@ export function alignScriptToSpeechSegments(
   }
 
   const segDurations = targetSegments.map((s) => Math.max(0.2, s.endSec - s.startSec));
-  const totalSpeechDur = segDurations.reduce((a, b) => a + b, 0);
-  const counts = new Array(targetSegments.length).fill(1);
-  let remaining = chunks.length - targetSegments.length;
-
-  if (remaining > 0) {
-    const exactExtras = segDurations.map((d) => (d / totalSpeechDur) * remaining);
-    const floorExtras = exactExtras.map((v) => Math.floor(v));
-    for (let i = 0; i < targetSegments.length; i++) {
-      counts[i] += floorExtras[i];
-      remaining -= floorExtras[i];
-    }
-    const remainders = exactExtras
-      .map((v, i) => ({ i, rem: v - floorExtras[i] }))
-      .sort((a, b) => b.rem - a.rem);
-    for (let k = 0; k < remaining; k++) {
-      counts[remainders[k % remainders.length].i] += 1;
-    }
-  }
+  const counts = distributeChunkCountsBalancedByWeight(chunks, segDurations);
 
   const aligned: SubtitleCue[] = [];
   let chunkCursor = 0;
@@ -1535,7 +1651,6 @@ export function alignScriptToSpeechSegments(
     chunkCursor += count;
 
     const segWeights = segChunks.map((c) => estimateSpokenChunkWeight(c));
-    const totalW = segWeights.reduce((a, b) => a + b, 0);
     const segDur = Math.max(0.25, seg.endSec - seg.startSec);
     let innerCursor = seg.startSec;
 
@@ -2200,32 +2315,139 @@ interface WrappedWordLine {
   totalWidth: number;
 }
 
+export function splitWordStatesIntoBalancedCharLines(
+  wordStates: SubtitleWordState[],
+  maxCharsPerLine: number,
+  uppercase: boolean = false
+): SubtitleWordState[][] {
+  if (wordStates.length === 0) return [];
+  const safeMax = Math.max(14, Math.round(maxCharsPerLine));
+  const texts = wordStates.map((w) => (uppercase ? w.text.toUpperCase() : w.text));
+  const n = texts.length;
+  const totalLen = texts.reduce((acc, t, idx) => acc + t.length + (idx > 0 ? 1 : 0), 0);
+  if (totalLen <= safeMax || n === 1) {
+    return [wordStates];
+  }
+
+  let greedyLines = 1;
+  let curLen = 0;
+  for (const t of texts) {
+    const add = curLen > 0 ? 1 + t.length : t.length;
+    if (curLen > 0 && curLen + add > safeMax) {
+      greedyLines++;
+      curLen = t.length;
+    } else {
+      curLen += add;
+    }
+  }
+
+  const targetWidth = Math.min(safeMax, Math.max(12, totalLen / greedyLines));
+  const prefix = new Array<number>(n + 1).fill(0);
+  for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + texts[i].length;
+  const lineLen = (i: number, j: number) => prefix[j] - prefix[i] + (j - i - 1);
+
+  const INF = 1e12;
+  const dp = new Array<number>(n + 1).fill(INF);
+  const nextIdx = new Array<number>(n + 1).fill(n);
+  dp[n] = 0;
+
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = i + 1; j <= n; j++) {
+      const len = lineLen(i, j);
+      if (len > safeMax && j > i + 1) break;
+      const diff = targetWidth - len;
+      const orphanPenalty = j - i === 1 && len < targetWidth * 0.62 ? 280 : 0;
+      const cost = diff * diff + orphanPenalty + dp[j];
+      if (cost < dp[i]) {
+        dp[i] = cost;
+        nextIdx[i] = j;
+      }
+    }
+  }
+
+  const lines: SubtitleWordState[][] = [];
+  let cursor = 0;
+  while (cursor < n) {
+    const end = Math.max(cursor + 1, nextIdx[cursor]);
+    lines.push(wordStates.slice(cursor, end));
+    cursor = end;
+  }
+  return lines;
+}
+
 function wrapWordStatesToCanvasLines(
   ctx: CanvasRenderingContext2D,
   wordStates: SubtitleWordState[],
   maxWidth: number,
   uppercase: boolean
 ): WrappedWordLine[] {
+  const n = wordStates.length;
+  if (n === 0) return [];
   const spaceW = ctx.measureText(' ').width;
-  const lines: WrappedWordLine[] = [];
-  let currentWords: Array<SubtitleWordState & { width: number }> = [];
-  let currentW = 0;
-
-  for (const w of wordStates) {
+  const measured = wordStates.map((w) => {
     const displayText = uppercase ? w.text.toUpperCase() : w.text;
-    const wordW = ctx.measureText(displayText).width;
-    const needed = currentWords.length > 0 ? spaceW + wordW : wordW;
-    if (currentWords.length > 0 && currentW + needed > maxWidth) {
-      lines.push({ words: currentWords, totalWidth: currentW });
-      currentWords = [{ ...w, text: displayText, width: wordW }];
-      currentW = wordW;
+    return {
+      ...w,
+      text: displayText,
+      width: ctx.measureText(displayText).width,
+    };
+  });
+
+  const prefixW = new Array<number>(n + 1).fill(0);
+  for (let i = 0; i < n; i++) {
+    prefixW[i + 1] = prefixW[i] + measured[i].width;
+  }
+  const lineWidth = (i: number, j: number) =>
+    prefixW[j] - prefixW[i] + Math.max(0, j - i - 1) * spaceW;
+
+  const fullWidth = lineWidth(0, n);
+  if (fullWidth <= maxWidth || n === 1) {
+    return [{ words: measured, totalWidth: fullWidth }];
+  }
+
+  // Greedy line count establishes target line count; balanced DP keeps lines visually even
+  let greedyLines = 1;
+  let curW = 0;
+  for (let i = 0; i < n; i++) {
+    const w = measured[i].width;
+    const needed = curW > 0 ? spaceW + w : w;
+    if (curW > 0 && curW + needed > maxWidth) {
+      greedyLines++;
+      curW = w;
     } else {
-      currentWords.push({ ...w, text: displayText, width: wordW });
-      currentW += needed;
+      curW += needed;
     }
   }
-  if (currentWords.length > 0) {
-    lines.push({ words: currentWords, totalWidth: currentW });
+
+  const targetW = Math.min(maxWidth, fullWidth / greedyLines);
+  const INF = 1e15;
+  const dp = new Array<number>(n + 1).fill(INF);
+  const nextIdx = new Array<number>(n + 1).fill(n);
+  dp[n] = 0;
+
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = i + 1; j <= n; j++) {
+      const w = lineWidth(i, j);
+      if (w > maxWidth && j > i + 1) break;
+      const diff = targetW - w;
+      const orphanPenalty = j - i === 1 && w < targetW * 0.58 ? targetW * targetW * 0.45 : 0;
+      const cost = diff * diff + orphanPenalty + dp[j];
+      if (cost < dp[i]) {
+        dp[i] = cost;
+        nextIdx[i] = j;
+      }
+    }
+  }
+
+  const lines: WrappedWordLine[] = [];
+  let cursor = 0;
+  while (cursor < n) {
+    const end = Math.max(cursor + 1, nextIdx[cursor]);
+    lines.push({
+      words: measured.slice(cursor, end),
+      totalWidth: lineWidth(cursor, end),
+    });
+    cursor = end;
   }
   return lines;
 }
@@ -2931,6 +3153,63 @@ export function groupWhisperWordChunksIntoSubtitleCues(
     }
   }
   flushCue();
+
+  // Rebalance 1-word orphan trailing cues caused by greedy maxWords/maxChars/duration cutoffs
+  for (let i = 1; i < cues.length; i++) {
+    const prev = cues[i - 1];
+    const cur = cues[i];
+    const prevWords = prev.words ? [...prev.words] : [];
+    const curWords = cur.words ? [...cur.words] : [];
+    if (curWords.length !== 1 || prevWords.length < 3) continue;
+
+    const pauseBetween = cur.startSec - prev.endSec;
+    const prevEndsSentence = /[.!?…؛؟]$/.test(prev.text.trim());
+    if (prevEndsSentence || pauseBetween >= pauseSplitSec) continue;
+
+    const combinedText = `${prev.text} ${cur.text}`.trim();
+    const combinedDur = cur.endSec - prev.startSec;
+    if (
+      combinedText.length <= maxCharsPerCue + 8 &&
+      prevWords.length + curWords.length <= maxWordsPerCue + 1 &&
+      combinedDur <= maxCueDurationSec + 0.6
+    ) {
+      prev.text = combinedText;
+      prev.endSec = cur.endSec;
+      prev.words = [...prevWords, ...curWords];
+      cues.splice(i, 1);
+      i--;
+      continue;
+    }
+
+    // Borrow last word(s) from previous cue to make two balanced cues instead of [8 words] + [1 word]
+    const prevLast = prevWords[prevWords.length - 1];
+    if (prevWords.length >= 4 && !/[,;:]$/.test(prevLast.text)) {
+      const moveCount = prevWords.length >= 6 ? 2 : 1;
+      const moved = prevWords.splice(prevWords.length - moveCount, moveCount);
+      const nextWords = [...moved, ...curWords];
+      const nextText = nextWords
+        .map((w) => w.text)
+        .join(' ')
+        .replace(/\s+([.,!?;:…])/g, '$1')
+        .replace(/(['’])\s+/g, '$1')
+        .trim();
+      const prevTextNew = prevWords
+        .map((w) => w.text)
+        .join(' ')
+        .replace(/\s+([.,!?;:…])/g, '$1')
+        .replace(/(['’])\s+/g, '$1')
+        .trim();
+
+      if (nextText.length <= maxCharsPerCue + 4 && prevWords.length >= 2) {
+        prev.words = prevWords;
+        prev.text = prevTextNew;
+        prev.endSec = Number(Math.max(prev.startSec + 0.25, prevWords[prevWords.length - 1].endSec).toFixed(3));
+        cur.words = nextWords;
+        cur.text = nextText;
+        cur.startSec = Number(Math.max(prev.endSec, nextWords[0].startSec).toFixed(3));
+      }
+    }
+  }
 
   // Prevent sequential overlap between adjacent Whisper cues
   for (let i = 1; i < cues.length; i++) {

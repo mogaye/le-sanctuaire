@@ -2132,7 +2132,11 @@ async function startServer() {
         await execFileAsync(
           'ffmpeg',
           [
+            '-loglevel',
+            'warning',
             '-y',
+            '-threads',
+            '0',
             '-i',
             inputPath,
             '-c:v',
@@ -2157,7 +2161,7 @@ async function startServer() {
             '+faststart',
             outputPath,
           ],
-          { maxBuffer: 64 * 1024 * 1024 }
+          { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 }
         );
 
         const outData = await fs.readFile(outputPath);
@@ -2215,7 +2219,11 @@ async function startServer() {
         await execFileAsync(
           'ffmpeg',
           [
+            '-loglevel',
+            'warning',
             '-y',
+            '-threads',
+            '0',
             '-i',
             videoPath,
             '-i',
@@ -2234,7 +2242,7 @@ async function startServer() {
             '+faststart',
             outputPath,
           ],
-          { maxBuffer: 64 * 1024 * 1024 }
+          { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 }
         );
 
         const outData = await fs.readFile(outputPath);
@@ -2256,17 +2264,23 @@ async function startServer() {
     string,
     { buffer: Buffer; filename: string; mimeType: string; expiresAt: number }
   >();
+  const MAX_STAGED_TOTAL_BYTES = 512 * 1024 * 1024;
 
   const pruneStagedDownloads = () => {
     const now = Date.now();
+    let totalBytes = 0;
     for (const [key, entry] of stagedVideoDownloads.entries()) {
       if (entry.expiresAt <= now) {
         stagedVideoDownloads.delete(key);
+      } else {
+        totalBytes += entry.buffer.length;
       }
     }
-    while (stagedVideoDownloads.size > 24) {
+    while (stagedVideoDownloads.size > 24 || totalBytes > MAX_STAGED_TOTAL_BYTES) {
       const oldestKey = stagedVideoDownloads.keys().next().value;
       if (!oldestKey) break;
+      const oldestEntry = stagedVideoDownloads.get(oldestKey);
+      totalBytes -= oldestEntry?.buffer.length || 0;
       stagedVideoDownloads.delete(oldestKey);
     }
   };
@@ -2336,22 +2350,22 @@ async function startServer() {
       const masterKey = (
         process.env.PAYDUNYA_MASTER_KEY ||
         process.env.VITE_DUNYAPAY_MASTER_KEY ||
-        'wQzk9ZwR-Qq9m-4hD0-b55F-c49238295f71'
+        ''
       ).trim();
       const publicKey = (
         process.env.PAYDUNYA_PUBLIC_KEY ||
         process.env.VITE_DUNYAPAY_PUBLIC_KEY ||
-        'live_public_d8A0W4p68G7c8fD2L1C0M9B4K3J'
+        ''
       ).trim();
       const privateKey = (
         process.env.PAYDUNYA_PRIVATE_KEY ||
         process.env.VITE_DUNYAPAY_PRIVATE_KEY ||
-        'live_private_p9L8K7J6H5G4F3D2S1A0Q9W8E7R'
+        ''
       ).trim();
       const token = (
         process.env.PAYDUNYA_TOKEN ||
         process.env.VITE_DUNYAPAY_TOKEN ||
-        'n7M6B5V4C3X2Z1L0K9J8'
+        ''
       ).trim();
 
       const response = await fetch('https://app.paydunya.com/api/v1/checkout-invoice/create', {

@@ -8,6 +8,7 @@ import {
   getSubtitleCueWordStates,
   normalizeSubtitleStyle,
   serializeSubtitlesToVtt,
+  splitWordStatesIntoBalancedCharLines,
 } from '../../utils/subtitleUtils';
 
 interface SubtitleOverlayLayerProps {
@@ -93,6 +94,12 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
     return activeCues.flatMap((c) => getSubtitleCueWordStates(c, currentTimeSec));
   }, [interimText, activeCues, currentTimeSec]);
 
+  const balancedLines = useMemo(() => {
+    const baseChars = style.fontSize === 'lg' ? 28 : style.fontSize === 'sm' ? 40 : 34;
+    const maxCharsPerLine = compactStage ? Math.round(baseChars * 0.88) : baseChars;
+    return splitWordStatesIntoBalancedCharLines(wordStates, maxCharsPerLine, style.uppercase);
+  }, [wordStates, style.fontSize, style.uppercase, compactStage]);
+
   const isOutlineOnly = style.contrast === 'outline' || tpl.bgColor === 'transparent';
   const isKaraokeMode =
     style.animationStyle === 'karaoke_highlight' ||
@@ -152,6 +159,12 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
       ? { top: `${Math.max(4, Math.min(34, style.verticalOffsetPct))}%` }
       : { bottom: `${Math.max(4, Math.min(34, style.verticalOffsetPct))}%` };
 
+  const effectiveWordTextColor =
+    isOutlineOnly &&
+    (style.textColor === '#0F172A' || style.textColor === '#111827')
+      ? '#FFFFFF'
+      : style.textColor;
+
   return (
     <div
       data-testid="studio-subtitle-overlay-layer"
@@ -192,47 +205,48 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
               className="absolute left-0 top-0 bottom-0 w-1"
             />
           )}
-          <span className="inline-flex flex-wrap items-center justify-center gap-x-[0.3em] gap-y-0.5">
-            {wordStates.map((w, idx) => {
-              const highlight = isKaraokeMode && w.isActive;
-              const isPast = style.animationStyle === 'karaoke_fill' && w.isPast;
-              const isKaraokeBlock = highlight && style.animationStyle === 'karaoke_highlight';
-              const isPop = highlight && style.animationStyle === 'pop';
+          <span className="inline-flex flex-col items-center gap-y-0.5">
+            {balancedLines.map((lineWords, lineIdx) => (
+              <span
+                key={`line-${lineIdx}`}
+                className="inline-flex flex-wrap items-center justify-center gap-x-[0.3em] gap-y-0.5"
+              >
+                {lineWords.map((w, idx) => {
+                  const highlight = isKaraokeMode && w.isActive;
+                  const isPast = style.animationStyle === 'karaoke_fill' && w.isPast;
+                  const isKaraokeBlock = highlight && style.animationStyle === 'karaoke_highlight';
+                  const isPop = highlight && style.animationStyle === 'pop';
 
-              const effectiveWordTextColor =
-                isOutlineOnly &&
-                (style.textColor === '#0F172A' || style.textColor === '#111827')
-                  ? '#FFFFFF'
-                  : style.textColor;
-
-              return (
-                <span
-                  key={`${w.text}-${idx}`}
-                  style={{
-                    color: isKaraokeBlock
-                      ? '#FFFFFF'
-                      : highlight
-                      ? style.accentColor
-                      : effectiveWordTextColor,
-                    backgroundColor: isKaraokeBlock ? style.accentColor : 'transparent',
-                    opacity:
-                      style.animationStyle === 'karaoke_fill' && !highlight && !isPast
-                        ? 0.78
-                        : 1,
-                    transform: isPop ? 'scale(1.1)' : 'scale(1)',
-                    textShadow:
-                      tpl.shadowGlow && highlight
-                        ? `0 0 10px ${style.accentColor}`
-                        : undefined,
-                  }}
-                  className={`inline-block rounded-md transition-transform duration-100 ${
-                    isKaraokeBlock ? 'px-1.5 py-0.25 shadow-sm' : ''
-                  }`}
-                >
-                  {w.text}
-                </span>
-              );
-            })}
+                  return (
+                    <span
+                      key={`${lineIdx}-${w.text}-${idx}`}
+                      style={{
+                        color: isKaraokeBlock
+                          ? '#FFFFFF'
+                          : highlight
+                          ? style.accentColor
+                          : effectiveWordTextColor,
+                        backgroundColor: isKaraokeBlock ? style.accentColor : 'transparent',
+                        opacity:
+                          style.animationStyle === 'karaoke_fill' && !highlight && !isPast
+                            ? 0.78
+                            : 1,
+                        transform: isPop ? 'scale(1.1)' : 'scale(1)',
+                        textShadow:
+                          tpl.shadowGlow && highlight
+                            ? `0 0 10px ${style.accentColor}`
+                            : undefined,
+                      }}
+                      className={`inline-block rounded-md transition-transform duration-100 ${
+                        isKaraokeBlock ? 'px-1.5 py-0.25 shadow-sm' : ''
+                      }`}
+                    >
+                      {w.text}
+                    </span>
+                  );
+                })}
+              </span>
+            ))}
           </span>
         </div>
       )}
