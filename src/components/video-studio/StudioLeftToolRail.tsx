@@ -1,46 +1,32 @@
 import React from 'react';
 import {
   ArrowLeftRight,
-  AudioLines,
   BookOpen,
   Captions,
-  Clock,
   Film,
-  Image as ImageIcon,
   Layers,
   Palette,
   Play,
   Sliders,
   Sparkles,
-  Star,
-  Upload,
-  Wand2,
 } from 'lucide-react';
 
 export type StudioLeftToolId =
   | 'content'
   | 'media'
-  | 'model_text'
+  | 'layers'
+  | 'presets_lut'
   | 'color'
   | 'effects'
   | 'subtitles'
-  | 'logo_overlay'
-  | 'audio_pace'
-  | 'presets_lut'
   | 'transitions'
-  | 'animations'
-  | 'my_media'
-  | 'library'
-  | 'favorites'
-  | 'recent';
+  | 'animations';
 
 interface StudioLeftToolRailProps {
   activeTool: StudioLeftToolId;
   onSelectTool: (tool: StudioLeftToolId) => void;
   subtitleCount: number;
   allMediaCount: number;
-  customMediaCount: number;
-  favoritesCount: number;
 }
 
 interface ToolDef {
@@ -57,8 +43,6 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
   onSelectTool,
   subtitleCount,
   allMediaCount,
-  customMediaCount,
-  favoritesCount,
 }) => {
   const groups: Array<{ title: string; items: ToolDef[] }> = [
     {
@@ -80,11 +64,16 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
           icon: Film,
         },
         {
-          id: 'model_text',
-          label: 'Modèle & Texte',
-          shortcut: 'T',
-          testId: 'studio-jump-style-bg-btn',
+          id: 'layers',
+          label: 'Calques',
+          shortcut: 'L',
           icon: Layers,
+        },
+        {
+          id: 'presets_lut',
+          label: 'Réglages',
+          shortcut: 'E',
+          icon: Sliders,
         },
         {
           id: 'color',
@@ -96,6 +85,7 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
           id: 'effects',
           label: 'Effets',
           shortcut: 'F',
+          testId: 'studio-jump-style-bg-btn',
           icon: Sparkles,
         },
         {
@@ -105,27 +95,11 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
           badge: subtitleCount > 0 ? subtitleCount : undefined,
           icon: Captions,
         },
-        {
-          id: 'logo_overlay',
-          label: 'Logo & Overlay',
-          icon: ImageIcon,
-        },
-        {
-          id: 'audio_pace',
-          label: 'Audio & Rythme',
-          icon: AudioLines,
-        },
       ],
     },
     {
       title: 'Créatif',
       items: [
-        {
-          id: 'presets_lut',
-          label: 'Presets / LUTs',
-          shortcut: 'E',
-          icon: Wand2,
-        },
         {
           id: 'transitions',
           label: 'Transitions',
@@ -138,41 +112,9 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
         },
       ],
     },
-    {
-      title: 'Assets',
-      items: [
-        {
-          id: 'my_media',
-          label: 'Mes médias',
-          badge: customMediaCount > 0 ? customMediaCount : undefined,
-          icon: Upload,
-        },
-        {
-          id: 'library',
-          label: 'Bibliothèque',
-          icon: Sliders,
-        },
-        {
-          id: 'favorites',
-          label: 'Favoris',
-          badge: favoritesCount > 0 ? favoritesCount : undefined,
-          icon: Star,
-        },
-        {
-          id: 'recent',
-          label: 'Récents',
-          icon: Clock,
-        },
-      ],
-    },
   ];
 
-  const mobileFlatItems: ToolDef[] = [
-    ...groups[0].items.slice(0, 6),
-    groups[1].items[0],
-    groups[2].items[0],
-    groups[2].items[1],
-  ];
+  const mobileFlatItems: ToolDef[] = [...groups[0].items, ...groups[1].items];
 
   return (
     <>

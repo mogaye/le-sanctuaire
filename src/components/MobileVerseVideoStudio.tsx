@@ -1804,13 +1804,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     (tool: StudioLeftToolId) => {
       setLeftTool(tool);
       setIsInspectorCollapsed(false);
-      if (tool === 'content' || tool === 'audio_pace') {
+      if (tool === 'content') {
         setActiveTab('verses_audio');
         setRightTab('content');
       } else if (tool === 'media') {
         setActiveTab('style_bg');
         setRightTab('media');
         setBottomBrowserTab('media');
+      } else if (tool === 'layers') {
+        setActiveTab('style_bg');
+        setRightTab('layers');
       } else if (tool === 'color') {
         setActiveTab('style_bg');
         setRightTab('color');
@@ -1820,12 +1823,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       } else if (tool === 'subtitles') {
         setActiveTab('style_bg');
         setRightTab('subtitles');
-      } else if (tool === 'model_text' || tool === 'effects' || tool === 'logo_overlay') {
+      } else if (tool === 'effects') {
         setActiveTab('style_bg');
         setRightTab('effects');
-        if (tool === 'logo_overlay') {
-          setIsCustomOverlayOpen(true);
-        }
       } else if (tool === 'transitions') {
         setActiveTab('style_bg');
         setRightTab('media');
@@ -1834,26 +1834,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setActiveTab('style_bg');
         setRightTab('media');
         setBottomBrowserTab('effects');
-      } else if (tool === 'my_media') {
-        setActiveTab('style_bg');
-        setRightTab('media');
-        setBottomBrowserTab('media');
-        setBgFilter('custom');
-      } else if (tool === 'library') {
-        setActiveTab('style_bg');
-        setRightTab('media');
-        setBottomBrowserTab('media');
-        setBgFilter('all');
-      } else if (tool === 'favorites') {
-        setActiveTab('style_bg');
-        setRightTab('media');
-        setBottomBrowserTab('media');
-        setBgFilter('favorites');
-      } else if (tool === 'recent') {
-        setActiveTab('style_bg');
-        setRightTab('media');
-        setBottomBrowserTab('media');
-        setBgFilter('recent');
       }
       scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -4430,9 +4410,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         const k = ev.key.toLowerCase();
         if (k === 'v') handleSelectLeftTool('content');
         else if (k === 'm') handleSelectLeftTool('media');
-        else if (k === 't') handleSelectLeftTool('model_text');
+        else if (k === 'l') handleSelectLeftTool('layers');
         else if (k === 'c') handleSelectLeftTool('color');
-        else if (k === 'f') handleSelectLeftTool('effects');
+        else if (k === 'f' || k === 't') handleSelectLeftTool('effects');
         else if (k === 's') handleSelectLeftTool('subtitles');
         else if (k === 'e') handleSelectLeftTool('presets_lut');
       }
@@ -4573,8 +4553,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           onSelectTool={handleSelectLeftTool}
           subtitleCount={activeSubtitleCues.length}
           allMediaCount={mediaCounts.all}
-          customMediaCount={customMedia.length}
-          favoritesCount={favoriteBgIds.length}
         />
 
         {/* Zone 3 + Zone 4: Center Monitor Stage + Bottom Timeline & Assets Dock */}
@@ -4803,6 +4781,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   ? 'animations'
                   : 'media'
               );
+            } else if (t === 'adjustments') {
+              setLeftTool('presets_lut');
+            } else {
+              setLeftTool(t);
             }
             scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
           }}
@@ -5028,7 +5010,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           }}
           mediaBrowserProps={{
             browserTab: bottomBrowserTab,
-            onChangeBrowserTab: setBottomBrowserTab,
+            onChangeBrowserTab: (bt) => {
+              setBottomBrowserTab(bt);
+              setLeftTool(
+                bt === 'transitions'
+                  ? 'transitions'
+                  : bt === 'effects'
+                  ? 'animations'
+                  : 'media'
+              );
+            },
             timeline: activeTimeline,
             onSeek: (sec) => handleSeekSimulation(sec, { explicit: true }),
             isQuizMode,
