@@ -81,6 +81,10 @@ import {
 } from './subtitleUtils';
 import type { StudioColorGradingConfig } from './studioColorGrading';
 import type { SerializedExtraAudioTrack } from './studioAmbientAudio';
+import {
+  StudioImageOverlayItem,
+  renderImageOverlaysOnCanvas,
+} from './studioImageOverlays';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -187,6 +191,7 @@ export interface StartBackgroundVideoExportParams {
   subtitleCues?: SubtitleCue[];
   subtitleStyle?: SubtitleStyleConfig;
   extraAudioTracks?: SerializedExtraAudioTrack[];
+  imageOverlays?: StudioImageOverlayItem[];
 }
 
 function isRunningInIframe(): boolean {
@@ -969,6 +974,38 @@ export async function startBackgroundVideoExport(
       ? loadCanvasBackgroundImage(params.customLogoUrl)
       : Promise.resolve(null);
 
+    const activeImageOverlays = Array.isArray(params.imageOverlays)
+      ? params.imageOverlays.filter((ov) => ov && typeof ov.url === 'string' && ov.url.length > 0)
+      : [];
+    const overlayImagesPromise: Promise<Map<string, HTMLImageElement>> =
+      activeImageOverlays.length > 0
+        ? (async () => {
+            const uniqueUrls = Array.from(new Set(activeImageOverlays.map((o) => o.url)));
+            const map = new Map<string, HTMLImageElement>();
+            await Promise.all(
+              uniqueUrls.map(async (origUrl) => {
+                let loadUrl = origUrl;
+                if (origUrl.startsWith('blob:')) {
+                  try {
+                    const res = await fetch(origUrl);
+                    if (res.ok) {
+                      const clonedBlob = await res.blob();
+                      const clonedUrl = URL.createObjectURL(clonedBlob);
+                      activeOwnedMediaBlobUrls.push(clonedUrl);
+                      loadUrl = clonedUrl;
+                    }
+                  } catch {}
+                }
+                const img = await loadCanvasBackgroundImage(loadUrl);
+                if (img && img.width > 0 && img.height > 0) {
+                  map.set(origUrl, img);
+                }
+              })
+            );
+            return map;
+          })()
+        : Promise.resolve(new Map<string, HTMLImageElement>());
+
     const quizThinkSec = clampQuizThinkSec(params.quizThinkSec ?? 5);
     const quizRevealSec = clampQuizRevealSec(params.quizRevealSec ?? 3);
     const quizSoundEnabled = params.quizSoundEnabled !== false;
@@ -1037,14 +1074,16 @@ export async function startBackgroundVideoExport(
           abortCtrl.signal
         );
 
-    const [decodedBase, quizPlan, bgImg, bgSlideshowImages, bgVideo, logoImg] = await Promise.all([
-      audioPromise,
-      quizPlanPromise,
-      bgImgPromise,
-      bgSlideshowPromise,
-      bgVideoPromise,
-      logoImgPromise,
-    ]);
+    const [decodedBase, quizPlan, bgImg, bgSlideshowImages, bgVideo, logoImg, overlayImagesMap] =
+      await Promise.all([
+        audioPromise,
+        quizPlanPromise,
+        bgImgPromise,
+        bgSlideshowPromise,
+        bgVideoPromise,
+        logoImgPromise,
+        overlayImagesPromise,
+      ]);
 
     activeExportBgVideo = bgVideo;
 
@@ -1292,27 +1331,41 @@ export async function startBackgroundVideoExport(
         normalizedSubtitleStyle?.burnIntoExport
     );
 
-    const customRenderFrameFn = shouldBurnSubtitles
-      ? (
-          targetCtx: CanvasRenderingContext2D,
-          tSec: number,
-          effectiveOpts: VideoCanvasRenderOptions
-        ) => {
-          if (baseRenderFrameFn) {
-            baseRenderFrameFn(targetCtx, tSec, effectiveOpts);
-          } else {
-            renderVideoCanvasFrame(targetCtx, layout, exactTimeline, tSec, effectiveOpts);
+    const shouldCompositeOverlays = activeImageOverlays.length > 0;
+    const customRenderFrameFn =
+      shouldBurnSubtitles || shouldCompositeOverlays
+        ? (
+            targetCtx: CanvasRenderingContext2D,
+            tSec: number,
+            effectiveOpts: VideoCanvasRenderOptions
+          ) => {
+            if (baseRenderFrameFn) {
+              baseRenderFrameFn(targetCtx, tSec, effectiveOpts);
+            } else {
+              renderVideoCanvasFrame(targetCtx, layout, exactTimeline, tSec, effectiveOpts);
+            }
+            if (shouldCompositeOverlays) {
+              renderImageOverlaysOnCanvas(
+                targetCtx,
+                activeImageOverlays,
+                overlayImagesMap,
+                tSec,
+                effectiveOpts.width,
+                effectiveOpts.height
+              );
+            }
+            if (shouldBurnSubtitles) {
+              renderSubtitleOverlayOnCanvas(
+                targetCtx,
+                normalizedSubtitleCues,
+                tSec,
+                normalizedSubtitleStyle!,
+                effectiveOpts.width,
+                effectiveOpts.height
+              );
+            }
           }
-          renderSubtitleOverlayOnCanvas(
-            targetCtx,
-            normalizedSubtitleCues,
-            tSec,
-            normalizedSubtitleStyle!,
-            effectiveOpts.width,
-            effectiveOpts.height
-          );
-        }
-      : baseRenderFrameFn;
+        : baseRenderFrameFn;
 
     if (ctx.state !== 'running') {
       await ctx.resume().catch(() => {});

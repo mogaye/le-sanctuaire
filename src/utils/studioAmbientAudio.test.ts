@@ -12,6 +12,7 @@ import {
   generateAmbientTrackWaveformPeaks,
   getAmbientPresetLabel,
   normalizeClipTiming,
+  serializeExtraAudioTrack,
 } from './studioAmbientAudio';
 
 describe('studioAmbientAudio', () => {
@@ -104,17 +105,47 @@ describe('studioAmbientAudio', () => {
     assert.equal(customClip.startSec, 5.0);
     assert.equal(customClip.durationSec, 4.0);
 
-    const sig = computeExtraAudioSignature([
-      {
-        id: 'trk_1',
-        label: 'Piste A2',
-        presetId: 'rain_soft',
-        volumePct: 80,
-        muted: false,
-        clips: [sfxClip, customClip],
-      },
-    ]);
+    const modAmbient = {
+      ...ambClip,
+      voiceEffectId: 'gentle_grave_3' as const,
+      voicePitchSemitones: -2,
+      voiceEffectSegments: [
+        {
+          id: 'seg_1',
+          startSec: 4.0,
+          endSec: 7.5,
+          voiceEffectId: 'deep_bass' as const,
+          voicePitchSemitones: null,
+        },
+      ],
+    };
+    const modSfx = {
+      ...sfxClip,
+      voiceEffectId: 'ultra_deep' as const,
+      voicePitchSemitones: -4,
+    };
+
+    const track = {
+      id: 'trk_1',
+      label: 'Piste A2',
+      presetId: 'rain_soft' as const,
+      volumePct: 80,
+      muted: false,
+      clips: [modSfx, customClip, modAmbient],
+    };
+
+    const sig = computeExtraAudioSignature([track]);
     assert.ok(sig.includes('sfx_vintage_alarm_bell'));
     assert.ok(sig.includes('Mon Son'));
+    assert.ok(sig.includes('gentle_grave_3'));
+    assert.ok(sig.includes('ultra_deep'));
+    assert.ok(sig.includes('4.00-7.50:deep_bass'));
+
+    const serialized = serializeExtraAudioTrack(track);
+    assert.equal(serialized.clips?.length, 3);
+    assert.equal(serialized.clips?.[0].voiceEffectId, 'ultra_deep');
+    assert.equal(serialized.clips?.[0].voicePitchSemitones, -4);
+    assert.equal(serialized.clips?.[2].voiceEffectId, 'gentle_grave_3');
+    assert.equal(serialized.clips?.[2].voiceEffectSegments?.length, 1);
   });
 });

@@ -6,9 +6,13 @@ import {
 } from './studioSoundEffects';
 import {
   VoiceEffectPresetId,
+  VoiceEffectSegment,
+  applyVoiceEffectTimelineToChannels,
   applyVoiceEffectToChannels,
   isVoiceEffectNeutral,
   normalizeVoiceEffectPresetId,
+  normalizeVoiceEffectSegments,
+  serializeVoiceEffectSegments,
 } from './studioVoiceEffects';
 
 export type AmbientSoundPresetId =
@@ -72,6 +76,7 @@ export interface StudioAudioClip {
   peaks?: number[];
   voiceEffectId?: VoiceEffectPresetId;
   voicePitchSemitones?: number | null;
+  voiceEffectSegments?: VoiceEffectSegment[];
 }
 
 export interface StudioExtraAudioTrack {
@@ -104,6 +109,7 @@ export interface SerializedExtraAudioClip {
   sampleRate?: number;
   voiceEffectId?: VoiceEffectPresetId;
   voicePitchSemitones?: number | null;
+  voiceEffectSegments?: VoiceEffectSegment[];
 }
 
 export interface SerializedExtraAudioTrack {
@@ -269,6 +275,10 @@ export function serializeExtraAudioTrack(
       sampleRate: c.sampleRate,
       voiceEffectId: c.voiceEffectId,
       voicePitchSemitones: c.voicePitchSemitones,
+      voiceEffectSegments:
+        Array.isArray(c.voiceEffectSegments) && c.voiceEffectSegments.length > 0
+          ? normalizeVoiceEffectSegments(c.voiceEffectSegments)
+          : undefined,
     })),
     channels: track.customChannels,
     sampleRate: track.customSampleRate,
@@ -283,7 +293,7 @@ export function computeExtraAudioSignature(tracks: StudioExtraAudioTrack[]): str
       const clipSig = clips
         .map(
           (c) =>
-            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:v${c.volumePct}:m${c.muted ? 1 : 0}:l${c.loop ? 1 : 0}:fx${c.voiceEffectId || 'original'}:${c.voicePitchSemitones ?? ''}`
+            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:v${c.volumePct}:m${c.muted ? 1 : 0}:l${c.loop ? 1 : 0}:fx${c.voiceEffectId || 'original'}:${c.voicePitchSemitones ?? ''}:seg[${serializeVoiceEffectSegments(c.voiceEffectSegments)}]`
         )
         .join(',');
       return `${t.id}:${t.presetId}:v${t.volumePct}:m${t.muted ? 1 : 0}[${clipSig}]`;
@@ -538,6 +548,94 @@ export interface ExtraAudioPlaybackController {
   updateClipGain: (clipId: string, volumePct: number, muted: boolean) => void;
 }
 
+function buildClipRelativeVoiceSegments(
+  clip: SerializedExtraAudioClip,
+  includeTrimOffset: boolean
+): VoiceEffectSegment[] {
+  if (!Array.isArray(clip.voiceEffectSegments) || clip.voiceEffectSegments.length === 0) {
+    return [];
+  }
+  const clipStart = Math.max(0, clip.startSec || 0);
+  const clipEnd = clipStart + Math.max(0.05, clip.durationSec || 0.05);
+  const trimOffset = includeTrimOffset ? Math.max(0, clip.trimStartSec || 0) : 0;
+  const out: VoiceEffectSegment[] = [];
+  for (const seg of clip.voiceEffectSegments) {
+    if (!seg) continue;
+    const overlapStart = Math.max(clipStart, seg.startSec);
+    const overlapEnd = Math.min(clipEnd, seg.endSec);
+    if (overlapEnd - overlapStart <= 0.04) continue;
+    out.push({
+      ...seg,
+      startSec: Number(((overlapStart - clipStart) + trimOffset).toFixed(3)),
+      endSec: Number(((overlapEnd - clipStart) + trimOffset).toFixed(3)),
+    });
+  }
+  return out;
+}
+
+function tileChannelsToDuration(
+  srcChannels: Float32Array[],
+  sampleRate: number,
+  targetDurationSec: number,
+  trimStartSec = 0
+): Float32Array[] {
+  const safeRate = Math.max(8000, Math.round(sampleRate || 44100));
+  const targetLen = Math.max(1, Math.round(Math.min(300, Math.max(0.15, targetDurationSec)) * safeRate));
+  const srcLen = srcChannels[0]?.length || 1;
+  const trimSamples = Math.max(0, Math.round(Math.max(0, trimStartSec) * safeRate)) % srcLen;
+  return srcChannels.map((src) => {
+    const out = new Float32Array(targetLen);
+    for (let i = 0; i < targetLen; i++) {
+      out[i] = src[(trimSamples + i) % srcLen];
+    }
+    return out;
+  });
+}
+
+function createModulatedLoopingAmbientBuffer(
+  ctx: BaseAudioContext,
+  presetId: AmbientSoundPresetId,
+  fxId: VoiceEffectPresetId,
+  pitchSemitones?: number | null
+): AudioBuffer {
+  const rate = ctx.sampleRate || 44100;
+  const loopSec = 6;
+  const padSec = 1;
+  const { ch0, ch1 } = generateAmbientLoopSamples(presetId, rate, loopSec);
+  const loopLen = ch0.length;
+  const padLen = Math.min(loopLen, Math.round(rate * padSec));
+  const totalLen = loopLen + padLen * 2;
+  const padL = new Float32Array(totalLen);
+  const padR = new Float32Array(totalLen);
+  padL.set(ch0.subarray(loopLen - padLen), 0);
+  padR.set(ch1.subarray(loopLen - padLen), 0);
+  padL.set(ch0, padLen);
+  padR.set(ch1, padLen);
+  padL.set(ch0.subarray(0, padLen), padLen + loopLen);
+  padR.set(ch1.subarray(0, padLen), padLen + loopLen);
+
+  const processed = applyVoiceEffectToChannels([padL, padR], rate, fxId, pitchSemitones);
+  const outL = processed.channels[0].slice(padLen, padLen + loopLen);
+  const outR = (processed.channels[1] || processed.channels[0]).slice(padLen, padLen + loopLen);
+
+  // Smooth boundary crossfade so loop=true never clicks
+  const xfade = Math.min(Math.floor(loopLen * 0.1), Math.round(rate * 0.06));
+  const tailL = processed.channels[0].subarray(padLen + loopLen, padLen + loopLen + xfade);
+  const tailR = (processed.channels[1] || processed.channels[0]).subarray(
+    padLen + loopLen,
+    padLen + loopLen + xfade
+  );
+  for (let i = 0; i < Math.min(xfade, tailL.length); i++) {
+    const a = i / Math.max(1, xfade);
+    const fadeIn = Math.sin(a * (Math.PI / 2));
+    const fadeOut = Math.cos(a * (Math.PI / 2));
+    outL[i] = outL[i] * fadeIn + tailL[i] * fadeOut;
+    outR[i] = outR[i] * fadeIn + tailR[i] * fadeOut;
+  }
+
+  return createAudioBufferFromSamples(ctx, [outL, outR], rate);
+}
+
 /**
  * Schedules unlimited extra audio tracks and positioned multi-clips onto either live AudioContext or OfflineAudioContext.
  */
@@ -554,8 +652,8 @@ export function scheduleExtraAudioTracks(
   const allGains: GainNode[] = [];
   const startAt = ctx.currentTime;
 
-  const ambientBufferCache = new Map<AmbientSoundPresetId, AudioBuffer>();
-  const sfxBufferCache = new Map<StudioSfxId, AudioBuffer>();
+  const ambientBufferCache = new Map<string, AudioBuffer>();
+  const sfxBufferCache = new Map<string, AudioBuffer>();
 
   for (const track of tracks) {
     const trackGain = ctx.createGain();
@@ -572,43 +670,164 @@ export function scheduleExtraAudioTracks(
     const clips = resolveSerializedTrackClips(track, totalDurationSec);
     for (const clip of clips) {
       let buffer: AudioBuffer | null = null;
+      let scheduleClip: {
+        startSec: number;
+        durationSec: number;
+        trimStartSec?: number;
+        loop: boolean;
+      } = clip;
+      const fxId = normalizeVoiceEffectPresetId(clip.voiceEffectId);
+      const isFxNeutral = isVoiceEffectNeutral(fxId, clip.voicePitchSemitones);
+      const rawClipSegments = Array.isArray(clip.voiceEffectSegments)
+        ? normalizeVoiceEffectSegments(clip.voiceEffectSegments)
+        : [];
+
       if (clip.kind === 'sfx' && clip.sfxId) {
-        const cached = sfxBufferCache.get(clip.sfxId);
-        if (cached) {
-          buffer = cached;
-        } else {
-          buffer = createSfxAudioBuffer(ctx, clip.sfxId);
-          sfxBufferCache.set(clip.sfxId, buffer);
+        const baseKey = `${clip.sfxId}:base`;
+        let baseBuf = sfxBufferCache.get(baseKey);
+        if (!baseBuf) {
+          baseBuf = createSfxAudioBuffer(ctx, clip.sfxId);
+          sfxBufferCache.set(baseKey, baseBuf);
         }
-      } else if (clip.kind === 'custom' && clip.channels && clip.channels.length > 0) {
-        const rawRate = clip.sampleRate || ctx.sampleRate;
-        const fxId = normalizeVoiceEffectPresetId(clip.voiceEffectId);
-        const processed = isVoiceEffectNeutral(fxId, clip.voicePitchSemitones)
-          ? { channels: clip.channels, sampleRate: rawRate }
-          : applyVoiceEffectToChannels(
-              clip.channels,
-              rawRate,
+        const timelineSegs = buildClipRelativeVoiceSegments(clip, false);
+        if (timelineSegs.length > 0 && clip.loop && clip.durationSec > baseBuf.duration + 0.05) {
+          const srcCh: Float32Array[] = [];
+          for (let c = 0; c < baseBuf.numberOfChannels; c++) {
+            srcCh.push(new Float32Array(baseBuf.getChannelData(c)));
+          }
+          const tiled = tileChannelsToDuration(
+            srcCh,
+            baseBuf.sampleRate,
+            clip.durationSec,
+            clip.trimStartSec
+          );
+          const processed = applyVoiceEffectTimelineToChannels(
+            tiled,
+            baseBuf.sampleRate,
+            fxId,
+            clip.voicePitchSemitones,
+            timelineSegs
+          );
+          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+          scheduleClip = { ...clip, trimStartSec: 0, loop: false };
+        } else if (timelineSegs.length > 0) {
+          const localSegs = buildClipRelativeVoiceSegments(clip, true);
+          const srcCh: Float32Array[] = [];
+          for (let c = 0; c < baseBuf.numberOfChannels; c++) {
+            srcCh.push(new Float32Array(baseBuf.getChannelData(c)));
+          }
+          const processed = applyVoiceEffectTimelineToChannels(
+            srcCh,
+            baseBuf.sampleRate,
+            fxId,
+            clip.voicePitchSemitones,
+            localSegs
+          );
+          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+        } else if (!isFxNeutral) {
+          const fxKey = `${clip.sfxId}:${fxId}:${clip.voicePitchSemitones ?? ''}`;
+          const cachedFx = sfxBufferCache.get(fxKey);
+          if (cachedFx) {
+            buffer = cachedFx;
+          } else {
+            const srcCh: Float32Array[] = [];
+            for (let c = 0; c < baseBuf.numberOfChannels; c++) {
+              srcCh.push(new Float32Array(baseBuf.getChannelData(c)));
+            }
+            const processed = applyVoiceEffectToChannels(
+              srcCh,
+              baseBuf.sampleRate,
               fxId,
               clip.voicePitchSemitones
             );
-        buffer = createAudioBufferFromSamples(
-          ctx,
-          processed.channels,
-          processed.sampleRate
-        );
-      } else if (clip.presetId) {
-        const cached = ambientBufferCache.get(clip.presetId);
-        if (cached) {
-          buffer = cached;
+            buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+            sfxBufferCache.set(fxKey, buffer);
+          }
         } else {
-          buffer = createAmbientAudioBuffer(ctx, clip.presetId, 6);
-          ambientBufferCache.set(clip.presetId, buffer);
+          buffer = baseBuf;
+        }
+      } else if (clip.kind === 'custom' && clip.channels && clip.channels.length > 0) {
+        const rawRate = clip.sampleRate || ctx.sampleRate;
+        const srcDurSec = (clip.channels[0]?.length || 0) / Math.max(8000, rawRate);
+        const timelineSegs = buildClipRelativeVoiceSegments(clip, false);
+        if (timelineSegs.length > 0 && clip.loop && clip.durationSec > srcDurSec + 0.05) {
+          const tiled = tileChannelsToDuration(
+            clip.channels,
+            rawRate,
+            clip.durationSec,
+            clip.trimStartSec
+          );
+          const processed = applyVoiceEffectTimelineToChannels(
+            tiled,
+            rawRate,
+            fxId,
+            clip.voicePitchSemitones,
+            timelineSegs
+          );
+          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+          scheduleClip = { ...clip, trimStartSec: 0, loop: false };
+        } else if (timelineSegs.length > 0) {
+          const localSegs = buildClipRelativeVoiceSegments(clip, true);
+          const processed = applyVoiceEffectTimelineToChannels(
+            clip.channels,
+            rawRate,
+            fxId,
+            clip.voicePitchSemitones,
+            localSegs
+          );
+          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+        } else {
+          const processed = isFxNeutral
+            ? { channels: clip.channels, sampleRate: rawRate }
+            : applyVoiceEffectToChannels(
+                clip.channels,
+                rawRate,
+                fxId,
+                clip.voicePitchSemitones
+              );
+          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+        }
+      } else if (clip.presetId) {
+        const timelineSegs = buildClipRelativeVoiceSegments(clip, false);
+        if (rawClipSegments.length > 0 && timelineSegs.length > 0) {
+          const { ch0, ch1 } = generateAmbientLoopSamples(clip.presetId, ctx.sampleRate, 6);
+          const tiled = tileChannelsToDuration(
+            [ch0, ch1],
+            ctx.sampleRate,
+            clip.durationSec,
+            clip.trimStartSec
+          );
+          const processed = applyVoiceEffectTimelineToChannels(
+            tiled,
+            ctx.sampleRate,
+            fxId,
+            clip.voicePitchSemitones,
+            timelineSegs
+          );
+          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+          scheduleClip = { ...clip, trimStartSec: 0, loop: false };
+        } else {
+          const ambKey = `${clip.presetId}:${fxId}:${clip.voicePitchSemitones ?? ''}`;
+          const cached = ambientBufferCache.get(ambKey);
+          if (cached) {
+            buffer = cached;
+          } else {
+            buffer = isFxNeutral
+              ? createAmbientAudioBuffer(ctx, clip.presetId, 6)
+              : createModulatedLoopingAmbientBuffer(
+                  ctx,
+                  clip.presetId,
+                  fxId,
+                  clip.voicePitchSemitones
+                );
+            ambientBufferCache.set(ambKey, buffer);
+          }
         }
       }
 
       if (!buffer || buffer.duration <= 0.02) continue;
 
-      const plan = computeClipSchedulePlan(clip, buffer.duration, totalDurationSec, offsetSec);
+      const plan = computeClipSchedulePlan(scheduleClip, buffer.duration, totalDurationSec, offsetSec);
       if (!plan) continue;
 
       const clipGain = ctx.createGain();

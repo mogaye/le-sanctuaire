@@ -292,6 +292,7 @@ interface StudioRightInspectorProps {
   activeVoiceIntervals: VoiceAudioInterval[];
   onChangeVoiceIntervals: (ivs: VoiceAudioInterval[]) => void;
   isDecodingVoiceQuranPeaks: boolean;
+  simTimeSec?: number;
   // Design & Effects
   flowMode: VideoTemplateId;
   onChangeFlowMode: (id: VideoTemplateId) => void;
@@ -693,6 +694,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 onCancelScriptSync={props.onCancelScriptSync}
                 scriptSyncStatus={props.scriptSyncStatus}
                 hasCachedAiWords={props.hasCachedAiWords}
+                simTimeSec={props.simTimeSec}
               />
             ) : isQuizMode ? (
               <QuizBuilderPanel
@@ -1167,6 +1169,14 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                       props.onJumpToAudio ? props.onJumpToAudio() : props.onJumpToMedia(),
                     onFocus: () =>
                       props.onJumpToAudio ? props.onJumpToAudio() : props.onJumpToMedia(),
+                  },
+                  {
+                    id: 'image_overlays_layer',
+                    title: 'Images libres sur vidéo',
+                    subtitle: `${props.mediaBrowserProps.imageOverlaysCount || 0} image(s) incrustée(s)`,
+                    visible: (props.mediaBrowserProps.imageOverlaysCount || 0) > 0,
+                    onToggleVisible: props.onJumpToMedia,
+                    onFocus: props.onJumpToMedia,
                   },
                 ].map((layer) => (
                   <div

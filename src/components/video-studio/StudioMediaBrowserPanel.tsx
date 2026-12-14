@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Grid3x3,
+  Image as ImageIcon,
   Layers,
   List,
   Loader2,
@@ -169,13 +170,15 @@ export interface StudioMediaBrowserPanelProps {
     trackId: string | null,
     sfxId: StudioSfxId,
     startSec: number,
-    durationSec?: number
+    durationSec?: number,
+    voiceEffectId?: VoiceEffectPresetId
   ) => void;
   onInsertAmbientClip: (
     trackId: string | null,
     presetId: AmbientSoundPresetId,
     startSec: number,
-    durationSec?: number
+    durationSec?: number,
+    voiceEffectId?: VoiceEffectPresetId
   ) => void;
   onTriggerImportAudio: (
     trackId: string | null,
@@ -184,6 +187,9 @@ export interface StudioMediaBrowserPanelProps {
   ) => void;
   extraAudioImportError?: string | null;
   onClearExtraAudioImportError?: () => void;
+  onTriggerImportImageOverlay?: () => void;
+  onInsertImageOverlay?: (url: string, label: string, startSec?: number) => void;
+  imageOverlaysCount?: number;
 }
 
 export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = ({
@@ -249,6 +255,9 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   onTriggerImportAudio,
   extraAudioImportError,
   onClearExtraAudioImportError,
+  onTriggerImportImageOverlay,
+  onInsertImageOverlay,
+  imageOverlaysCount = 0,
 }) => {
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
@@ -361,22 +370,45 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
       {/* ==================== SUB-TAB: MEDIA ==================== */}
       {browserTab === 'media' &&
         (isQuizMode ? (
-          <StudioCategoryBar
-            id="quiz_bg_picker"
-            title="Choisir le fond animé du quiz"
-            summary={`Fond actif : ${quizBgName}`}
-            icon={Sparkles}
-            isOpen={openCategory === 'quiz_bg_picker'}
-            onToggle={() => toggleCategory('quiz_bg_picker')}
-          >
-            <div className="text-[11px] font-bold text-[#1D4ED8] truncate">
-              Fond actif : {quizBgName}
-            </div>
-            <QuizAnimatedBgPicker
-              selectedBgId={quizBgId}
-              onSelectBgId={onChangeQuizBgId}
-            />
-          </StudioCategoryBar>
+          <div className="space-y-2.5">
+            {onTriggerImportImageOverlay && (
+              <div className="rounded-2xl studio-input-inset p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-[#1F2421]">
+                    Images libres sur la vidéo ({imageOverlaysCount})
+                  </div>
+                  <div className="text-[9.5px] text-[#565C58] truncate">
+                    Placez n’importe quelle image à n’importe quel moment et durée.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="studio-import-image-overlay-btn"
+                  onClick={onTriggerImportImageOverlay}
+                  className="h-7 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>+ Image</span>
+                </button>
+              </div>
+            )}
+            <StudioCategoryBar
+              id="quiz_bg_picker"
+              title="Choisir le fond animé du quiz"
+              summary={`Fond actif : ${quizBgName}`}
+              icon={Sparkles}
+              isOpen={openCategory === 'quiz_bg_picker'}
+              onToggle={() => toggleCategory('quiz_bg_picker')}
+            >
+              <div className="text-[11px] font-bold text-[#1D4ED8] truncate">
+                Fond actif : {quizBgName}
+              </div>
+              <QuizAnimatedBgPicker
+                selectedBgId={quizBgId}
+                onSelectBgId={onChangeQuizBgId}
+              />
+            </StudioCategoryBar>
+          </div>
         ) : (
           <div className="space-y-2.5">
             <StudioCategoryBar
@@ -395,8 +427,8 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
               isOpen={openCategory === 'media_mode_import'}
               onToggle={() => toggleCategory('media_mode_import')}
             >
-              {/* Import + Single / Multi-image Switch */}
-              <div className="flex items-center gap-1.5">
+              {/* Import + Single / Multi-image Switch + Free Image Overlay */}
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   data-testid="studio-upload-media-btn"
@@ -409,8 +441,21 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   ) : (
                     <Upload className="w-3.5 h-3.5" />
                   )}
-                  <span>+ Importer</span>
+                  <span>+ Fond</span>
                 </button>
+
+                {onTriggerImportImageOverlay && (
+                  <button
+                    type="button"
+                    data-testid="studio-import-image-overlay-btn"
+                    onClick={onTriggerImportImageOverlay}
+                    title="Ajouter une image libre n'importe où sur la vidéo et à n'importe quelle durée"
+                    className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-bold text-[#1D4ED8] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>+ Image libre{imageOverlaysCount > 0 ? ` (${imageOverlaysCount})` : ''}</span>
+                  </button>
+                )}
 
                 <div
                   role="group"
@@ -888,25 +933,41 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                             ) : null}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          aria-label={
-                            isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'
-                          }
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            onToggleFavoriteBgId(bg.id);
-                          }}
-                          className="w-6 h-6 rounded-full hover:bg-black/5 flex items-center justify-center cursor-pointer"
-                        >
-                          <Star
-                            className={`w-3.5 h-3.5 ${
-                              isFav
-                                ? 'fill-[#F59E0B] text-[#F59E0B]'
-                                : 'text-[#787E7A]'
-                            }`}
-                          />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {bg.kind === 'image' && onInsertImageOverlay && (
+                            <button
+                              type="button"
+                              title="Incruster sur la vidéo au curseur"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                onInsertImageOverlay(bg.url, bg.name, simTimeSec);
+                              }}
+                              className="h-6 px-1.5 rounded-full studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] inline-flex items-center gap-0.5 cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" />
+                              <span>Incruster</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={
+                              isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'
+                            }
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onToggleFavoriteBgId(bg.id);
+                            }}
+                            className="w-6 h-6 rounded-full hover:bg-black/5 flex items-center justify-center cursor-pointer"
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                isFav
+                                  ? 'fill-[#F59E0B] text-[#F59E0B]'
+                                  : 'text-[#787E7A]'
+                              }`}
+                            />
+                          </button>
+                        </div>
                       </div>
                     );
                   }
@@ -992,6 +1053,21 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                         )}
 
                         <div className="flex items-center gap-0.5">
+                          {bg.kind === 'image' && onInsertImageOverlay && (
+                            <button
+                              type="button"
+                              data-testid={`studio-bg-overlay-add-${bg.id}`}
+                              title="Incruster cette image sur la vidéo (position et durée libres)"
+                              aria-label={`Incruster ${bg.name} sur la vidéo`}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                onInsertImageOverlay(bg.url, bg.name, simTimeSec);
+                              }}
+                              className="w-5 h-5 rounded-full bg-white/90 hover:bg-[#2563EB] hover:text-white text-[#1D4ED8] flex items-center justify-center cursor-pointer shadow-sm opacity-0 group-hover:opacity-100 transition-all"
+                            >
+                              <ImageIcon className="w-2.5 h-2.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label={
@@ -1131,7 +1207,7 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   <input
                     type="number"
                     min={0.15}
-                    max={Math.max(1, Number(totalDur.toFixed(1)))}
+                    max={3600}
                     step={0.1}
                     placeholder="Auto"
                     data-testid="studio-audio-insert-dur-input"
@@ -1328,7 +1404,8 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                             targetAudioTrackId,
                             sfx.id,
                             resolvedInsertStartSec,
-                            resolvedCustomDurationSec
+                            resolvedCustomDurationSec,
+                            importVoiceEffectId
                           )
                         }
                         className="h-7 px-2.5 rounded-full studio-pill-mint text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
@@ -1372,7 +1449,8 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                         targetAudioTrackId,
                         amb.id,
                         resolvedInsertStartSec,
-                        resolvedCustomDurationSec
+                        resolvedCustomDurationSec,
+                        importVoiceEffectId
                       )
                     }
                     className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 shrink-0 cursor-pointer"

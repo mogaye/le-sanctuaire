@@ -1395,6 +1395,175 @@ export function applyVoiceEffectToChannels(
   };
 }
 
+export interface VoiceEffectSegment {
+  id: string;
+  startSec: number;
+  endSec: number;
+  voiceEffectId: VoiceEffectPresetId;
+  voicePitchSemitones?: number | null;
+}
+
+export function createVoiceEffectSegmentId(): string {
+  return `vfx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function normalizeVoiceEffectSegments(
+  segments?: VoiceEffectSegment[] | null,
+  maxDurationSec?: number
+): VoiceEffectSegment[] {
+  if (!Array.isArray(segments) || segments.length === 0) return [];
+  const hasMax =
+    typeof maxDurationSec === 'number' && Number.isFinite(maxDurationSec) && maxDurationSec > 0.05;
+  const out: VoiceEffectSegment[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const raw = segments[i];
+    if (!raw) continue;
+    let s = Number.isFinite(raw.startSec) ? Math.max(0, raw.startSec) : 0;
+    let e = Number.isFinite(raw.endSec) ? Math.max(s + 0.05, raw.endSec) : s + 3;
+    if (hasMax && maxDurationSec) {
+      s = Math.min(Math.max(0, maxDurationSec - 0.05), s);
+      e = Math.min(maxDurationSec, Math.max(s + 0.05, e));
+    }
+    if (e - s < 0.05) continue;
+    out.push({
+      id: raw.id || `vfx_${i + 1}`,
+      startSec: Number(s.toFixed(3)),
+      endSec: Number(e.toFixed(3)),
+      voiceEffectId: normalizeVoiceEffectPresetId(raw.voiceEffectId),
+      voicePitchSemitones:
+        typeof raw.voicePitchSemitones === 'number' && Number.isFinite(raw.voicePitchSemitones)
+          ? clampVoicePitchSemitones(raw.voicePitchSemitones)
+          : null,
+    });
+  }
+  out.sort((a, b) => a.startSec - b.startSec);
+  return out;
+}
+
+export function serializeVoiceEffectSegments(
+  segments?: VoiceEffectSegment[] | null
+): string {
+  if (!Array.isArray(segments) || segments.length === 0) return 'noseg';
+  return normalizeVoiceEffectSegments(segments)
+    .map(
+      (s) =>
+        `${s.startSec.toFixed(2)}-${s.endSec.toFixed(2)}:${s.voiceEffectId}:${s.voicePitchSemitones ?? ''}`
+    )
+    .join(',');
+}
+
+/**
+ * Applies a base voice effect plus optional timed VoiceEffectSegment overrides
+ * across specific [startSec, endSec] intervals while preserving exact buffer length
+ * and crossfading boundaries smoothly without clicks.
+ */
+export function applyVoiceEffectTimelineToChannels(
+  sourceChannels: Float32Array[],
+  sampleRate: number,
+  defaultPresetId?: string | null,
+  defaultPitchSemitones?: number | null,
+  segments?: VoiceEffectSegment[] | null
+): { channels: Float32Array[]; sampleRate: number } {
+  const safeRate = Math.max(8000, Math.round(sampleRate || 44100));
+  if (!sourceChannels || sourceChannels.length === 0) {
+    return { channels: [], sampleRate: safeRate };
+  }
+  const n = sourceChannels[0]?.length || 0;
+  if (n === 0) {
+    return {
+      channels: sourceChannels.map((ch) => new Float32Array(ch)),
+      sampleRate: safeRate,
+    };
+  }
+
+  const totalSec = n / safeRate;
+  const activeSegments = normalizeVoiceEffectSegments(segments, totalSec);
+
+  if (activeSegments.length === 0) {
+    return applyVoiceEffectToChannels(
+      sourceChannels,
+      safeRate,
+      defaultPresetId,
+      defaultPitchSemitones
+    );
+  }
+
+  const baseNeutral = isVoiceEffectNeutral(defaultPresetId, defaultPitchSemitones);
+  const allSegmentsNeutral = activeSegments.every((seg) =>
+    isVoiceEffectNeutral(seg.voiceEffectId, seg.voicePitchSemitones)
+  );
+  if (baseNeutral && allSegmentsNeutral) {
+    return {
+      channels: sourceChannels.map((ch) => new Float32Array(ch)),
+      sampleRate: safeRate,
+    };
+  }
+
+  const baseResult = baseNeutral
+    ? sourceChannels.map((ch) => new Float32Array(ch))
+    : applyVoiceEffectToChannels(
+        sourceChannels,
+        safeRate,
+        defaultPresetId,
+        defaultPitchSemitones
+      ).channels;
+
+  const outChannels = baseResult.map((ch) => new Float32Array(ch));
+  const padSamples = Math.round(safeRate * 0.16);
+  const maxFadeSamples = Math.round(safeRate * 0.035);
+
+  for (const seg of activeSegments) {
+    const startSample = Math.max(0, Math.min(n - 1, Math.round(seg.startSec * safeRate)));
+    const endSample = Math.max(startSample + 1, Math.min(n, Math.round(seg.endSec * safeRate)));
+    const segLen = endSample - startSample;
+    if (segLen <= 0) continue;
+
+    const padStart = Math.max(0, startSample - padSamples);
+    const padEnd = Math.min(n, endSample + padSamples);
+    const sliceOffset = startSample - padStart;
+
+    const segIsNeutral = isVoiceEffectNeutral(seg.voiceEffectId, seg.voicePitchSemitones);
+    const processedSlice = segIsNeutral
+      ? sourceChannels.map((ch) => ch.slice(padStart, padEnd))
+      : applyVoiceEffectToChannels(
+          sourceChannels.map((ch) => ch.slice(padStart, padEnd)),
+          safeRate,
+          seg.voiceEffectId,
+          seg.voicePitchSemitones
+        ).channels;
+
+    const fadeSamples = Math.min(maxFadeSamples, Math.floor(segLen / 3));
+
+    for (let c = 0; c < outChannels.length; c++) {
+      const dst = outChannels[c];
+      const src = processedSlice[c] || processedSlice[0];
+      if (!src) continue;
+      for (let k = 0; k < segLen; k++) {
+        const srcIdx = Math.min(src.length - 1, sliceOffset + k);
+        let w = 1;
+        if (fadeSamples > 1) {
+          if (startSample > 0 && k < fadeSamples) {
+            const t = k / fadeSamples;
+            w = Math.min(w, 0.5 - 0.5 * Math.cos(Math.PI * t));
+          }
+          if (endSample < n && k >= segLen - fadeSamples) {
+            const rem = segLen - 1 - k;
+            const t = rem / fadeSamples;
+            w = Math.min(w, 0.5 - 0.5 * Math.cos(Math.PI * t));
+          }
+        }
+        const dstIdx = startSample + k;
+        dst[dstIdx] = dst[dstIdx] * (1 - w) + src[srcIdx] * w;
+      }
+    }
+  }
+
+  return {
+    channels: outChannels,
+    sampleRate: safeRate,
+  };
+}
+
 export function applyVoiceEffectToAudioBuffer(
   ctx: BaseAudioContext,
   buffer: AudioBuffer,
@@ -1413,6 +1582,46 @@ export function applyVoiceEffectToAudioBuffer(
     buffer.sampleRate,
     presetId,
     customPitchSemitones
+  );
+  const out = ctx.createBuffer(
+    processed.channels.length,
+    processed.channels[0]?.length || buffer.length,
+    processed.sampleRate
+  );
+  for (let c = 0; c < processed.channels.length; c++) {
+    out.getChannelData(c).set(processed.channels[c]);
+  }
+  return out;
+}
+
+export function applyVoiceEffectTimelineToAudioBuffer(
+  ctx: BaseAudioContext,
+  buffer: AudioBuffer,
+  defaultPresetId?: string | null,
+  defaultPitchSemitones?: number | null,
+  segments?: VoiceEffectSegment[] | null
+): AudioBuffer {
+  const activeSegments = normalizeVoiceEffectSegments(segments, buffer.duration);
+  if (activeSegments.length === 0) {
+    return applyVoiceEffectToAudioBuffer(ctx, buffer, defaultPresetId, defaultPitchSemitones);
+  }
+  const baseNeutral = isVoiceEffectNeutral(defaultPresetId, defaultPitchSemitones);
+  const allSegmentsNeutral = activeSegments.every((seg) =>
+    isVoiceEffectNeutral(seg.voiceEffectId, seg.voicePitchSemitones)
+  );
+  if (baseNeutral && allSegmentsNeutral) {
+    return buffer;
+  }
+  const sourceChannels: Float32Array[] = [];
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    sourceChannels.push(new Float32Array(buffer.getChannelData(c)));
+  }
+  const processed = applyVoiceEffectTimelineToChannels(
+    sourceChannels,
+    buffer.sampleRate,
+    defaultPresetId,
+    defaultPitchSemitones,
+    activeSegments
   );
   const out = ctx.createBuffer(
     processed.channels.length,

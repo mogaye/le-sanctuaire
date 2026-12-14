@@ -3,11 +3,14 @@ import { describe, it } from 'node:test';
 import {
   VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
+  applyVoiceEffectTimelineToChannels,
   applyVoiceEffectToChannels,
   clampVoicePitchSemitones,
   getVoiceEffectPreset,
   isVoiceEffectNeutral,
+  normalizeVoiceEffectSegments,
   resolveEffectiveVoicePitchSemitones,
+  serializeVoiceEffectSegments,
 } from './studioVoiceEffects';
 
 function makeSyntheticSpeechLikeWave(
@@ -124,5 +127,51 @@ describe('studioVoiceEffects', () => {
       }
       assert.ok(peak > 0.02 && peak <= 0.975, `${preset.id} peak out of range: ${peak}`);
     }
+  });
+
+  it('applies timed VoiceEffectSegments strictly inside [startSec, endSec] while keeping outside audio unchanged', () => {
+    const sampleRate = 24000;
+    const input = makeSyntheticSpeechLikeWave(sampleRate, 3.0, 220);
+
+    const segs = normalizeVoiceEffectSegments(
+      [
+        {
+          id: 'seg_b',
+          startSec: 1.0,
+          endSec: 2.0,
+          voiceEffectId: 'deep_bass',
+          voicePitchSemitones: null,
+        },
+      ],
+      3.0
+    );
+    assert.equal(segs.length, 1);
+    assert.ok(serializeVoiceEffectSegments(segs).includes('1.00-2.00:deep_bass'));
+
+    const res = applyVoiceEffectTimelineToChannels(
+      [input],
+      sampleRate,
+      'original',
+      null,
+      segs
+    );
+    assert.equal(res.channels[0].length, input.length);
+
+    // Samples strictly before 1.0s and strictly after 2.0s must be bit-identical to input
+    const beforeEnd = Math.floor(0.95 * sampleRate);
+    for (let i = 0; i < beforeEnd; i++) {
+      assert.equal(res.channels[0][i], input[i], `expected unchanged sample at ${i}`);
+    }
+    const afterStart = Math.floor(2.05 * sampleRate);
+    for (let i = afterStart; i < input.length; i++) {
+      assert.equal(res.channels[0][i], input[i], `expected unchanged sample at ${i}`);
+    }
+
+    // Samples inside [1.1s, 1.9s] must have lower pitch than the original wave
+    const midSliceOrig = input.slice(Math.floor(1.1 * sampleRate), Math.floor(1.9 * sampleRate));
+    const midSliceMod = res.channels[0].slice(Math.floor(1.1 * sampleRate), Math.floor(1.9 * sampleRate));
+    const origMidHz = estimateZeroCrossingFreqHz(midSliceOrig, sampleRate);
+    const modMidHz = estimateZeroCrossingFreqHz(midSliceMod, sampleRate);
+    assert.ok(modMidHz < origMidHz * 0.88, `expected lower Hz inside segment (${modMidHz} vs ${origMidHz})`);
   });
 });

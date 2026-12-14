@@ -1,8 +1,10 @@
 import { ContinuousTimeline, StudioAyahItem, VideoQualityId } from './mobileVideoStudioUtils';
 import {
   VoiceEffectPresetId,
+  VoiceEffectSegment,
   clampVoicePitchSemitones,
   normalizeVoiceEffectPresetId,
+  normalizeVoiceEffectSegments,
 } from './studioVoiceEffects';
 
 export type VoiceNoteThemeId =
@@ -423,6 +425,7 @@ export interface VoiceNoteConfig {
   showTranscriptLabel: boolean;
   voiceEffectId: VoiceEffectPresetId;
   voicePitchSemitones: number | null;
+  voiceEffectSegments: VoiceEffectSegment[];
 }
 
 export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
@@ -449,6 +452,7 @@ export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
   showTranscriptLabel: true,
   voiceEffectId: 'original',
   voicePitchSemitones: null,
+  voiceEffectSegments: [],
 };
 
 export interface ImportedVoiceAudioItem {
@@ -749,6 +753,7 @@ export function normalizeVoiceNoteConfig(
       Number.isFinite(merged.voicePitchSemitones)
         ? clampVoicePitchSemitones(merged.voicePitchSemitones)
         : null,
+    voiceEffectSegments: normalizeVoiceEffectSegments(merged.voiceEffectSegments),
   };
 }
 

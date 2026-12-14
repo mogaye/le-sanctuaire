@@ -10,6 +10,8 @@ import {
   Music,
   Plus,
   Repeat,
+  Scissors,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -29,10 +31,20 @@ import {
   generateAmbientTrackWaveformPeaks,
 } from '../../utils/studioAmbientAudio';
 import {
+  StudioImageOverlayFitMode,
+  StudioImageOverlayItem,
+  StudioImageOverlayTransition,
+} from '../../utils/studioImageOverlays';
+import {
   VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
   VoiceEffectPresetId,
+  VoiceEffectSegment,
+  clampVoicePitchSemitones,
+  createVoiceEffectSegmentId,
   getVoiceEffectPreset,
+  normalizeVoiceEffectSegments,
+  resolveEffectiveVoicePitchSemitones,
 } from '../../utils/studioVoiceEffects';
 
 export interface StudioOptionalTimelineTracks {
@@ -75,8 +87,19 @@ interface StudioBottomTimelineDockProps {
     patch: Partial<StudioAudioClip>
   ) => void;
   onDuplicateAudioClip: (trackId: string, clipId: string) => void;
+  onSplitAudioClip?: (trackId: string, clipId: string, atSec: number) => void;
   onRemoveAudioClip: (trackId: string, clipId: string) => void;
   onOpenAudioLibrary: (targetTrackId?: string) => void;
+  // Free Image Overlays
+  imageOverlays?: StudioImageOverlayItem[];
+  selectedImageOverlayId?: string | null;
+  onSelectImageOverlay?: (id: string | null) => void;
+  onUpdateImageOverlay?: (id: string, patch: Partial<StudioImageOverlayItem>) => void;
+  onDuplicateImageOverlay?: (id: string) => void;
+  onSplitImageOverlay?: (id: string, atSec: number) => void;
+  onRemoveImageOverlay?: (id: string) => void;
+  onTriggerImportImageOverlay?: () => void;
+  onOpenImageOverlayLibrary?: () => void;
   optionalTracks: StudioOptionalTimelineTracks;
   onToggleOptionalTrack: (
     key: keyof StudioOptionalTimelineTracks,
@@ -93,6 +116,7 @@ interface StudioBottomTimelineDockProps {
 }
 
 interface ClipDragState {
+  targetType: 'audio' | 'image';
   mode: 'move' | 'resize_left' | 'resize_right';
   trackId: string;
   clipId: string;
@@ -122,8 +146,18 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   onImportAudioForTrack,
   onUpdateAudioClip,
   onDuplicateAudioClip,
+  onSplitAudioClip,
   onRemoveAudioClip,
   onOpenAudioLibrary,
+  imageOverlays = [],
+  selectedImageOverlayId = null,
+  onSelectImageOverlay,
+  onUpdateImageOverlay,
+  onDuplicateImageOverlay,
+  onSplitImageOverlay,
+  onRemoveImageOverlay,
+  onTriggerImportImageOverlay,
+  onOpenImageOverlayLibrary,
   optionalTracks,
   onToggleOptionalTrack,
   customOverlayText,
@@ -182,6 +216,35 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       }
       const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * totalDur;
 
+      if (drag.targetType === 'image') {
+        if (!onUpdateImageOverlay) return;
+        if (drag.mode === 'move') {
+          const maxStart = Math.max(0, totalDur - drag.initialDurationSec);
+          const nextStart = Math.max(0, Math.min(maxStart, drag.initialStartSec + deltaSec));
+          onUpdateImageOverlay(drag.clipId, {
+            startSec: Number(nextStart.toFixed(2)),
+          });
+        } else if (drag.mode === 'resize_right') {
+          const maxDur = Math.max(0.2, totalDur - drag.initialStartSec);
+          const nextDur = Math.max(0.2, Math.min(maxDur, drag.initialDurationSec + deltaSec));
+          onUpdateImageOverlay(drag.clipId, {
+            durationSec: Number(nextDur.toFixed(2)),
+          });
+        } else if (drag.mode === 'resize_left') {
+          const origEnd = drag.initialStartSec + drag.initialDurationSec;
+          const clampedStart = Math.max(
+            0,
+            Math.min(origEnd - 0.2, drag.initialStartSec + deltaSec)
+          );
+          const nextDur = Math.max(0.2, origEnd - clampedStart);
+          onUpdateImageOverlay(drag.clipId, {
+            startSec: Number(clampedStart.toFixed(2)),
+            durationSec: Number(nextDur.toFixed(2)),
+          });
+        }
+        return;
+      }
+
       if (drag.mode === 'move') {
         const maxStart = Math.max(0, totalDur - drag.initialDurationSec);
         const nextStart = Math.max(0, Math.min(maxStart, drag.initialStartSec + deltaSec));
@@ -231,7 +294,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [totalDur, onUpdateAudioClip]);
+  }, [totalDur, onUpdateAudioClip, onUpdateImageOverlay]);
 
   const startClipDrag = (
     ev: React.PointerEvent,
@@ -241,8 +304,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   ) => {
     ev.stopPropagation();
     const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
+    onSelectImageOverlay?.(null);
     onSelectAudioClip({ trackId, clipId: clip.id });
     dragStateRef.current = {
+      targetType: 'audio',
       mode,
       trackId,
       clipId: clip.id,
@@ -250,6 +315,29 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       initialStartSec: clip.startSec,
       initialDurationSec: clip.durationSec,
       initialTrimStartSec: clip.trimStartSec || 0,
+      containerWidthPx: containerW,
+      moved: false,
+    };
+  };
+
+  const startImageOverlayDrag = (
+    ev: React.PointerEvent,
+    mode: ClipDragState['mode'],
+    item: StudioImageOverlayItem
+  ) => {
+    ev.stopPropagation();
+    const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
+    onSelectAudioClip(null);
+    onSelectImageOverlay?.(item.id);
+    dragStateRef.current = {
+      targetType: 'image',
+      mode,
+      trackId: 'image_overlays',
+      clipId: item.id,
+      startClientX: ev.clientX,
+      initialStartSec: item.startSec,
+      initialDurationSec: item.durationSec,
+      initialTrimStartSec: 0,
       containerWidthPx: containerW,
       moved: false,
     };
@@ -277,8 +365,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     return { track, trackIndex, clip };
   }, [extraAudioTracks, selectedAudioClip]);
 
+  const activeImageOverlay = useMemo(() => {
+    if (!selectedImageOverlayId) return null;
+    return imageOverlays.find((o) => o.id === selectedImageOverlayId) || null;
+  }, [imageOverlays, selectedImageOverlayId]);
+
   const activeTrackCount =
-    3 +
+    4 +
     extraAudioTracks.length +
     (optionalTracks.textOverlay ? 1 : 0) +
     (optionalTracks.logo ? 1 : 0) +
@@ -307,6 +400,21 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {onTriggerImportImageOverlay && (
+            <button
+              type="button"
+              data-testid="studio-quick-add-image-overlay-btn"
+              onClick={() => {
+                setTimelineCollapsed(false);
+                onTriggerImportImageOverlay();
+              }}
+              className="h-6 px-2.5 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <ImageIcon className="w-3 h-3 shrink-0" />
+              <span>+ Image</span>
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="studio-quick-open-sfx-btn"
@@ -557,6 +665,29 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
               )}
 
+              <div
+                data-testid="studio-image-overlays-label"
+                className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#DCD9D0] bg-[#EFF6FF]/45 shrink-0"
+              >
+                <span className="truncate text-[#1E3A8A]">Images libres</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-[9px] font-mono text-[#1D4ED8] tabular-nums">
+                    {imageOverlays.length}
+                  </span>
+                  {onTriggerImportImageOverlay && (
+                    <button
+                      type="button"
+                      title="Importer une image libre sur la vidéo"
+                      aria-label="Importer une image libre"
+                      onClick={onTriggerImportImageOverlay}
+                      className="w-5 h-5 rounded hover:bg-white text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="h-7 px-2 flex items-center justify-between border-b border-[#DCD9D0] shrink-0">
                 <span className="truncate">V2 Sous-titres</span>
                 <span className="text-[9px] font-mono text-[#1D4ED8] tabular-nums">
@@ -728,6 +859,91 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     </button>
                   </div>
                 )}
+
+                {/* Track: Free Image Overlays */}
+                <div
+                  data-testid="studio-image-overlays-lane"
+                  className="relative h-8 border-b border-[#DCD9D0] bg-[#EFF6FF]/35"
+                >
+                  {imageOverlays.length === 0 ? (
+                    <div
+                      onClick={(ev) => ev.stopPropagation()}
+                      className="absolute inset-y-0.5 left-1.5 flex items-center gap-1.5"
+                    >
+                      {onTriggerImportImageOverlay && (
+                        <button
+                          type="button"
+                          onClick={onTriggerImportImageOverlay}
+                          className="h-6 px-2 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[9.5px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3 h-3" />
+                          <span>+ Importer image sur vidéo</span>
+                        </button>
+                      )}
+                      {onOpenImageOverlayLibrary && (
+                        <button
+                          type="button"
+                          onClick={onOpenImageOverlayLibrary}
+                          className="h-6 px-2 rounded bg-white border border-[#C6C3BA] text-[9.5px] font-semibold text-[#4F5551] hover:border-[#3B82F6] cursor-pointer"
+                        >
+                          Depuis Médias
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    imageOverlays.map((ov) => {
+                      const leftPct = Math.max(0, Math.min(98, (ov.startSec / totalDur) * 100));
+                      const widthPct = Math.max(
+                        2.4,
+                        Math.min(100 - leftPct, (ov.durationSec / totalDur) * 100)
+                      );
+                      const isSel = selectedImageOverlayId === ov.id;
+                      return (
+                        <div
+                          key={ov.id}
+                          data-testid={`studio-image-overlay-clip-${ov.id}`}
+                          onPointerDown={(ev) => startImageOverlayDrag(ev, 'move', ov)}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onSelectAudioClip(null);
+                            onSelectImageOverlay?.(ov.id);
+                          }}
+                          title={`${ov.label} (${ov.startSec.toFixed(1)}s → ${(
+                            ov.startSec + ov.durationSec
+                          ).toFixed(1)}s) • Glisser pour déplacer`}
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          className={`group absolute top-1 bottom-1 rounded-md border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                            isSel
+                              ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-[#93C5FD] z-10 shadow-sm'
+                              : 'bg-[#E0E7FF] text-[#1E3A8A] border-[#93C5FD] hover:border-[#2563EB]'
+                          }`}
+                        >
+                          <div
+                            onPointerDown={(ev) => startImageOverlayDrag(ev, 'resize_left', ov)}
+                            title="Ajuster le début"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                          />
+                          <div className="flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
+                            <img
+                              src={ov.url}
+                              alt=""
+                              className="w-4 h-4 rounded-sm object-cover shrink-0 bg-black/10"
+                            />
+                            <span className="text-[9px] font-bold truncate">{ov.label}</span>
+                            <span className="ml-auto text-[8px] font-mono tabular-nums opacity-80 shrink-0 hidden sm:inline">
+                              {ov.durationSec.toFixed(1)}s
+                            </span>
+                          </div>
+                          <div
+                            onPointerDown={(ev) => startImageOverlayDrag(ev, 'resize_right', ov)}
+                            title="Modifier la durée"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                          />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
 
                 {/* Track V2: Subtitles */}
                 <div className="relative h-7 border-b border-[#DCD9D0] bg-[#F5F3EE]">
@@ -944,13 +1160,16 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                                 <span className="relative z-10 text-[9px] font-bold truncate">
                                   {clip.label}
                                 </span>
-                                {isCustom &&
-                                  clip.voiceEffectId &&
-                                  clip.voiceEffectId !== 'original' && (
-                                    <span className="relative z-10 ml-1 px-1 rounded bg-[#1D4ED8] text-white text-[7.5px] font-bold shrink-0">
-                                      {getVoiceEffectPreset(clip.voiceEffectId).shortLabel}
-                                    </span>
-                                  )}
+                                {((clip.voiceEffectId && clip.voiceEffectId !== 'original') ||
+                                  (clip.voiceEffectSegments && clip.voiceEffectSegments.length > 0) ||
+                                  (typeof clip.voicePitchSemitones === 'number' &&
+                                    Math.abs(clip.voicePitchSemitones) >= 0.1)) && (
+                                  <span className="relative z-10 ml-1 px-1 rounded bg-[#1D4ED8] text-white text-[7.5px] font-bold shrink-0">
+                                    {clip.voiceEffectSegments && clip.voiceEffectSegments.length > 0
+                                      ? `${clip.voiceEffectSegments.length}p`
+                                      : getVoiceEffectPreset(clip.voiceEffectId).shortLabel}
+                                  </span>
+                                )}
                                 <span className="relative z-10 ml-auto pl-1 text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline">
                                   {clip.durationSec.toFixed(1)}s
                                 </span>
@@ -985,36 +1204,58 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             </div>
           </div>
 
-          {/* Selected Clip Interval & Length Editor Bar */}
+          {/* Selected Clip Interval, Length, Modulation & Split Editor Bar */}
           {activeClipInfo && (
             <div
               data-testid="studio-selected-clip-inspector"
-              className="px-3 py-2 border-t border-[#D4D1C8] bg-[#EFECE5] flex flex-wrap items-center gap-2 text-[10.5px]"
+              className="px-3 py-2 border-t border-[#D4D1C8] bg-[#EFECE5] space-y-2 text-[10.5px]"
             >
-              <div className="flex items-center gap-1.5 min-w-0 max-w-[200px]">
-                <span className="px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-mono font-bold text-[9.5px] shrink-0">
-                  A{activeClipInfo.trackIndex + 2}
-                </span>
-                <span className="font-bold text-[#1F2421] truncate">
-                  {activeClipInfo.clip.label}
-                </span>
-              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px]">
+                  <span className="px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-mono font-bold text-[9.5px] shrink-0">
+                    A{activeClipInfo.trackIndex + 2}
+                  </span>
+                  <span className="font-bold text-[#1F2421] truncate">
+                    {activeClipInfo.clip.label}
+                  </span>
+                </div>
 
-              {/* Start Time */}
-              <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                <span>Début</span>
-                <input
-                  type="number"
-                  data-testid="studio-clip-start-input"
-                  step={0.1}
-                  min={0}
-                  max={Math.max(0, Number((totalDur - 0.15).toFixed(2)))}
-                  value={Number(activeClipInfo.clip.startSec.toFixed(2))}
-                  onChange={(ev) => {
-                    const val = Number(ev.target.value);
-                    if (!Number.isFinite(val)) return;
+                {/* Start Time */}
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Début</span>
+                  <input
+                    type="number"
+                    data-testid="studio-clip-start-input"
+                    step={0.1}
+                    min={0}
+                    max={Math.max(0, Number((totalDur - 0.15).toFixed(2)))}
+                    value={Number(activeClipInfo.clip.startSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const maxStart = Math.max(0, totalDur - 0.15);
+                      const nextStart = Math.max(0, Math.min(maxStart, val));
+                      const nextDur = Math.min(
+                        activeClipInfo.clip.durationSec,
+                        Math.max(0.15, totalDur - nextStart)
+                      );
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        startSec: Number(nextStart.toFixed(2)),
+                        durationSec: Number(nextDur.toFixed(2)),
+                      });
+                    }}
+                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                <button
+                  type="button"
+                  data-testid="studio-clip-snap-playhead-btn"
+                  title="Positionner le début exactement sur le curseur de lecture"
+                  onClick={() => {
                     const maxStart = Math.max(0, totalDur - 0.15);
-                    const nextStart = Math.max(0, Math.min(maxStart, val));
+                    const nextStart = Math.max(0, Math.min(maxStart, simTimeSec));
                     const nextDur = Math.min(
                       activeClipInfo.clip.durationSec,
                       Math.max(0.15, totalDur - nextStart)
@@ -1024,119 +1265,97 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       durationSec: Number(nextDur.toFixed(2)),
                     });
                   }}
-                  className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
-                />
-                <span className="text-[9.5px] text-[#6D736E]">s</span>
-              </label>
+                  className="h-6 px-2 rounded-md studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                >
+                  Caler ici
+                </button>
 
-              <button
-                type="button"
-                data-testid="studio-clip-snap-playhead-btn"
-                title="Positionner le début exactement sur le curseur de lecture"
-                onClick={() => {
-                  const maxStart = Math.max(0, totalDur - 0.15);
-                  const nextStart = Math.max(0, Math.min(maxStart, simTimeSec));
-                  const nextDur = Math.min(
-                    activeClipInfo.clip.durationSec,
-                    Math.max(0.15, totalDur - nextStart)
-                  );
-                  onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                    startSec: Number(nextStart.toFixed(2)),
-                    durationSec: Number(nextDur.toFixed(2)),
-                  });
-                }}
-                className="h-6 px-2 rounded-md studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
-              >
-                Caler ici
-              </button>
-
-              {/* Clip Duration / Length */}
-              <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                <span>Longueur</span>
-                <input
-                  type="number"
-                  data-testid="studio-clip-duration-input"
-                  step={0.1}
-                  min={0.15}
-                  max={Math.max(
-                    0.15,
-                    Number((totalDur - activeClipInfo.clip.startSec).toFixed(2))
-                  )}
-                  value={Number(activeClipInfo.clip.durationSec.toFixed(2))}
-                  onChange={(ev) => {
-                    const val = Number(ev.target.value);
-                    if (!Number.isFinite(val)) return;
-                    const maxDur = Math.max(0.15, totalDur - activeClipInfo.clip.startSec);
-                    const nextDur = Math.max(0.15, Math.min(maxDur, val));
-                    onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                      durationSec: Number(nextDur.toFixed(2)),
-                    });
-                  }}
-                  className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
-                />
-                <span className="text-[9.5px] text-[#6D736E]">s</span>
-              </label>
-
-              {/* End Time */}
-              <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                <span>Fin</span>
-                <input
-                  type="number"
-                  data-testid="studio-clip-end-input"
-                  step={0.1}
-                  min={Number((activeClipInfo.clip.startSec + 0.15).toFixed(2))}
-                  max={Number(totalDur.toFixed(2))}
-                  value={Number(
-                    (activeClipInfo.clip.startSec + activeClipInfo.clip.durationSec).toFixed(2)
-                  )}
-                  onChange={(ev) => {
-                    const val = Number(ev.target.value);
-                    if (!Number.isFinite(val)) return;
-                    const clampedEnd = Math.max(
-                      activeClipInfo.clip.startSec + 0.15,
-                      Math.min(totalDur, val)
-                    );
-                    const nextDur = clampedEnd - activeClipInfo.clip.startSec;
-                    onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                      durationSec: Number(nextDur.toFixed(2)),
-                    });
-                  }}
-                  className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
-                />
-                <span className="text-[9.5px] text-[#6D736E]">s</span>
-              </label>
-
-              {/* Volume */}
-              <label className="inline-flex items-center gap-1.5 font-mono font-bold text-[#1F2421]">
-                <span className="text-[9.5px] text-[#565C58] font-sans">Vol</span>
-                <input
-                  type="range"
-                  aria-label="Volume du clip"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={activeClipInfo.clip.muted ? 0 : activeClipInfo.clip.volumePct}
-                  onChange={(ev) => {
-                    const v = Number(ev.target.value);
-                    onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                      volumePct: v,
-                      muted: v === 0,
-                    });
-                  }}
-                  className="w-16 studio-range-mint cursor-pointer"
-                />
-                <span className="tabular-nums w-7 text-right">
-                  {activeClipInfo.clip.muted ? '0%' : `${activeClipInfo.clip.volumePct}%`}
-                </span>
-              </label>
-
-              {/* Voice Model Selector for Imported Audio Clips */}
-              {activeClipInfo.clip.kind === 'custom' && (
+                {/* Clip Duration / Length */}
                 <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                  <span>Voix</span>
+                  <span>Longueur</span>
+                  <input
+                    type="number"
+                    data-testid="studio-clip-duration-input"
+                    step={0.1}
+                    min={0.15}
+                    max={Math.max(
+                      0.15,
+                      Number((totalDur - activeClipInfo.clip.startSec).toFixed(2))
+                    )}
+                    value={Number(activeClipInfo.clip.durationSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const maxDur = Math.max(0.15, totalDur - activeClipInfo.clip.startSec);
+                      const nextDur = Math.max(0.15, Math.min(maxDur, val));
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        durationSec: Number(nextDur.toFixed(2)),
+                      });
+                    }}
+                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                {/* End Time */}
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Fin</span>
+                  <input
+                    type="number"
+                    data-testid="studio-clip-end-input"
+                    step={0.1}
+                    min={Number((activeClipInfo.clip.startSec + 0.15).toFixed(2))}
+                    max={Number(totalDur.toFixed(2))}
+                    value={Number(
+                      (activeClipInfo.clip.startSec + activeClipInfo.clip.durationSec).toFixed(2)
+                    )}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const clampedEnd = Math.max(
+                        activeClipInfo.clip.startSec + 0.15,
+                        Math.min(totalDur, val)
+                      );
+                      const nextDur = clampedEnd - activeClipInfo.clip.startSec;
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        durationSec: Number(nextDur.toFixed(2)),
+                      });
+                    }}
+                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                {/* Volume */}
+                <label className="inline-flex items-center gap-1.5 font-mono font-bold text-[#1F2421]">
+                  <span className="text-[9.5px] text-[#565C58] font-sans">Vol</span>
+                  <input
+                    type="range"
+                    aria-label="Volume du clip"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={activeClipInfo.clip.muted ? 0 : activeClipInfo.clip.volumePct}
+                    onChange={(ev) => {
+                      const v = Number(ev.target.value);
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        volumePct: v,
+                        muted: v === 0,
+                      });
+                    }}
+                    className="w-16 studio-range-mint cursor-pointer"
+                  />
+                  <span className="tabular-nums w-7 text-right">
+                    {activeClipInfo.clip.muted ? '0%' : `${activeClipInfo.clip.volumePct}%`}
+                  </span>
+                </label>
+
+                {/* Voice / Sound Modulation Model (available for ALL clips: custom, ambient, SFX!) */}
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Voix / Ton</span>
                   <select
                     data-testid="studio-clip-voice-effect-select"
-                    aria-label="Modèle de voix du clip importé"
+                    aria-label="Modèle de modulation du son"
                     value={activeClipInfo.clip.voiceEffectId || 'original'}
                     onChange={(ev) =>
                       onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
@@ -1144,7 +1363,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         voicePitchSemitones: null,
                       })
                     }
-                    className="h-6 px-1.5 rounded-md studio-input-inset text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                    className="h-6 px-1.5 rounded-md studio-input-inset text-[10px] font-bold text-[#1D4ED8] cursor-pointer max-w-[148px]"
                   >
                     {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
                       <optgroup key={cat.id} label={cat.groupLabel}>
@@ -1162,69 +1381,549 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     ))}
                   </select>
                 </label>
+
+                {/* Fine Pitch Shift for active clip */}
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1D4ED8]">
+                  <span className="text-[9.5px] text-[#565C58] font-sans">Ton</span>
+                  <input
+                    type="range"
+                    aria-label="Hauteur tonale du clip"
+                    min={-10}
+                    max={10}
+                    step={0.5}
+                    value={resolveEffectiveVoicePitchSemitones(
+                      activeClipInfo.clip.voiceEffectId,
+                      activeClipInfo.clip.voicePitchSemitones
+                    )}
+                    onChange={(ev) =>
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        voicePitchSemitones: clampVoicePitchSemitones(Number(ev.target.value)),
+                      })
+                    }
+                    className="w-16 studio-range-mint cursor-pointer"
+                  />
+                  <span className="tabular-nums text-[9.5px] w-8">
+                    {resolveEffectiveVoicePitchSemitones(
+                      activeClipInfo.clip.voiceEffectId,
+                      activeClipInfo.clip.voicePitchSemitones
+                    )}
+                    st
+                  </span>
+                </label>
+
+                {/* Loop Toggle */}
+                <button
+                  type="button"
+                  aria-pressed={activeClipInfo.clip.loop}
+                  title="Répéter le son en boucle sur toute la longueur choisie"
+                  onClick={() =>
+                    onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                      loop: !activeClipInfo.clip.loop,
+                    })
+                  }
+                  className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                    activeClipInfo.clip.loop
+                      ? 'studio-pill-mint'
+                      : 'studio-pill-raised text-[#4F5551]'
+                  }`}
+                >
+                  <Repeat className="w-3 h-3" />
+                  <span>Boucle</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="studio-clip-add-fx-period-btn"
+                  title="Rendre ce son grave ou modulé uniquement entre deux instants précis"
+                  onClick={() => {
+                    const clip = activeClipInfo.clip;
+                    const existing = clip.voiceEffectSegments || [];
+                    const clipEnd = clip.startSec + clip.durationSec;
+                    const s = Number(
+                      Math.max(
+                        clip.startSec,
+                        Math.min(clipEnd - 0.3, simTimeSec >= clip.startSec && simTimeSec < clipEnd - 0.3 ? simTimeSec : clip.startSec)
+                      ).toFixed(2)
+                    );
+                    const e = Number(Math.min(clipEnd, s + Math.min(4, Math.max(0.5, clip.durationSec / 2))).toFixed(2));
+                    const nextSeg: VoiceEffectSegment = {
+                      id: createVoiceEffectSegmentId(),
+                      startSec: s,
+                      endSec: e,
+                      voiceEffectId:
+                        clip.voiceEffectId && clip.voiceEffectId !== 'original'
+                          ? clip.voiceEffectId
+                          : 'gentle_grave_2',
+                      voicePitchSemitones: null,
+                    };
+                    onUpdateAudioClip(activeClipInfo.track.id, clip.id, {
+                      voiceEffectSegments: normalizeVoiceEffectSegments([...existing, nextSeg]),
+                    });
+                  }}
+                  className="h-6 px-2 rounded-md studio-pill-raised text-[#1D4ED8] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>+ Période grave</span>
+                </button>
+
+                <div className="flex items-center gap-1 ml-auto">
+                  {onSplitAudioClip &&
+                    simTimeSec > activeClipInfo.clip.startSec + 0.15 &&
+                    simTimeSec < activeClipInfo.clip.startSec + activeClipInfo.clip.durationSec - 0.15 && (
+                      <button
+                        type="button"
+                        data-testid="studio-clip-split-btn"
+                        title="Couper ce clip en 2 au curseur de lecture"
+                        onClick={() =>
+                          onSplitAudioClip(
+                            activeClipInfo.track.id,
+                            activeClipInfo.clip.id,
+                            simTimeSec
+                          )
+                        }
+                        className="h-6 px-2 rounded-md studio-pill-raised text-[#1D4ED8] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Scissors className="w-3 h-3" />
+                        <span>Scinder</span>
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    title="Ajouter un autre son sur cette même piste"
+                    onClick={() => onOpenAudioLibrary(activeClipInfo.track.id)}
+                    className="h-6 px-2 rounded-md bg-[#FFFBEB] border border-[#F59E0B]/40 text-[#92400E] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>+ Son</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="studio-clip-duplicate-btn"
+                    title="Dupliquer cet élément sur la piste"
+                    onClick={() =>
+                      onDuplicateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id)
+                    }
+                    className="h-6 px-2 rounded-md studio-pill-raised text-[#1F2421] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span className="hidden md:inline">Dupliquer</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="studio-clip-delete-btn"
+                    title="Retirer cet élément de la piste"
+                    onClick={() =>
+                      onRemoveAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id)
+                    }
+                    className="h-6 px-2 rounded-md bg-[#FEE2E2] text-[#991B1B] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Fermer l'éditeur de clip"
+                    onClick={() => onSelectAudioClip(null)}
+                    className="w-6 h-6 rounded-md studio-pill-raised text-[#565C58] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Timed Modulation Periods for this Audio Clip */}
+              {(activeClipInfo.clip.voiceEffectSegments || []).length > 0 && (
+                <div
+                  data-testid="studio-clip-fx-segments-list"
+                  className="pt-1.5 border-t border-[#D4D1C8]/80 flex flex-wrap gap-1.5"
+                >
+                  {(activeClipInfo.clip.voiceEffectSegments || []).map((seg, idx) => {
+                    const clipStart = activeClipInfo.clip.startSec;
+                    const clipEnd = clipStart + activeClipInfo.clip.durationSec;
+                    const updateSeg = (patch: Partial<VoiceEffectSegment>) => {
+                      const next = (activeClipInfo.clip.voiceEffectSegments || []).map((it) =>
+                        it.id === seg.id ? { ...it, ...patch } : it
+                      );
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        voiceEffectSegments: normalizeVoiceEffectSegments(next),
+                      });
+                    };
+                    return (
+                      <div
+                        key={seg.id}
+                        className="rounded-lg bg-white/85 ring-1 ring-[#C6C3BA] px-2 py-1 flex flex-wrap items-center gap-1.5 text-[10px]"
+                      >
+                        <span className="font-mono font-bold text-[#1D4ED8]">
+                          Période #{idx + 1}
+                        </span>
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={Number(clipStart.toFixed(2))}
+                          max={Number(Math.max(clipStart, seg.endSec - 0.1).toFixed(2))}
+                          value={Number(seg.startSec.toFixed(2))}
+                          aria-label={`Début période ${idx + 1}`}
+                          onChange={(ev) => {
+                            const v = Number(ev.target.value);
+                            if (Number.isFinite(v)) updateSeg({ startSec: Math.max(0, v) });
+                          }}
+                          className="w-14 h-5 px-1 rounded studio-input-inset font-mono text-center tabular-nums"
+                        />
+                        <span>→</span>
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={Number((seg.startSec + 0.1).toFixed(2))}
+                          max={Number(clipEnd.toFixed(2))}
+                          value={Number(seg.endSec.toFixed(2))}
+                          aria-label={`Fin période ${idx + 1}`}
+                          onChange={(ev) => {
+                            const v = Number(ev.target.value);
+                            if (Number.isFinite(v)) updateSeg({ endSec: Math.max(seg.startSec + 0.1, v) });
+                          }}
+                          className="w-14 h-5 px-1 rounded studio-input-inset font-mono text-center tabular-nums"
+                        />
+                        <span className="text-[#565C58]">s</span>
+                        <select
+                          value={seg.voiceEffectId}
+                          aria-label={`Modèle période ${idx + 1}`}
+                          onChange={(ev) =>
+                            updateSeg({
+                              voiceEffectId: ev.target.value as VoiceEffectPresetId,
+                              voicePitchSemitones: null,
+                            })
+                          }
+                          className="h-5 px-1 rounded bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer max-w-[130px]"
+                        >
+                          {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                            <optgroup key={cat.id} label={cat.groupLabel}>
+                              {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
+                                (preset) => (
+                                  <option key={preset.id} value={preset.id}>
+                                    {preset.label}
+                                  </option>
+                                )
+                              )}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          aria-label={`Retirer période ${idx + 1}`}
+                          onClick={() =>
+                            onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                              voiceEffectSegments: (
+                                activeClipInfo.clip.voiceEffectSegments || []
+                              ).filter((it) => it.id !== seg.id),
+                            })
+                          }
+                          className="w-5 h-5 rounded hover:bg-[#FEE2E2] text-[#991B1B] flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
+            </div>
+          )}
 
-              {/* Loop Toggle */}
-              <button
-                type="button"
-                aria-pressed={activeClipInfo.clip.loop}
-                title="Répéter le son en boucle sur toute la longueur choisie"
-                onClick={() =>
-                  onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                    loop: !activeClipInfo.clip.loop,
-                  })
-                }
-                className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  activeClipInfo.clip.loop
-                    ? 'studio-pill-mint'
-                    : 'studio-pill-raised text-[#4F5551]'
-                }`}
-              >
-                <Repeat className="w-3 h-3" />
-                <span>Boucle</span>
-              </button>
+          {/* Selected Image Overlay Editor Bar */}
+          {activeImageOverlay && onUpdateImageOverlay && (
+            <div
+              data-testid="studio-selected-image-inspector"
+              className="px-3 py-2 border-t border-[#D4D1C8] bg-[#EFF6FF]/90 space-y-1.5 text-[10.5px]"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px]">
+                  <img
+                    src={activeImageOverlay.url}
+                    alt=""
+                    className="w-5 h-5 rounded object-cover ring-1 ring-[#93C5FD] shrink-0"
+                  />
+                  <span className="font-bold text-[#1E3A8A] truncate">
+                    {activeImageOverlay.label}
+                  </span>
+                </div>
 
-              <div className="flex items-center gap-1 ml-auto">
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Début</span>
+                  <input
+                    type="number"
+                    data-testid="studio-image-start-input"
+                    step={0.1}
+                    min={0}
+                    max={Math.max(0, Number((totalDur - 0.2).toFixed(2)))}
+                    value={Number(activeImageOverlay.startSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const maxStart = Math.max(0, totalDur - 0.2);
+                      const nextStart = Math.max(0, Math.min(maxStart, val));
+                      const nextDur = Math.min(
+                        activeImageOverlay.durationSec,
+                        Math.max(0.2, totalDur - nextStart)
+                      );
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        startSec: Number(nextStart.toFixed(2)),
+                        durationSec: Number(nextDur.toFixed(2)),
+                      });
+                    }}
+                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
                 <button
                   type="button"
-                  title="Ajouter un autre son sur cette même piste"
-                  onClick={() => onOpenAudioLibrary(activeClipInfo.track.id)}
-                  className="h-6 px-2 rounded-md bg-[#FFFBEB] border border-[#F59E0B]/40 text-[#92400E] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  onClick={() => {
+                    const maxStart = Math.max(0, totalDur - 0.2);
+                    const nextStart = Math.max(0, Math.min(maxStart, simTimeSec));
+                    const nextDur = Math.min(
+                      activeImageOverlay.durationSec,
+                      Math.max(0.2, totalDur - nextStart)
+                    );
+                    onUpdateImageOverlay(activeImageOverlay.id, {
+                      startSec: Number(nextStart.toFixed(2)),
+                      durationSec: Number(nextDur.toFixed(2)),
+                    });
+                  }}
+                  className="h-6 px-2 rounded-md studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
                 >
-                  <Plus className="w-3 h-3" />
-                  <span>+ Son</span>
+                  Caler ici
                 </button>
-                <button
-                  type="button"
-                  data-testid="studio-clip-duplicate-btn"
-                  title="Dupliquer cet élément sur la piste"
-                  onClick={() =>
-                    onDuplicateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id)
+
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Durée</span>
+                  <input
+                    type="number"
+                    data-testid="studio-image-duration-input"
+                    step={0.1}
+                    min={0.2}
+                    max={Math.max(0.2, Number((totalDur - activeImageOverlay.startSec).toFixed(2)))}
+                    value={Number(activeImageOverlay.durationSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const maxDur = Math.max(0.2, totalDur - activeImageOverlay.startSec);
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        durationSec: Number(Math.max(0.2, Math.min(maxDur, val)).toFixed(2)),
+                      });
+                    }}
+                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Fin</span>
+                  <input
+                    type="number"
+                    data-testid="studio-image-end-input"
+                    step={0.1}
+                    min={Number((activeImageOverlay.startSec + 0.2).toFixed(2))}
+                    max={Number(totalDur.toFixed(2))}
+                    value={Number(
+                      (activeImageOverlay.startSec + activeImageOverlay.durationSec).toFixed(2)
+                    )}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const clampedEnd = Math.max(
+                        activeImageOverlay.startSec + 0.2,
+                        Math.min(totalDur, val)
+                      );
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        durationSec: Number((clampedEnd - activeImageOverlay.startSec).toFixed(2)),
+                      });
+                    }}
+                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                <div className="flex items-center gap-1 ml-auto">
+                  {onSplitImageOverlay &&
+                    simTimeSec > activeImageOverlay.startSec + 0.2 &&
+                    simTimeSec < activeImageOverlay.startSec + activeImageOverlay.durationSec - 0.2 && (
+                      <button
+                        type="button"
+                        onClick={() => onSplitImageOverlay(activeImageOverlay.id, simTimeSec)}
+                        className="h-6 px-2 rounded-md studio-pill-raised text-[#1D4ED8] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Scissors className="w-3 h-3" />
+                        <span>Scinder</span>
+                      </button>
+                    )}
+                  {onDuplicateImageOverlay && (
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateImageOverlay(activeImageOverlay.id)}
+                      className="h-6 px-2 rounded-md studio-pill-raised text-[#1F2421] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span className="hidden md:inline">Dupliquer</span>
+                    </button>
+                  )}
+                  {onRemoveImageOverlay && (
+                    <button
+                      type="button"
+                      data-testid="studio-image-delete-btn"
+                      onClick={() => onRemoveImageOverlay(activeImageOverlay.id)}
+                      className="h-6 px-2 rounded-md bg-[#FEE2E2] text-[#991B1B] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Fermer l'éditeur d'image"
+                    onClick={() => onSelectImageOverlay?.(null)}
+                    className="w-6 h-6 rounded-md studio-pill-raised text-[#565C58] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#BFDBFE]/60">
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                  <span className="font-sans text-[#4F5551] text-[9.5px]">X</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={activeImageOverlay.xPct}
+                    onChange={(ev) =>
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        xPct: Number(ev.target.value),
+                      })
+                    }
+                    className="w-14 studio-range-mint cursor-pointer"
+                  />
+                  <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.xPct)}%</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                  <span className="font-sans text-[#4F5551] text-[9.5px]">Y</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={activeImageOverlay.yPct}
+                    onChange={(ev) =>
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        yPct: Number(ev.target.value),
+                      })
+                    }
+                    className="w-14 studio-range-mint cursor-pointer"
+                  />
+                  <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.yPct)}%</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                  <span className="font-sans text-[#4F5551] text-[9.5px]">Taille</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={1}
+                    value={activeImageOverlay.widthPct}
+                    onChange={(ev) =>
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        widthPct: Number(ev.target.value),
+                      })
+                    }
+                    className="w-16 studio-range-mint cursor-pointer"
+                  />
+                  <span className="w-8 text-right tabular-nums">{Math.round(activeImageOverlay.widthPct)}%</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                  <span className="font-sans text-[#4F5551] text-[9.5px]">Opacité</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={activeImageOverlay.opacityPct}
+                    onChange={(ev) =>
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        opacityPct: Number(ev.target.value),
+                      })
+                    }
+                    className="w-14 studio-range-mint cursor-pointer"
+                  />
+                  <span className="w-8 text-right tabular-nums">{activeImageOverlay.opacityPct}%</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                  <span className="font-sans text-[#4F5551] text-[9.5px]">Arrondi</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={60}
+                    step={2}
+                    value={activeImageOverlay.cornerRadiusPx}
+                    onChange={(ev) =>
+                      onUpdateImageOverlay(activeImageOverlay.id, {
+                        cornerRadiusPx: Number(ev.target.value),
+                      })
+                    }
+                    className="w-12 studio-range-mint cursor-pointer"
+                  />
+                </label>
+
+                <select
+                  aria-label="Mode d'ajustement de l'image"
+                  value={activeImageOverlay.fitMode}
+                  onChange={(ev) =>
+                    onUpdateImageOverlay(activeImageOverlay.id, {
+                      fitMode: ev.target.value as StudioImageOverlayFitMode,
+                    })
                   }
-                  className="h-6 px-2 rounded-md studio-pill-raised text-[#1F2421] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                 >
-                  <Copy className="w-3 h-3" />
-                  <span className="hidden md:inline">Dupliquer</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="studio-clip-delete-btn"
-                  title="Retirer cet élément de la piste"
-                  onClick={() =>
-                    onRemoveAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id)
+                  <option value="contain">Image entière</option>
+                  <option value="cover">Remplir cadre</option>
+                </select>
+
+                <select
+                  aria-label="Animation de l'image"
+                  value={activeImageOverlay.transition}
+                  onChange={(ev) =>
+                    onUpdateImageOverlay(activeImageOverlay.id, {
+                      transition: ev.target.value as StudioImageOverlayTransition,
+                    })
                   }
-                  className="h-6 px-2 rounded-md bg-[#FEE2E2] text-[#991B1B] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Fermer l'éditeur de clip"
-                  onClick={() => onSelectAudioClip(null)}
-                  className="w-6 h-6 rounded-md studio-pill-raised text-[#565C58] flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                  <option value="fade">Fondu</option>
+                  <option value="zoom">Zoom doux</option>
+                  <option value="slide_up">Glisser haut</option>
+                  <option value="none">Direct</option>
+                </select>
+
+                <div className="flex items-center gap-1 flex-wrap">
+                  {[
+                    { label: 'Centre', patch: { xPct: 50, yPct: 50, widthPct: 56, fitMode: 'contain' as const } },
+                    { label: 'Haut', patch: { xPct: 50, yPct: 24, widthPct: 48, fitMode: 'contain' as const } },
+                    { label: 'Bas', patch: { xPct: 50, yPct: 76, widthPct: 48, fitMode: 'contain' as const } },
+                    { label: 'Vignette', patch: { xPct: 78, yPct: 20, widthPct: 28, fitMode: 'cover' as const, cornerRadiusPx: 18 } },
+                    { label: 'Plein écran', patch: { xPct: 50, yPct: 50, widthPct: 100, fitMode: 'cover' as const, cornerRadiusPx: 0 } },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => onUpdateImageOverlay(activeImageOverlay.id, preset.patch)}
+                      className="h-5 px-1.5 rounded bg-white ring-1 ring-[#BFDBFE] text-[9.5px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}

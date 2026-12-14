@@ -59,6 +59,11 @@ import {
 } from '../../utils/voiceNoteUtils';
 import { SubtitleCue, SubtitleStyleConfig } from '../../utils/subtitleUtils';
 import type { StudioColorGradingConfig } from '../../utils/studioColorGrading';
+import {
+  StudioImageOverlayItem,
+  renderImageOverlaysOnCanvas,
+  resolveImageOverlayFrameState,
+} from '../../utils/studioImageOverlays';
 import { SubtitleOverlayLayer } from './SubtitleOverlayLayer';
 
 export interface StudioDirectDownloadState {
@@ -179,6 +184,11 @@ interface StudioLiveMonitorProps {
   audioVolumePct?: number;
   onChangeAudioVolumePct?: (pct: number) => void;
   compactNleMode?: boolean;
+  imageOverlays?: StudioImageOverlayItem[];
+  selectedImageOverlayId?: string | null;
+  onSelectImageOverlay?: (id: string | null) => void;
+  onUpdateImageOverlay?: (id: string, patch: Partial<StudioImageOverlayItem>) => void;
+  onOverlayImagesChange?: (map: Map<string, HTMLImageElement>) => void;
 }
 
 export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
@@ -276,15 +286,30 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   audioVolumePct = 100,
   onChangeAudioVolumePct,
   compactNleMode = false,
+  imageOverlays = [],
+  selectedImageOverlayId = null,
+  onSelectImageOverlay,
+  onUpdateImageOverlay,
+  onOverlayImagesChange,
 }) => {
   const videoHostRef = useRef<HTMLDivElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
   const bgSlideshowImagesRef = useRef<HTMLImageElement[]>([]);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const logoImageRef = useRef<HTMLImageElement | null>(null);
+  const overlayImagesMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const overlayDragRef = useRef<{
+    id: string;
+    startClientX: number;
+    startClientY: number;
+    startXPct: number;
+    startYPct: number;
+    moved: boolean;
+  } | null>(null);
   const [bgReadyTick, setBgReadyTick] = useState(0);
   const [slideshowReadyTick, setSlideshowReadyTick] = useState(0);
   const [logoReadyTick, setLogoReadyTick] = useState(0);
+  const [overlayImgReadyTick, setOverlayImgReadyTick] = useState(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
   const [isFullscreenSim, setIsFullscreenSim] = useState(false);
@@ -521,6 +546,56 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     };
   }, [logoImageUrl]);
 
+  const overlayImageUrlsKey = useMemo(
+    () =>
+      Array.from(new Set(imageOverlays.map((o) => o.url).filter(Boolean))).join('|'),
+    [imageOverlays]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const urls = Array.from(new Set(imageOverlays.map((o) => o.url).filter(Boolean)));
+    if (urls.length === 0) {
+      overlayImagesMapRef.current = new Map();
+      onOverlayImagesChange?.(overlayImagesMapRef.current);
+      setOverlayImgReadyTick((t) => t + 1);
+      return () => {
+        active = false;
+      };
+    }
+
+    const nextMap = new Map(overlayImagesMapRef.current);
+    const missing = urls.filter((u) => !nextMap.has(u));
+    if (missing.length === 0) {
+      onOverlayImagesChange?.(nextMap);
+      return () => {
+        active = false;
+      };
+    }
+
+    Promise.all(
+      missing.map(async (u) => {
+        const img = await loadCanvasBackgroundImage(u);
+        return [u, img] as const;
+      })
+    ).then((pairs) => {
+      if (!active) return;
+      const updated = new Map(overlayImagesMapRef.current);
+      for (const [u, img] of pairs) {
+        if (img && img.width > 0 && img.height > 0) {
+          updated.set(u, img);
+        }
+      }
+      overlayImagesMapRef.current = updated;
+      onOverlayImagesChange?.(updated);
+      setOverlayImgReadyTick((t) => t + 1);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [overlayImageUrlsKey]);
+
   const renderOpts: VideoCanvasRenderOptions = useMemo(
     () => ({
       width: format.previewWidth,
@@ -665,6 +740,16 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     } else if (layout) {
       renderVideoCanvasFrame(ctx, layout, timeline, simTimeSec, frameOpts);
     }
+    if (imageOverlays.length > 0) {
+      renderImageOverlaysOnCanvas(
+        ctx,
+        imageOverlays,
+        overlayImagesMapRef.current,
+        simTimeSec,
+        frameOpts.width,
+        frameOpts.height
+      );
+    }
   }, [
     simStatus,
     customRenderFrame,
@@ -675,6 +760,8 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     bgReadyTick,
     slideshowReadyTick,
     logoReadyTick,
+    overlayImgReadyTick,
+    imageOverlays,
     format.previewWidth,
     format.previewHeight,
     isFullscreenSim,
@@ -720,6 +807,16 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             } else if (layout) {
               renderVideoCanvasFrame(ctx, layout, timeline, simTimeSec, frameOpts);
             }
+            if (imageOverlays.length > 0) {
+              renderImageOverlaysOnCanvas(
+                ctx,
+                imageOverlays,
+                overlayImagesMapRef.current,
+                simTimeSec,
+                frameOpts.width,
+                frameOpts.height
+              );
+            }
           }
         }
       }
@@ -737,6 +834,8 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     timeline,
     simTimeSec,
     renderOpts,
+    imageOverlays,
+    overlayImgReadyTick,
     isFullscreenSim,
   ]);
 
@@ -837,10 +936,50 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   const zoomScale =
     typeof canvasZoomPct === 'number' && canvasZoomPct > 0 ? canvasZoomPct / 100 : 1;
 
+  const activeSelectedImageOverlay = useMemo(() => {
+    if (!selectedImageOverlayId || !imageOverlays.length) return null;
+    const found = imageOverlays.find((o) => o.id === selectedImageOverlayId);
+    if (!found) return null;
+    return resolveImageOverlayFrameState(found, simTimeSec) ? found : null;
+  }, [selectedImageOverlayId, imageOverlays, simTimeSec]);
+
+  useEffect(() => {
+    if (!onUpdateImageOverlay) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = overlayDragRef.current;
+      const canvas = canvasRef.current;
+      if (!drag || !canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dx = e.clientX - drag.startClientX;
+      const dy = e.clientY - drag.startClientY;
+      if (Math.hypot(dx, dy) > 4) {
+        drag.moved = true;
+      }
+      const nextX = Math.max(0, Math.min(100, drag.startXPct + (dx / rect.width) * 100));
+      const nextY = Math.max(0, Math.min(100, drag.startYPct + (dy / rect.height) * 100));
+      onUpdateImageOverlay(drag.id, {
+        xPct: Number(nextX.toFixed(1)),
+        yPct: Number(nextY.toFixed(1)),
+      });
+    };
+    const onUp = () => {
+      overlayDragRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [onUpdateImageOverlay]);
+
   const renderLiveCanvasElement = () => (
     <>
       <div
-        className="w-full h-full flex items-center justify-center transition-transform duration-150"
+        className="w-full h-full flex items-center justify-center transition-transform duration-150 relative"
         style={zoomScale !== 1 ? { transform: `scale(${zoomScale})` } : undefined}
       >
         <canvas
@@ -855,6 +994,37 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           }}
           className="w-full h-full object-contain cursor-pointer"
         />
+
+        {activeSelectedImageOverlay && onUpdateImageOverlay && !isPlaying && (
+          <div
+            data-testid="studio-monitor-image-drag-handle"
+            title="Glisser pour déplacer l'image librement sur la vidéo"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onSelectImageOverlay?.(activeSelectedImageOverlay.id);
+              overlayDragRef.current = {
+                id: activeSelectedImageOverlay.id,
+                startClientX: e.clientX,
+                startClientY: e.clientY,
+                startXPct: activeSelectedImageOverlay.xPct,
+                startYPct: activeSelectedImageOverlay.yPct,
+                moved: false,
+              };
+            }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              left: `${activeSelectedImageOverlay.xPct}%`,
+              top: `${activeSelectedImageOverlay.yPct}%`,
+              width: `${Math.max(14, activeSelectedImageOverlay.widthPct)}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-20 aspect-square max-h-[80%] border-2 border-dashed border-[#2563EB] rounded-lg bg-[#2563EB]/10 cursor-move flex items-center justify-center shadow-[0_0_0_1px_rgba(255,255,255,0.65)]"
+          >
+            <span className="px-1.5 py-0.5 rounded bg-[#2563EB] text-white text-[9px] font-bold shadow pointer-events-none select-none">
+              Glisser
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Rule-of-Thirds Overlay (Canvas guide only, never exported) */}

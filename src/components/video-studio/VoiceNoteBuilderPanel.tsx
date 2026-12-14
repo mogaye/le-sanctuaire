@@ -54,8 +54,12 @@ import {
   VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
   VoiceEffectCategoryId,
+  VoiceEffectPresetId,
+  VoiceEffectSegment,
   clampVoicePitchSemitones,
+  createVoiceEffectSegmentId,
   getVoiceEffectPreset,
+  normalizeVoiceEffectSegments,
   previewVoiceEffectSnippet,
   resolveEffectiveVoicePitchSemitones,
   stopPreviewVoiceEffectSnippet,
@@ -161,6 +165,7 @@ interface VoiceNoteBuilderPanelProps {
   onCancelScriptSync?: () => void;
   scriptSyncStatus?: ScriptSubtitleSyncStatus;
   hasCachedAiWords?: boolean;
+  simTimeSec?: number;
 }
 
 export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
@@ -198,6 +203,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   onCancelScriptSync,
   scriptSyncStatus,
   hasCachedAiWords = false,
+  simTimeSec,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const justPastedMessageRef = useRef<boolean>(false);
@@ -708,6 +714,10 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             effectivePitchSt !== 0
               ? ` • ${effectivePitchSt > 0 ? '+' : ''}${effectivePitchSt} st`
               : ''
+          }${
+            vn.voiceEffectSegments.length > 0
+              ? ` • ${vn.voiceEffectSegments.length} période(s)`
+              : ''
           }`}
           icon={SlidersHorizontal}
           isOpen={openCategory === 'voice_effect'}
@@ -911,6 +921,216 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   Aigu
                 </span>
               </div>
+            </div>
+
+            {/* Timed voice modulation periods [startSec -> endSec] */}
+            <div
+              data-testid="voice-note-voice-fx-segments-panel"
+              className="rounded-2xl studio-input-inset p-2.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-bold text-[#1F2421] flex items-center gap-1.5">
+                    <Clock className="w-3 h-3 text-[#1D4ED8] shrink-0" />
+                    <span>Périodes modulées (Début → Fin)</span>
+                  </div>
+                  <div className="text-[9.5px] text-[#565C58] leading-snug">
+                    Rendez la voix grave ou modulée uniquement entre deux moments précis.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="voice-note-add-fx-segment-btn"
+                  onClick={() => {
+                    const safeMax = Math.max(1, activeAudioTotalSec || 30);
+                    const lastEnd =
+                      vn.voiceEffectSegments.length > 0
+                        ? vn.voiceEffectSegments[vn.voiceEffectSegments.length - 1].endSec
+                        : 0;
+                    const baseStart =
+                      typeof simTimeSec === 'number' && simTimeSec > 0.1 && simTimeSec < safeMax - 0.5
+                        ? simTimeSec
+                        : lastEnd < safeMax - 0.5
+                        ? lastEnd
+                        : 0;
+                    const s = Number(Math.max(0, Math.min(safeMax - 0.5, baseStart)).toFixed(2));
+                    const e = Number(Math.min(safeMax, s + 4).toFixed(2));
+                    const nextSeg: VoiceEffectSegment = {
+                      id: createVoiceEffectSegmentId(),
+                      startSec: s,
+                      endSec: e,
+                      voiceEffectId:
+                        vn.voiceEffectId !== 'original' ? vn.voiceEffectId : 'gentle_grave_2',
+                      voicePitchSemitones: null,
+                    };
+                    onChangeConfig({
+                      voiceEffectSegments: normalizeVoiceEffectSegments(
+                        [...vn.voiceEffectSegments, nextSeg],
+                        safeMax > 1 ? safeMax : undefined
+                      ),
+                    });
+                  }}
+                  className="h-7 px-2.5 rounded-full studio-pill-mint text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Ajouter période</span>
+                </button>
+              </div>
+
+              {vn.voiceEffectSegments.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {vn.voiceEffectSegments.map((seg, idx) => {
+                    const segPitch = resolveEffectiveVoicePitchSemitones(
+                      seg.voiceEffectId,
+                      seg.voicePitchSemitones
+                    );
+                    const maxTotal = Math.max(1, activeAudioTotalSec || 3600);
+                    const updateSeg = (patch: Partial<VoiceEffectSegment>) => {
+                      const next = vn.voiceEffectSegments.map((item) =>
+                        item.id === seg.id ? { ...item, ...patch } : item
+                      );
+                      onChangeConfig({
+                        voiceEffectSegments: normalizeVoiceEffectSegments(next),
+                      });
+                    };
+
+                    return (
+                      <div
+                        key={seg.id}
+                        data-testid={`voice-note-fx-segment-${idx}`}
+                        className="rounded-xl bg-white/85 ring-1 ring-[#D4D1C8] p-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-1 text-[10px]">
+                            <span className="font-mono font-bold text-[#1D4ED8]">
+                              #{idx + 1}
+                            </span>
+                            <TimeBoxInput
+                              valueSec={seg.startSec}
+                              minSec={0}
+                              maxSec={Math.max(0, seg.endSec - 0.1)}
+                              ariaLabel={`Début période ${idx + 1}`}
+                              testId={`voice-note-fx-seg-start-${idx}`}
+                              onCommitSec={(val) => updateSeg({ startSec: val })}
+                            />
+                            <span className="text-[#565C58] font-bold">→</span>
+                            <TimeBoxInput
+                              valueSec={seg.endSec}
+                              minSec={seg.startSec + 0.1}
+                              maxSec={maxTotal}
+                              ariaLabel={`Fin période ${idx + 1}`}
+                              testId={`voice-note-fx-seg-end-${idx}`}
+                              onCommitSec={(val) => updateSeg({ endSec: val })}
+                            />
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            {typeof simTimeSec === 'number' && (
+                              <button
+                                type="button"
+                                title="Définir le début sur le curseur de lecture"
+                                onClick={() => {
+                                  const s = Number(Math.max(0, simTimeSec).toFixed(2));
+                                  const dur = Math.max(0.5, seg.endSec - seg.startSec);
+                                  updateSeg({
+                                    startSec: s,
+                                    endSec: Number((s + dur).toFixed(2)),
+                                  });
+                                }}
+                                className="h-6 px-1.5 rounded-lg studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                              >
+                                Curseur
+                              </button>
+                            )}
+                            {activeVoiceItem && (
+                              <button
+                                type="button"
+                                title="Écouter cet extrait modulé"
+                                onClick={() => {
+                                  setIsPreviewingVoiceFx(true);
+                                  previewVoiceEffectSnippet(
+                                    activeVoiceItem.buffer,
+                                    seg.voiceEffectId,
+                                    seg.voicePitchSemitones,
+                                    seg.startSec,
+                                    Math.min(4, Math.max(1, seg.endSec - seg.startSec)),
+                                    () => setIsPreviewingVoiceFx(false)
+                                  ).catch(() => setIsPreviewingVoiceFx(false));
+                                }}
+                                className="w-6 h-6 rounded-full studio-pill-raised text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+                              >
+                                <Volume2 className="w-3 h-3" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Supprimer période ${idx + 1}`}
+                              onClick={() =>
+                                onChangeConfig({
+                                  voiceEffectSegments: vn.voiceEffectSegments.filter(
+                                    (x) => x.id !== seg.id
+                                  ),
+                                })
+                              }
+                              className="w-6 h-6 rounded-full studio-pill-raised text-[#9B3431] flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-[1fr_auto] items-center gap-1.5">
+                          <select
+                            data-testid={`voice-note-fx-seg-model-${idx}`}
+                            aria-label={`Modèle période ${idx + 1}`}
+                            value={seg.voiceEffectId}
+                            onChange={(e) =>
+                              updateSeg({
+                                voiceEffectId: e.target.value as VoiceEffectPresetId,
+                                voicePitchSemitones: null,
+                              })
+                            }
+                            className="h-7 px-2 rounded-lg bg-white ring-1 ring-[#C6C3BA] text-[10.5px] font-bold text-[#1D4ED8] cursor-pointer min-w-0"
+                          >
+                            {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                              <optgroup key={cat.id} label={cat.groupLabel}>
+                                {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
+                                  (preset) => (
+                                    <option key={preset.id} value={preset.id}>
+                                      {preset.label}
+                                      {preset.defaultPitchSemitones !== 0
+                                        ? ` (${preset.defaultPitchSemitones > 0 ? '+' : ''}${preset.defaultPitchSemitones} st)`
+                                        : ''}
+                                    </option>
+                                  )
+                                )}
+                              </optgroup>
+                            ))}
+                          </select>
+                          <span className="font-mono text-[10px] font-bold text-[#1D4ED8] tabular-nums px-1">
+                            {segPitch > 0 ? `+${segPitch}` : segPitch} st
+                          </span>
+                        </div>
+
+                        <input
+                          type="range"
+                          min={-10}
+                          max={10}
+                          step={0.5}
+                          aria-label={`Hauteur tonale période ${idx + 1}`}
+                          value={segPitch}
+                          onChange={(e) =>
+                            updateSeg({
+                              voicePitchSemitones: clampVoicePitchSemitones(Number(e.target.value)),
+                            })
+                          }
+                          className="w-full studio-range-mint cursor-pointer"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </section>
         </StudioCategoryBar>

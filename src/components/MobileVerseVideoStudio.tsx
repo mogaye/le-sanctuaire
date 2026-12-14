@@ -216,10 +216,19 @@ import {
 import { StudioSfxId, stopPreviewSfxSound } from '../utils/studioSoundEffects';
 import {
   VoiceEffectPresetId,
-  applyVoiceEffectToAudioBuffer,
+  applyVoiceEffectTimelineToAudioBuffer,
   isVoiceEffectNeutral,
+  normalizeVoiceEffectSegments,
+  serializeVoiceEffectSegments,
   stopPreviewVoiceEffectSnippet,
 } from '../utils/studioVoiceEffects';
+import {
+  StudioImageOverlayItem,
+  computeImageOverlaySignature,
+  createImageOverlayItem,
+  normalizeImageOverlayItem,
+  renderImageOverlaysOnCanvas,
+} from '../utils/studioImageOverlays';
 import { StudioTopBar } from './video-studio/StudioTopBar';
 import {
   StudioLeftToolId,
@@ -520,6 +529,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [selectedAudioClip, setSelectedAudioClip] = useState<SelectedAudioClipRef | null>(null);
   const [targetAudioTrackId, setTargetAudioTrackId] = useState<string | null>(null);
   const [extraAudioImportError, setExtraAudioImportError] = useState<string | null>(null);
+  const [imageOverlays, setImageOverlays] = useState<StudioImageOverlayItem[]>([]);
+  const [selectedImageOverlayId, setSelectedImageOverlayId] = useState<string | null>(null);
   const [optionalTimelineTracks, setOptionalTimelineTracks] =
     useState<StudioOptionalTimelineTracks>({
       textOverlay: false,
@@ -748,6 +759,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const extraAudioTracksRef = useRef<StudioExtraAudioTrack[]>([]);
   extraAudioTracksRef.current = extraAudioTracks;
   const extraAudioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageOverlaysRef = useRef<StudioImageOverlayItem[]>([]);
+  imageOverlaysRef.current = imageOverlays;
+  const overlayImagesMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const imageOverlayFileInputRef = useRef<HTMLInputElement | null>(null);
+  const createdOverlayBlobUrlsRef = useRef<string[]>([]);
   const extraAudioTargetTrackIdRef = useRef<string | null>(null);
   const pendingAudioImportStartSecRef = useRef<number | null>(null);
   const pendingAudioImportVoiceEffectRef = useRef<VoiceEffectPresetId>('original');
@@ -1996,9 +2012,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [voiceAudioLibrary, activeVoiceAudioId]
   );
 
+  const voiceNoteEffectSegmentsSig = useMemo(
+    () => serializeVoiceEffectSegments(voiceNoteConfig.voiceEffectSegments || []),
+    [voiceNoteConfig.voiceEffectSegments]
+  );
+
   const effectiveActiveVoiceAudio = useMemo(() => {
     if (!activeVoiceAudio) return null;
+    const activeSegments = normalizeVoiceEffectSegments(
+      voiceNoteConfig.voiceEffectSegments
+    );
     if (
+      activeSegments.length === 0 &&
       isVoiceEffectNeutral(
         voiceNoteConfig.voiceEffectId,
         voiceNoteConfig.voicePitchSemitones
@@ -2030,11 +2055,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         }
       }
       if (!ctx) return activeVoiceAudio;
-      const modulatedBuffer = applyVoiceEffectToAudioBuffer(
+      const modulatedBuffer = applyVoiceEffectTimelineToAudioBuffer(
         ctx,
         srcBuf,
         voiceNoteConfig.voiceEffectId,
-        voiceNoteConfig.voicePitchSemitones
+        voiceNoteConfig.voicePitchSemitones,
+        activeSegments
       );
       return {
         ...activeVoiceAudio,
@@ -2051,6 +2077,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     activeVoiceAudio,
     voiceNoteConfig.voiceEffectId,
     voiceNoteConfig.voicePitchSemitones,
+    voiceNoteEffectSegmentsSig,
   ]);
 
   const activeVoiceIntervalKey = isVoiceNoteQuranSource
@@ -2310,6 +2337,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         voiceNoteConfig.showTranscriptLabel ? '1' : '0',
         voiceNoteConfig.voiceEffectId || 'original',
         voiceNoteConfig.voicePitchSemitones === null ? '' : String(voiceNoteConfig.voicePitchSemitones),
+        voiceNoteEffectSegmentsSig,
       ].join('~'),
     [
       isVoiceNoteQuranSource,
@@ -2319,6 +2347,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       voiceNoteTimeline.totalDurationSec,
       activeVoiceAudio?.id,
       voiceNoteConfig,
+      voiceNoteEffectSegmentsSig,
     ]
   );
 
@@ -3170,7 +3199,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isVoiceNoteMode
         ? isVoiceNoteQuranSource
           ? `voice_quran__${sequenceSignature}__${reciterId}__${paceMultiplier}__${activeVoiceIntervalsSig}`
-          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}__${activeVoiceIntervalsSig}__fx:${voiceNoteConfig.voiceEffectId || 'original'}:${voiceNoteConfig.voicePitchSemitones ?? ''}`
+          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}__${activeVoiceIntervalsSig}__fx:${voiceNoteConfig.voiceEffectId || 'original'}:${voiceNoteConfig.voicePitchSemitones ?? ''}:${voiceNoteEffectSegmentsSig}`
         : isQuizMode
         ? `quiz__${quizSignature}__${paceMultiplier}`
         : `${sequenceSignature}__${reciterId}__${durationMode}__${targetCustomVideoDurationSec}`,
@@ -3181,6 +3210,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       activeVoiceIntervalsSig,
       voiceNoteConfig.voiceEffectId,
       voiceNoteConfig.voicePitchSemitones,
+      voiceNoteEffectSegmentsSig,
       isQuizMode,
       quizSignature,
       paceMultiplier,
@@ -3321,15 +3351,21 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       trackId: string | null,
       sfxId: StudioSfxId,
       startSec: number,
-      durationSec?: number
+      durationSec?: number,
+      voiceEffectId?: VoiceEffectPresetId
     ) => {
       const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
       const baseClip = createClipFromSfx(sfxId, startSec, 85, tlDur);
+      const withFx =
+        voiceEffectId && voiceEffectId !== 'original'
+          ? { ...baseClip, voiceEffectId }
+          : baseClip;
       const finalClip =
         typeof durationSec === 'number' && durationSec >= 0.15
-          ? normalizeClipTiming({ ...baseClip, durationSec }, tlDur)
-          : baseClip;
+          ? normalizeClipTiming({ ...withFx, durationSec }, tlDur)
+          : withFx;
       appendClipToTrackOrNew(trackId, finalClip, `Bruits & SFX`);
+      setSelectedImageOverlayId(null);
     },
     [appendClipToTrackOrNew]
   );
@@ -3339,7 +3375,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       trackId: string | null,
       presetId: AmbientSoundPresetId,
       startSec: number,
-      durationSec?: number
+      durationSec?: number,
+      voiceEffectId?: VoiceEffectPresetId
     ) => {
       const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
       const defaultDur = Math.max(1.5, Math.min(12, Math.max(0.5, tlDur - startSec)));
@@ -3349,8 +3386,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         typeof durationSec === 'number' && durationSec >= 0.15 ? durationSec : defaultDur,
         35
       );
-      const finalClip = normalizeClipTiming(rawClip, tlDur);
+      const withFx =
+        voiceEffectId && voiceEffectId !== 'original'
+          ? { ...rawClip, voiceEffectId }
+          : rawClip;
+      const finalClip = normalizeClipTiming(withFx, tlDur);
       appendClipToTrackOrNew(trackId, finalClip, getAmbientPresetLabel(presetId));
+      setSelectedImageOverlayId(null);
     },
     [appendClipToTrackOrNew]
   );
@@ -3411,8 +3453,79 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     );
     if (createdClipId) {
       setSelectedAudioClip({ trackId, clipId: createdClipId });
+      setSelectedImageOverlayId(null);
     }
   }, []);
+
+  const handleSplitAudioClip = useCallback(
+    (trackId: string, clipId: string, atSec: number) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      let createdRightClipId: string | null = null;
+      setExtraAudioTracks((prev) =>
+        prev.map((t) => {
+          if (t.id !== trackId) return t;
+          const orig = (t.clips || []).find((c) => c.id === clipId);
+          if (!orig) return t;
+          const splitAt = Number(atSec.toFixed(3));
+          if (
+            splitAt <= orig.startSec + 0.15 ||
+            splitAt >= orig.startSec + orig.durationSec - 0.15
+          ) {
+            return t;
+          }
+          const leftDur = Number((splitAt - orig.startSec).toFixed(3));
+          const rightDur = Number(
+            (orig.startSec + orig.durationSec - splitAt).toFixed(3)
+          );
+          const leftClip = normalizeClipTiming(
+            {
+              ...orig,
+              durationSec: leftDur,
+              voiceEffectSegments: normalizeVoiceEffectSegments(
+                (orig.voiceEffectSegments || [])
+                  .filter((s) => s.startSec < splitAt)
+                  .map((s) => ({ ...s, endSec: Math.min(splitAt, s.endSec) }))
+              ),
+            },
+            tlDur
+          );
+          const rightClipId = `split_${Date.now().toString(36)}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`;
+          createdRightClipId = rightClipId;
+          const rightClip = normalizeClipTiming(
+            {
+              ...orig,
+              id: rightClipId,
+              startSec: splitAt,
+              durationSec: rightDur,
+              trimStartSec:
+                orig.kind === 'custom'
+                  ? Number((orig.trimStartSec + leftDur).toFixed(3))
+                  : orig.trimStartSec,
+              voiceEffectSegments: normalizeVoiceEffectSegments(
+                (orig.voiceEffectSegments || [])
+                  .filter((s) => s.endSec > splitAt)
+                  .map((s) => ({ ...s, startSec: Math.max(splitAt, s.startSec) }))
+              ),
+            },
+            tlDur
+          );
+          return {
+            ...t,
+            clips: (t.clips || []).flatMap((c) =>
+              c.id === clipId ? [leftClip, rightClip] : [c]
+            ),
+          };
+        })
+      );
+      if (createdRightClipId) {
+        setSelectedAudioClip({ trackId, clipId: createdRightClipId });
+        setSelectedImageOverlayId(null);
+      }
+    },
+    []
+  );
 
   const handleRemoveAudioClip = useCallback((trackId: string, clipId: string) => {
     extraAudioControllerRef.current?.updateClipGain(clipId, 0, true);
@@ -3426,6 +3539,154 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setSelectedAudioClip((sel) =>
       sel && sel.trackId === trackId && sel.clipId === clipId ? null : sel
     );
+  }, []);
+
+  const handleInsertImageOverlay = useCallback(
+    (url: string, label?: string, startSec?: number) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      const rawStart =
+        typeof startSec === 'number' && Number.isFinite(startSec)
+          ? startSec
+          : simTimeSec || 0;
+      const start = Math.max(0, Math.min(Math.max(0, tlDur - 0.5), rawStart));
+      const defaultDur = Math.max(1.2, Math.min(5, Math.max(0.5, tlDur - start)));
+      const item = createImageOverlayItem({
+        url,
+        label: label || 'Image',
+        startSec: start,
+        durationSec: defaultDur,
+        maxTimelineSec: tlDur,
+        zIndex: imageOverlaysRef.current.length + 1,
+      });
+      setImageOverlays((prev) => [...prev, item]);
+      setSelectedImageOverlayId(item.id);
+      setSelectedAudioClip(null);
+    },
+    [simTimeSec]
+  );
+
+  const handleTriggerImportImageOverlay = useCallback(() => {
+    if (imageOverlayFileInputRef.current) {
+      imageOverlayFileInputRef.current.value = '';
+      imageOverlayFileInputRef.current.click();
+    }
+  }, []);
+
+  const handleImageOverlayFileSelected = useCallback(
+    async (ev: React.ChangeEvent<HTMLInputElement>) => {
+      const files: File[] = ev.target.files ? Array.from(ev.target.files) : [];
+      if (files.length === 0) return;
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      let cursorSec = Math.max(0, Math.min(Math.max(0, tlDur - 0.5), simTimeSec || 0));
+      let lastCreatedId: string | null = null;
+      const newItems: StudioImageOverlayItem[] = [];
+
+      for (const file of files) {
+        if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(file.name)) {
+          continue;
+        }
+        const blobUrl = URL.createObjectURL(file);
+        createdOverlayBlobUrlsRef.current.push(blobUrl);
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || 'Image';
+        const dur = Math.max(1.2, Math.min(5, Math.max(0.5, tlDur - cursorSec)));
+        const item = createImageOverlayItem({
+          url: blobUrl,
+          label: cleanName,
+          startSec: cursorSec,
+          durationSec: dur,
+          maxTimelineSec: tlDur,
+          zIndex: imageOverlaysRef.current.length + newItems.length + 1,
+        });
+        newItems.push(item);
+        lastCreatedId = item.id;
+        cursorSec = Math.min(Math.max(0, tlDur - 0.5), item.startSec + item.durationSec);
+      }
+
+      if (newItems.length > 0) {
+        setImageOverlays((prev) => [...prev, ...newItems]);
+        if (lastCreatedId) {
+          setSelectedImageOverlayId(lastCreatedId);
+          setSelectedAudioClip(null);
+        }
+      }
+      ev.target.value = '';
+    },
+    [simTimeSec]
+  );
+
+  const handleUpdateImageOverlay = useCallback(
+    (id: string, patch: Partial<StudioImageOverlayItem>) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      setImageOverlays((prev) =>
+        prev.map((o) =>
+          o.id === id ? normalizeImageOverlayItem({ ...o, ...patch }, tlDur) : o
+        )
+      );
+    },
+    []
+  );
+
+  const handleDuplicateImageOverlay = useCallback((id: string) => {
+    const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+    let createdId: string | null = null;
+    setImageOverlays((prev) => {
+      const orig = prev.find((o) => o.id === id);
+      if (!orig) return prev;
+      const nextStart =
+        orig.startSec + orig.durationSec + 0.2 <= tlDur
+          ? orig.startSec + orig.durationSec
+          : Math.max(0, orig.startSec);
+      const dup = createImageOverlayItem({
+        ...orig,
+        startSec: nextStart,
+        xPct: Math.min(92, orig.xPct + 4),
+        yPct: Math.min(92, orig.yPct + 4),
+        zIndex: prev.length + 1,
+        maxTimelineSec: tlDur,
+      });
+      createdId = dup.id;
+      return [...prev, dup];
+    });
+    if (createdId) {
+      setSelectedImageOverlayId(createdId);
+      setSelectedAudioClip(null);
+    }
+  }, []);
+
+  const handleSplitImageOverlay = useCallback((id: string, atSec: number) => {
+    const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+    let createdRightId: string | null = null;
+    setImageOverlays((prev) => {
+      const orig = prev.find((o) => o.id === id);
+      if (!orig) return prev;
+      const splitAt = Number(atSec.toFixed(3));
+      if (
+        splitAt <= orig.startSec + 0.2 ||
+        splitAt >= orig.startSec + orig.durationSec - 0.2
+      ) {
+        return prev;
+      }
+      const leftDur = Number((splitAt - orig.startSec).toFixed(3));
+      const rightDur = Number((orig.startSec + orig.durationSec - splitAt).toFixed(3));
+      const leftOv = normalizeImageOverlayItem({ ...orig, durationSec: leftDur }, tlDur);
+      const rightOv = createImageOverlayItem({
+        ...orig,
+        startSec: splitAt,
+        durationSec: rightDur,
+        maxTimelineSec: tlDur,
+      });
+      createdRightId = rightOv.id;
+      return prev.flatMap((o) => (o.id === id ? [leftOv, rightOv] : [o]));
+    });
+    if (createdRightId) {
+      setSelectedImageOverlayId(createdRightId);
+      setSelectedAudioClip(null);
+    }
+  }, []);
+
+  const handleRemoveImageOverlay = useCallback((id: string) => {
+    setImageOverlays((prev) => prev.filter((o) => o.id !== id));
+    setSelectedImageOverlayId((sel) => (sel === id ? null : sel));
   }, []);
 
   const handleImportAudioForTrack = useCallback(
@@ -3597,7 +3858,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const clipParts = (t.clips || [])
         .map(
           (c) =>
-            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:${c.loop ? 1 : 0}:fx${c.voiceEffectId || 'original'}:${c.voicePitchSemitones ?? ''}`
+            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:${c.loop ? 1 : 0}:fx${c.voiceEffectId || 'original'}:${c.voicePitchSemitones ?? ''}:segs${serializeVoiceEffectSegments(c.voiceEffectSegments || [])}`
         )
         .join(',');
       return `${t.id}:${t.presetId}:${t.customAudioName || ''}[${clipParts}]`;
@@ -3703,7 +3964,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceNoteConfig.voiceEffectId, voiceNoteConfig.voicePitchSemitones]);
+  }, [voiceNoteConfig.voiceEffectId, voiceNoteConfig.voicePitchSemitones, voiceNoteEffectSegmentsSig]);
 
   // Clear Quran voice-note decoded buffer cache and intervals when Surah selection or reciter changes
   useEffect(() => {
@@ -3779,6 +4040,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     paceMultiplier,
   ]);
 
+  const imageOverlaySignature = useMemo(
+    () => computeImageOverlaySignature(imageOverlays),
+    [imageOverlays]
+  );
+
   // Invalidate any previously built download whenever any video setting changes
   const configSignature = useMemo(
     () =>
@@ -3828,6 +4094,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         customOverlayDiscretion,
         subtitleSignature,
         extraAudioSignature,
+        imageOverlaySignature,
       ].join('|'),
     [
       currentSimKey,
@@ -3875,6 +4142,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayDiscretion,
       subtitleSignature,
       extraAudioSignature,
+      imageOverlaySignature,
     ]
   );
 
@@ -3896,6 +4164,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
         } catch {}
       }
+      for (const blobUrl of createdOverlayBlobUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {}
+      }
+      createdOverlayBlobUrlsRef.current = [];
     };
   }, [stopAllMedia]);
 
@@ -4175,6 +4449,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         );
       } else if (layout) {
         renderVideoCanvasFrame(ctx2d, layout, currentTl, atSec, frameOpts);
+      }
+      if (imageOverlaysRef.current.length > 0) {
+        renderImageOverlaysOnCanvas(
+          ctx2d,
+          imageOverlaysRef.current,
+          overlayImagesMapRef.current,
+          atSec,
+          frameOpts.width,
+          frameOpts.height
+        );
       }
     },
     [
@@ -4803,6 +5087,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayDiscretion: !isVoiceNoteMode && !isQuizMode ? customOverlayDiscretion : undefined,
       subtitleCues: sortAndNormalizeSubtitleCues(activeSubtitleCues),
       subtitleStyle: normalizeSubtitleStyle(subtitleStyle),
+      imageOverlays: imageOverlays.length > 0 ? imageOverlays : undefined,
       extraAudioTracks: extraAudioTracks
         .filter(
           (t) =>
@@ -4938,6 +5223,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,.webm,.mp4,.mov"
         data-testid="studio-extra-audio-file-input"
         onChange={handleExtraTrackAudioFileSelected}
+        className="hidden"
+      />
+
+      <input
+        ref={imageOverlayFileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        data-testid="studio-image-overlay-file-input"
+        onChange={handleImageOverlayFileSelected}
         className="hidden"
       />
 
@@ -5150,6 +5445,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 if (pct > 0 && audioMuted) setAudioMuted(false);
               }}
               compactNleMode={true}
+              imageOverlays={imageOverlays}
+              selectedImageOverlayId={selectedImageOverlayId}
+              onSelectImageOverlay={(id) => {
+                setSelectedImageOverlayId(id);
+                if (id) setSelectedAudioClip(null);
+              }}
+              onUpdateImageOverlay={handleUpdateImageOverlay}
+              onOverlayImagesChange={(map) => {
+                overlayImagesMapRef.current = map;
+              }}
             />
           </div>
 
@@ -5164,13 +5469,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             isVoiceNoteMode={isVoiceNoteMode}
             extraAudioTracks={extraAudioTracks}
             selectedAudioClip={selectedAudioClip}
-            onSelectAudioClip={setSelectedAudioClip}
+            onSelectAudioClip={(sel) => {
+              setSelectedAudioClip(sel);
+              if (sel) setSelectedImageOverlayId(null);
+            }}
             onAddExtraAudioTrack={handleAddExtraAudioTrack}
             onUpdateExtraAudioTrack={handleUpdateExtraAudioTrack}
             onRemoveExtraAudioTrack={handleRemoveExtraAudioTrack}
             onImportAudioForTrack={handleImportAudioForTrack}
             onUpdateAudioClip={handleUpdateAudioClip}
             onDuplicateAudioClip={handleDuplicateAudioClip}
+            onSplitAudioClip={handleSplitAudioClip}
             onRemoveAudioClip={handleRemoveAudioClip}
             onOpenAudioLibrary={(trackId) => {
               if (trackId) setTargetAudioTrackId(trackId);
@@ -5178,6 +5487,23 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               setRightTab('media');
               setBottomBrowserTab('audio');
               setLeftTool('audio');
+            }}
+            imageOverlays={imageOverlays}
+            selectedImageOverlayId={selectedImageOverlayId}
+            onSelectImageOverlay={(id) => {
+              setSelectedImageOverlayId(id);
+              if (id) setSelectedAudioClip(null);
+            }}
+            onUpdateImageOverlay={handleUpdateImageOverlay}
+            onDuplicateImageOverlay={handleDuplicateImageOverlay}
+            onSplitImageOverlay={handleSplitImageOverlay}
+            onRemoveImageOverlay={handleRemoveImageOverlay}
+            onTriggerImportImageOverlay={handleTriggerImportImageOverlay}
+            onOpenImageOverlayLibrary={() => {
+              setIsInspectorCollapsed(false);
+              setRightTab('media');
+              setBottomBrowserTab('media');
+              setLeftTool('media');
             }}
             optionalTracks={optionalTimelineTracks}
             onToggleOptionalTrack={(key, visible) =>
@@ -5331,6 +5657,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           activeVoiceIntervals={activeVoiceIntervals}
           onChangeVoiceIntervals={handleChangeVoiceIntervals}
           isDecodingVoiceQuranPeaks={isDecodingVoiceQuranPeaks}
+          simTimeSec={simTimeSec}
           flowMode={flowMode}
           onChangeFlowMode={setFlowMode}
           isLandscape={activeFormat.aspectLabel !== '9:16'}
@@ -5574,6 +5901,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onTriggerImportAudio: handleImportAudioForTrack,
             extraAudioImportError,
             onClearExtraAudioImportError: () => setExtraAudioImportError(null),
+            onTriggerImportImageOverlay: handleTriggerImportImageOverlay,
+            onInsertImageOverlay: handleInsertImageOverlay,
+            imageOverlaysCount: imageOverlays.length,
           }}
         />
       </div>
