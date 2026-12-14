@@ -971,23 +971,6 @@ export function renderQuizAnimatedIslamicBackground(
         : 0.45;
     ctx.fillStyle = `rgba(0, 0, 0, ${rawVeil.toFixed(2)})`;
     ctx.fillRect(0, 0, width, height);
-
-    if (typeof ctx.createRadialGradient === 'function') {
-      const cx = width / 2;
-      const cy = height / 2;
-      const scrimGrad = ctx.createRadialGradient(
-        cx,
-        cy,
-        Math.min(width, height) * 0.14,
-        cx,
-        cy,
-        Math.max(width, height) * 0.72
-      );
-      scrimGrad.addColorStop(0, `rgba(0, 0, 0, ${Math.min(0.55, rawVeil * 0.65).toFixed(2)})`);
-      scrimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
-      ctx.fillStyle = scrimGrad;
-      ctx.fillRect(0, 0, width, height);
-    }
   }
 
   ctx.restore();

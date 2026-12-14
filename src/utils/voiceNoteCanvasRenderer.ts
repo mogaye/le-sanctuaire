@@ -106,21 +106,6 @@ function drawVoiceNoteBackground(
     ctx.fillStyle = theme.bgColor;
   }
   ctx.fillRect(0, 0, width, height);
-
-  if (theme.radialGlowColor) {
-    const rad = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.42,
-      Math.min(width, height) * 0.06,
-      width * 0.5,
-      height * 0.48,
-      Math.max(width, height) * 0.72
-    );
-    rad.addColorStop(0, theme.radialGlowColor);
-    rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, width, height);
-  }
 }
 
 interface TextBlockMeasure {
@@ -1037,18 +1022,6 @@ export function renderVoiceNoteCanvasFrame(
       const rawAmp = Math.max(minBarH * 0.7, maxBarH * 0.62 * liveRatio * mistWave);
       const amp = Math.min(maxBarH * 0.72, rawAmp * edgeTaperAt(i));
       pts.push({ x: px, amp });
-    }
-
-    if (typeof ctx.createRadialGradient === 'function') {
-      ctx.save();
-      const auraR = Math.max(availableWaveW * 0.36, maxBarH * 1.3);
-      const aura = ctx.createRadialGradient(playX, rowCenterY, 2, playX, rowCenterY, auraR);
-      aura.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
-      aura.addColorStop(0.55, 'rgba(15, 23, 42, 0.14)');
-      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = aura;
-      ctx.fillRect(waveStartX - 10, rowCenterY - maxBarH, totalWaveUsedW + 20, maxBarH * 2);
-      ctx.restore();
     }
 
     const drawAuraLayer = (

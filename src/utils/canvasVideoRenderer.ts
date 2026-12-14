@@ -1683,22 +1683,6 @@ function renderNightLanternTemplate(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  if (typeof ctx.createRadialGradient === 'function') {
-    const auraR = Math.max(width * 0.46, availH * 0.52);
-    const aura = ctx.createRadialGradient(centerX, centerY, Math.round(12 * resScale), centerX, centerY, auraR);
-    if (isLightSurface && !opts.bgBlackBackdrop) {
-      aura.addColorStop(0, 'rgba(4, 120, 87, 0.14)');
-      aura.addColorStop(0.55, 'rgba(16, 185, 129, 0.05)');
-      aura.addColorStop(1, 'rgba(4, 120, 87, 0)');
-    } else {
-      aura.addColorStop(0, 'rgba(251, 191, 36, 0.19)');
-      aura.addColorStop(0.55, 'rgba(245, 158, 11, 0.06)');
-      aura.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    }
-    ctx.fillStyle = aura;
-    ctx.fillRect(0, topSafeY, width, availH);
-  }
-
   const starBandH = Math.round(32 * resScale);
   const starColor = isLightSurface ? 'rgba(4, 120, 87, 0.74)' : 'rgba(253, 224, 71, 0.85)';
   drawRubElHizbStar(ctx, centerX, topSafeY + Math.round(16 * resScale), Math.round(8 * resScale), starColor, Math.max(1.2, Math.round(1.4 * resScale)));
@@ -2297,22 +2281,6 @@ function getOrBuildStaticScrimOverlay(
         : `rgba(255, 255, 255, ${veilAlpha})`;
       oCtx.fillRect(0, 0, width, height);
     }
-    if (opts.bgBlackBackdrop && typeof oCtx.createRadialGradient === 'function') {
-      const cx = width / 2;
-      const cy = height / 2;
-      const scrimGrad = oCtx.createRadialGradient(
-        cx,
-        cy,
-        Math.min(width, height) * 0.14,
-        cx,
-        cy,
-        Math.max(width, height) * 0.72
-      );
-      scrimGrad.addColorStop(0, `rgba(0, 0, 0, ${Math.min(0.55, veilAlpha * 0.65).toFixed(2)})`);
-      scrimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
-      oCtx.fillStyle = scrimGrad;
-      oCtx.fillRect(0, 0, width, height);
-    }
     cachedStaticScrimOverlay = { key, canvas: c };
     return c;
   } catch {
@@ -2686,22 +2654,6 @@ export function renderVideoBackgroundLayer(
           : `rgba(255, 255, 255, ${veilAlpha})`;
         ctx.fillRect(0, 0, width, height);
       }
-      if (opts.bgBlackBackdrop && typeof ctx.createRadialGradient === 'function') {
-        const cx = width / 2;
-        const cy = height / 2;
-        const scrimGrad = ctx.createRadialGradient(
-          cx,
-          cy,
-          Math.min(width, height) * 0.14,
-          cx,
-          cy,
-          Math.max(width, height) * 0.72
-        );
-        scrimGrad.addColorStop(0, `rgba(0, 0, 0, ${Math.min(0.55, veilAlpha * 0.65).toFixed(2)})`);
-        scrimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
-        ctx.fillStyle = scrimGrad;
-        ctx.fillRect(0, 0, width, height);
-      }
     }
   }
 
@@ -2847,22 +2799,6 @@ export function renderVideoCanvasFrame(
 
       ctx.save();
       ctx.globalAlpha = alpha;
-
-      if (isActive && typeof ctx.createRadialGradient === 'function') {
-        const auraCx = width / 2;
-        const auraCy = screenY + block.height / 2;
-        const auraR = Math.max(width * 0.48, block.height * 0.65);
-        const auraGrad = ctx.createRadialGradient(auraCx, auraCy, 10 * resScale, auraCx, auraCy, auraR);
-        if (isLightSurface) {
-          auraGrad.addColorStop(0, 'rgba(4, 120, 87, 0.06)');
-          auraGrad.addColorStop(1, 'rgba(4, 120, 87, 0)');
-        } else {
-          auraGrad.addColorStop(0, 'rgba(251, 191, 36, 0.08)');
-          auraGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
-        }
-        ctx.fillStyle = auraGrad;
-        ctx.fillRect(0, screenY - 24 * resScale, width, block.height + 48 * resScale);
-      }
 
       if (hasMediaBg || opts.textShadowBoost) {
         const primaryColor = opts.arabicTextColor || opts.frenchTextColor || opts.phoneticsTextColor;
