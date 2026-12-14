@@ -4,6 +4,12 @@ import {
   generateSfxWaveformPeaks,
   getSfxPresetById,
 } from './studioSoundEffects';
+import {
+  VoiceEffectPresetId,
+  applyVoiceEffectToChannels,
+  isVoiceEffectNeutral,
+  normalizeVoiceEffectPresetId,
+} from './studioVoiceEffects';
 
 export type AmbientSoundPresetId =
   | 'rain_soft'
@@ -64,6 +70,8 @@ export interface StudioAudioClip {
   channels?: Float32Array[];
   sampleRate?: number;
   peaks?: number[];
+  voiceEffectId?: VoiceEffectPresetId;
+  voicePitchSemitones?: number | null;
 }
 
 export interface StudioExtraAudioTrack {
@@ -94,6 +102,8 @@ export interface SerializedExtraAudioClip {
   loop: boolean;
   channels?: Float32Array[];
   sampleRate?: number;
+  voiceEffectId?: VoiceEffectPresetId;
+  voicePitchSemitones?: number | null;
 }
 
 export interface SerializedExtraAudioTrack {
@@ -257,6 +267,8 @@ export function serializeExtraAudioTrack(
       loop: c.loop,
       channels: c.channels,
       sampleRate: c.sampleRate,
+      voiceEffectId: c.voiceEffectId,
+      voicePitchSemitones: c.voicePitchSemitones,
     })),
     channels: track.customChannels,
     sampleRate: track.customSampleRate,
@@ -271,7 +283,7 @@ export function computeExtraAudioSignature(tracks: StudioExtraAudioTrack[]): str
       const clipSig = clips
         .map(
           (c) =>
-            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:v${c.volumePct}:m${c.muted ? 1 : 0}:l${c.loop ? 1 : 0}`
+            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:v${c.volumePct}:m${c.muted ? 1 : 0}:l${c.loop ? 1 : 0}:fx${c.voiceEffectId || 'original'}:${c.voicePitchSemitones ?? ''}`
         )
         .join(',');
       return `${t.id}:${t.presetId}:v${t.volumePct}:m${t.muted ? 1 : 0}[${clipSig}]`;
@@ -569,10 +581,20 @@ export function scheduleExtraAudioTracks(
           sfxBufferCache.set(clip.sfxId, buffer);
         }
       } else if (clip.kind === 'custom' && clip.channels && clip.channels.length > 0) {
+        const rawRate = clip.sampleRate || ctx.sampleRate;
+        const fxId = normalizeVoiceEffectPresetId(clip.voiceEffectId);
+        const processed = isVoiceEffectNeutral(fxId, clip.voicePitchSemitones)
+          ? { channels: clip.channels, sampleRate: rawRate }
+          : applyVoiceEffectToChannels(
+              clip.channels,
+              rawRate,
+              fxId,
+              clip.voicePitchSemitones
+            );
         buffer = createAudioBufferFromSamples(
           ctx,
-          clip.channels,
-          clip.sampleRate || ctx.sampleRate
+          processed.channels,
+          processed.sampleRate
         );
       } else if (clip.presetId) {
         const cached = ambientBufferCache.get(clip.presetId);

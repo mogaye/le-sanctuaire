@@ -1,4 +1,9 @@
 import { ContinuousTimeline, StudioAyahItem, VideoQualityId } from './mobileVideoStudioUtils';
+import {
+  VoiceEffectPresetId,
+  clampVoicePitchSemitones,
+  normalizeVoiceEffectPresetId,
+} from './studioVoiceEffects';
 
 export type VoiceNoteThemeId =
   | 'sur_photo_clair'
@@ -416,6 +421,8 @@ export interface VoiceNoteConfig {
   accentColor: string;
   showSpeedBadge: boolean;
   showTranscriptLabel: boolean;
+  voiceEffectId: VoiceEffectPresetId;
+  voicePitchSemitones: number | null;
 }
 
 export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
@@ -440,6 +447,8 @@ export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
   accentColor: '#FACC15',
   showSpeedBadge: true,
   showTranscriptLabel: true,
+  voiceEffectId: 'original',
+  voicePitchSemitones: null,
 };
 
 export interface ImportedVoiceAudioItem {
@@ -734,6 +743,12 @@ export function normalizeVoiceNoteConfig(
     waveStyle: validWave,
     fontStyle: validFont,
     layoutStyle: validLayout,
+    voiceEffectId: normalizeVoiceEffectPresetId(merged.voiceEffectId),
+    voicePitchSemitones:
+      typeof merged.voicePitchSemitones === 'number' &&
+      Number.isFinite(merged.voicePitchSemitones)
+        ? clampVoicePitchSemitones(merged.voicePitchSemitones)
+        : null,
   };
 }
 

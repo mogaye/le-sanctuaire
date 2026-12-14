@@ -64,6 +64,10 @@ import {
   previewSfxSound,
   stopPreviewSfxSound,
 } from '../../utils/studioSoundEffects';
+import {
+  VOICE_EFFECT_PRESETS,
+  VoiceEffectPresetId,
+} from '../../utils/studioVoiceEffects';
 
 export type StudioBottomBrowserTab = 'media' | 'audio' | 'effects' | 'transitions';
 
@@ -172,7 +176,11 @@ export interface StudioMediaBrowserPanelProps {
     startSec: number,
     durationSec?: number
   ) => void;
-  onTriggerImportAudio: (trackId: string | null, startSec: number) => void;
+  onTriggerImportAudio: (
+    trackId: string | null,
+    startSec: number,
+    voiceEffectId?: VoiceEffectPresetId
+  ) => void;
   extraAudioImportError?: string | null;
   onClearExtraAudioImportError?: () => void;
 }
@@ -252,6 +260,7 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   const [insertStartSecInput, setInsertStartSecInput] = useState<string>('0');
   const [syncInsertWithCursor, setSyncInsertWithCursor] = useState<boolean>(true);
   const [customSfxDurationInput, setCustomSfxDurationInput] = useState<string>('');
+  const [importVoiceEffectId, setImportVoiceEffectId] = useState<VoiceEffectPresetId>('original');
 
   useEffect(() => {
     if (syncInsertWithCursor) {
@@ -1131,12 +1140,33 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   />
                 </label>
               </div>
+              <label className="flex items-center justify-between gap-2 text-[10.5px]">
+                <span className="font-semibold text-[#4F5551] shrink-0">Modèle voix</span>
+                <select
+                  data-testid="studio-audio-import-voice-effect-select"
+                  value={importVoiceEffectId}
+                  onChange={(e) => setImportVoiceEffectId(e.target.value as VoiceEffectPresetId)}
+                  className="flex-1 min-w-0 h-7 px-2 rounded-xl bg-white/90 ring-1 ring-[#C6C3BA] text-[10.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                >
+                  {VOICE_EFFECT_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             <button
               type="button"
               data-testid="studio-audio-import-device-btn"
-              onClick={() => onTriggerImportAudio(targetAudioTrackId, resolvedInsertStartSec)}
+              onClick={() =>
+                onTriggerImportAudio(
+                  targetAudioTrackId,
+                  resolvedInsertStartSec,
+                  importVoiceEffectId
+                )
+              }
               className="w-full h-8 px-3 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />

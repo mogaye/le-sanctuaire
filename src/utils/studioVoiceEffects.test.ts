@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  VOICE_EFFECT_PRESETS,
+  applyVoiceEffectToChannels,
+  clampVoicePitchSemitones,
+  getVoiceEffectPreset,
+  isVoiceEffectNeutral,
+  resolveEffectiveVoicePitchSemitones,
+} from './studioVoiceEffects';
+
+function makeSyntheticSpeechLikeWave(
+  sampleRate: number,
+  durationSec: number,
+  fundamentalHz: number
+): Float32Array {
+  const len = Math.floor(sampleRate * durationSec);
+  const out = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    const t = i / sampleRate;
+    const env = 0.55 + 0.35 * Math.sin(2 * Math.PI * 3.0 * t);
+    const s =
+      0.55 * Math.sin(2 * Math.PI * fundamentalHz * t) +
+      0.28 * Math.sin(2 * Math.PI * fundamentalHz * 2 * t) +
+      0.14 * Math.sin(2 * Math.PI * fundamentalHz * 3 * t);
+    out[i] = s * env * 0.55;
+  }
+  return out;
+}
+
+function estimateZeroCrossingFreqHz(samples: Float32Array, sampleRate: number): number {
+  const start = Math.floor(samples.length * 0.15);
+  const end = Math.floor(samples.length * 0.85);
+  let crossings = 0;
+  for (let i = start + 1; i < end; i++) {
+    if (samples[i - 1] < 0 && samples[i] >= 0) {
+      crossings++;
+    }
+  }
+  const durSec = (end - start) / sampleRate;
+  return crossings / Math.max(0.01, durSec);
+}
+
+describe('studioVoiceEffects', () => {
+  it('provides 8 distinct voice presets starting with original and deep_bass', () => {
+    assert.equal(VOICE_EFFECT_PRESETS.length, 8);
+    assert.equal(VOICE_EFFECT_PRESETS[0].id, 'original');
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'deep_bass'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'ultra_deep'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mosque_echo'));
+    assert.ok(isVoiceEffectNeutral('original', null));
+    assert.equal(isVoiceEffectNeutral('deep_bass', null), false);
+    assert.equal(clampVoicePitchSemitones(-25), -10);
+    assert.equal(clampVoicePitchSemitones(18), 10);
+    assert.equal(
+      resolveEffectiveVoicePitchSemitones('deep_bass', null),
+      getVoiceEffectPreset('deep_bass').defaultPitchSemitones
+    );
+  });
+
+  it('lowers fundamental pitch for deep_bass/ultra_deep and raises for bright_high while preserving exact duration', () => {
+    const sampleRate = 24000;
+    const input = makeSyntheticSpeechLikeWave(sampleRate, 1.5, 220);
+
+    const origOut = applyVoiceEffectToChannels([input], sampleRate, 'original');
+    assert.equal(origOut.channels[0].length, input.length);
+
+    const deepOut = applyVoiceEffectToChannels([input, input], sampleRate, 'deep_bass');
+    assert.equal(deepOut.channels.length, 2);
+    assert.equal(deepOut.channels[0].length, input.length);
+    assert.equal(deepOut.channels[1].length, input.length);
+
+    const ultraOut = applyVoiceEffectToChannels([input], sampleRate, 'ultra_deep');
+    assert.equal(ultraOut.channels[0].length, input.length);
+
+    const brightOut = applyVoiceEffectToChannels([input], sampleRate, 'bright_high');
+    assert.equal(brightOut.channels[0].length, input.length);
+
+    const origHz = estimateZeroCrossingFreqHz(origOut.channels[0], sampleRate);
+    const deepHz = estimateZeroCrossingFreqHz(deepOut.channels[0], sampleRate);
+    const ultraHz = estimateZeroCrossingFreqHz(ultraOut.channels[0], sampleRate);
+    const brightHz = estimateZeroCrossingFreqHz(brightOut.channels[0], sampleRate);
+
+    assert.ok(deepHz < origHz * 0.88, `expected deepHz (${deepHz}) < origHz (${origHz})`);
+    assert.ok(ultraHz < deepHz, `expected ultraHz (${ultraHz}) < deepHz (${deepHz})`);
+    assert.ok(brightHz > origHz * 1.12, `expected brightHz (${brightHz}) > origHz (${origHz})`);
+
+    // Ensure all samples are bounded and non-NaN across every preset
+    for (const preset of VOICE_EFFECT_PRESETS) {
+      const res = applyVoiceEffectToChannels([input], sampleRate, preset.id);
+      assert.equal(res.channels[0].length, input.length);
+      let peak = 0;
+      for (let i = 0; i < res.channels[0].length; i++) {
+        const v = res.channels[0][i];
+        assert.ok(Number.isFinite(v));
+        const av = Math.abs(v);
+        if (av > peak) peak = av;
+      }
+      assert.ok(peak > 0.05 && peak <= 0.975, `${preset.id} peak out of range: ${peak}`);
+    }
+  });
+});

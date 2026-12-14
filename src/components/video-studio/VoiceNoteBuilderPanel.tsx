@@ -15,10 +15,12 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  SlidersHorizontal,
   Square,
   Tag,
   Trash2,
   Upload,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 import type { ScriptSubtitleSyncStatus } from './SubtitleStudioDrawer';
@@ -47,6 +49,14 @@ import {
   resampleWaveformPeaks,
   suggestNextVoiceAudioInterval,
 } from '../../utils/voiceNoteUtils';
+import {
+  VOICE_EFFECT_PRESETS,
+  clampVoicePitchSemitones,
+  getVoiceEffectPreset,
+  previewVoiceEffectSnippet,
+  resolveEffectiveVoicePitchSemitones,
+  stopPreviewVoiceEffectSnippet,
+} from '../../utils/studioVoiceEffects';
 
 interface TimeBoxInputProps {
   valueSec: number;
@@ -189,9 +199,23 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const justPastedMessageRef = useRef<boolean>(false);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const [isPreviewingVoiceFx, setIsPreviewingVoiceFx] = useState<boolean>(false);
   const toggleCategory = (id: string) =>
     setOpenCategory((prev) => (prev === id ? null : id));
   const vn = normalizeVoiceNoteConfig(config);
+  const activeVoiceItem =
+    audioLibrary.find((a) => a.id === activeAudioId) || audioLibrary[0] || null;
+  const activeVoicePreset = getVoiceEffectPreset(vn.voiceEffectId);
+  const effectivePitchSt = resolveEffectiveVoicePitchSemitones(
+    vn.voiceEffectId,
+    vn.voicePitchSemitones
+  );
+
+  useEffect(() => {
+    return () => {
+      stopPreviewVoiceEffectSnippet();
+    };
+  }, []);
   const isQuranSource = vn.audioSource === 'quran';
   const primarySel = selectedSurahs[0];
   const primaryMeta = primarySel
@@ -427,6 +451,23 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   </div>
                 );
               })}
+
+              <button
+                type="button"
+                data-testid="voice-note-open-voice-fx-shortcut"
+                onClick={() => setOpenCategory('voice_effect')}
+                className="w-full h-9 px-3 rounded-xl studio-pill-raised text-[11px] font-bold text-[#1D4ED8] flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span>Modèle de voix : {activeVoicePreset.label}</span>
+                </span>
+                <span className="text-[10px] font-mono tabular-nums text-[#4F5551]">
+                  {effectivePitchSt === 0
+                    ? '0 st'
+                    : `${effectivePitchSt > 0 ? '+' : ''}${effectivePitchSt} st`}
+                </span>
+              </button>
             </div>
           )}
 
@@ -639,6 +680,177 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
         </section>
         )}
       </StudioCategoryBar>
+
+      {/* 1b. VOICE MODULATION & MODELS (for imported phone audio) */}
+      {!isQuranSource && (
+        <StudioCategoryBar
+          id="voice_effect"
+          title="Modèle de voix & Effets (Voix grave…)"
+          summary={`${activeVoicePreset.label}${
+            effectivePitchSt !== 0
+              ? ` • ${effectivePitchSt > 0 ? '+' : ''}${effectivePitchSt} st`
+              : ''
+          }`}
+          icon={SlidersHorizontal}
+          isOpen={openCategory === 'voice_effect'}
+          onToggle={() => toggleCategory('voice_effect')}
+        >
+          <section data-testid="voice-note-voice-effects-panel" className="space-y-3">
+            {activeVoiceItem ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[#4F5551] truncate">
+                  Audio : {activeVoiceItem.name}
+                </span>
+                <button
+                  type="button"
+                  data-testid="voice-note-voice-fx-preview-btn"
+                  onClick={() => {
+                    if (isPreviewingVoiceFx) {
+                      stopPreviewVoiceEffectSnippet();
+                      setIsPreviewingVoiceFx(false);
+                      return;
+                    }
+                    setIsPreviewingVoiceFx(true);
+                    const startSec = normalizedIntervals[0]?.startSec || 0;
+                    previewVoiceEffectSnippet(
+                      activeVoiceItem.buffer,
+                      vn.voiceEffectId,
+                      vn.voicePitchSemitones,
+                      startSec,
+                      3.5,
+                      () => setIsPreviewingVoiceFx(false)
+                    ).catch(() => setIsPreviewingVoiceFx(false));
+                  }}
+                  className={`h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                    isPreviewingVoiceFx
+                      ? 'bg-[#2563EB] text-white'
+                      : 'studio-pill-mint'
+                  }`}
+                >
+                  {isPreviewingVoiceFx ? (
+                    <>
+                      <Square className="w-2.5 h-2.5 fill-current" />
+                      <span>Arrêter</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>Écouter (3,5s)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl studio-input-inset px-3 py-2 text-[11px] text-[#565C58]">
+                Importez un audio ci-dessus pour écouter et appliquer le rendu sur votre voix.
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {VOICE_EFFECT_PRESETS.map((preset) => {
+                const selected = vn.voiceEffectId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`voice-note-fx-${preset.id}`}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      stopPreviewVoiceEffectSnippet();
+                      setIsPreviewingVoiceFx(false);
+                      onChangeConfig({
+                        voiceEffectId: preset.id,
+                        voicePitchSemitones: null,
+                      });
+                    }}
+                    className={`p-2 rounded-xl text-left cursor-pointer transition-all ${
+                      selected
+                        ? 'studio-pill-mint'
+                        : 'bg-white/85 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-bold truncate">
+                        {preset.label}
+                      </span>
+                      {preset.defaultPitchSemitones !== 0 && (
+                        <span
+                          className={`text-[9.5px] font-mono tabular-nums shrink-0 ${
+                            selected ? 'text-white/90' : 'text-[#1D4ED8]'
+                          }`}
+                        >
+                          {preset.defaultPitchSemitones > 0 ? '+' : ''}
+                          {preset.defaultPitchSemitones}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`text-[9.5px] truncate mt-0.5 ${
+                        selected ? 'text-white/85' : 'text-[#565C58]'
+                      }`}
+                    >
+                      {preset.description}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl studio-input-inset p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <span className="font-bold text-[#1F2421]">
+                  Ton : Grave ↔ Aigu
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-[#1D4ED8] tabular-nums">
+                    {effectivePitchSt === 0
+                      ? 'Normal (0 st)'
+                      : `${effectivePitchSt > 0 ? '+' : ''}${effectivePitchSt} st`}
+                  </span>
+                  {(vn.voiceEffectId !== 'original' ||
+                    vn.voicePitchSemitones !== null) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig({
+                          voiceEffectId: 'original',
+                          voicePitchSemitones: null,
+                        })
+                      }
+                      aria-label="Réinitialiser la voix"
+                      className="text-[10px] font-semibold text-[#565C58] hover:text-[#1D4ED8] inline-flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Origine</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[9.5px] font-semibold text-[#565C58] shrink-0">
+                  Très grave
+                </span>
+                <input
+                  type="range"
+                  data-testid="voice-note-pitch-slider"
+                  min={-10}
+                  max={10}
+                  step={0.5}
+                  value={effectivePitchSt}
+                  onChange={(e) => {
+                    const v = clampVoicePitchSemitones(Number(e.target.value));
+                    onChangeConfig({ voicePitchSemitones: v });
+                  }}
+                  className="flex-1 studio-range-mint cursor-pointer"
+                />
+                <span className="text-[9.5px] font-semibold text-[#565C58] shrink-0">
+                  Aigu
+                </span>
+              </div>
+            </div>
+          </section>
+        </StudioCategoryBar>
+      )}
 
       {/* 2. TIME INTERVAL SELECTOR (for active Phone Audio OR Quran Audio) */}
       {activeAudioTotalSec > 0.6 && (

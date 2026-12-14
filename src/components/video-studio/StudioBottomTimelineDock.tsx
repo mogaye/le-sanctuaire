@@ -28,6 +28,11 @@ import {
   StudioExtraAudioTrack,
   generateAmbientTrackWaveformPeaks,
 } from '../../utils/studioAmbientAudio';
+import {
+  VOICE_EFFECT_PRESETS,
+  VoiceEffectPresetId,
+  getVoiceEffectPreset,
+} from '../../utils/studioVoiceEffects';
 
 export interface StudioOptionalTimelineTracks {
   textOverlay: boolean;
@@ -938,6 +943,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                                 <span className="relative z-10 text-[9px] font-bold truncate">
                                   {clip.label}
                                 </span>
+                                {isCustom &&
+                                  clip.voiceEffectId &&
+                                  clip.voiceEffectId !== 'original' && (
+                                    <span className="relative z-10 ml-1 px-1 rounded bg-[#1D4ED8] text-white text-[7.5px] font-bold shrink-0">
+                                      {getVoiceEffectPreset(clip.voiceEffectId).shortLabel}
+                                    </span>
+                                  )}
                                 <span className="relative z-10 ml-auto pl-1 text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline">
                                   {clip.durationSec.toFixed(1)}s
                                 </span>
@@ -1116,6 +1128,31 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   {activeClipInfo.clip.muted ? '0%' : `${activeClipInfo.clip.volumePct}%`}
                 </span>
               </label>
+
+              {/* Voice Model Selector for Imported Audio Clips */}
+              {activeClipInfo.clip.kind === 'custom' && (
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Voix</span>
+                  <select
+                    data-testid="studio-clip-voice-effect-select"
+                    aria-label="Modèle de voix du clip importé"
+                    value={activeClipInfo.clip.voiceEffectId || 'original'}
+                    onChange={(ev) =>
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        voiceEffectId: ev.target.value as VoiceEffectPresetId,
+                        voicePitchSemitones: null,
+                      })
+                    }
+                    className="h-6 px-1.5 rounded-md studio-input-inset text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    {VOICE_EFFECT_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               {/* Loop Toggle */}
               <button

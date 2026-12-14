@@ -214,6 +214,12 @@ import {
   serializeExtraAudioTrack,
 } from '../utils/studioAmbientAudio';
 import { StudioSfxId, stopPreviewSfxSound } from '../utils/studioSoundEffects';
+import {
+  VoiceEffectPresetId,
+  applyVoiceEffectToAudioBuffer,
+  isVoiceEffectNeutral,
+  stopPreviewVoiceEffectSnippet,
+} from '../utils/studioVoiceEffects';
 import { StudioTopBar } from './video-studio/StudioTopBar';
 import {
   StudioLeftToolId,
@@ -744,6 +750,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const extraAudioFileInputRef = useRef<HTMLInputElement | null>(null);
   const extraAudioTargetTrackIdRef = useRef<string | null>(null);
   const pendingAudioImportStartSecRef = useRef<number | null>(null);
+  const pendingAudioImportVoiceEffectRef = useRef<VoiceEffectPresetId>('original');
   const decodedBuffersRef = useRef<DecodedVerseBuffer[]>([]);
   const decodedSimKeyRef = useRef<string>('');
   const playbackHandleRef = useRef<ScheduledPlaybackHandle | null>(null);
@@ -1989,6 +1996,63 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [voiceAudioLibrary, activeVoiceAudioId]
   );
 
+  const effectiveActiveVoiceAudio = useMemo(() => {
+    if (!activeVoiceAudio) return null;
+    if (
+      isVoiceEffectNeutral(
+        voiceNoteConfig.voiceEffectId,
+        voiceNoteConfig.voicePitchSemitones
+      )
+    ) {
+      return activeVoiceAudio;
+    }
+    try {
+      const srcBuf = activeVoiceAudio.buffer;
+      let ctx: BaseAudioContext | null =
+        audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+          ? audioCtxRef.current
+          : null;
+      if (!ctx && typeof OfflineAudioContext !== 'undefined') {
+        ctx = new OfflineAudioContext(
+          Math.max(1, srcBuf.numberOfChannels),
+          1,
+          Math.max(8000, srcBuf.sampleRate)
+        );
+      }
+      if (!ctx) {
+        const AudioContextCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioContextCtor) {
+          audioCtxRef.current = new AudioContextCtor();
+          ctx = audioCtxRef.current;
+        }
+      }
+      if (!ctx) return activeVoiceAudio;
+      const modulatedBuffer = applyVoiceEffectToAudioBuffer(
+        ctx,
+        srcBuf,
+        voiceNoteConfig.voiceEffectId,
+        voiceNoteConfig.voicePitchSemitones
+      );
+      return {
+        ...activeVoiceAudio,
+        buffer: modulatedBuffer,
+        peaks: extractWaveformPeaksFromAudioBuffer(
+          modulatedBuffer,
+          activeVoiceAudio.peaks?.length || 160
+        ),
+      };
+    } catch {
+      return activeVoiceAudio;
+    }
+  }, [
+    activeVoiceAudio,
+    voiceNoteConfig.voiceEffectId,
+    voiceNoteConfig.voicePitchSemitones,
+  ]);
+
   const activeVoiceIntervalKey = isVoiceNoteQuranSource
     ? 'quran'
     : activeVoiceAudio?.id || '__none__';
@@ -2025,24 +2089,25 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (!isVoiceNoteMode) return null;
 
     if (!isVoiceNoteQuranSource) {
-      if (!activeVoiceAudio) return null;
+      const targetVoice = effectiveActiveVoiceAudio || activeVoiceAudio;
+      if (!targetVoice) return null;
       const baseDecoded: DecodedVerseBuffer[] = [
         {
           ayahNum: 1,
-          buffer: activeVoiceAudio.buffer,
+          buffer: targetVoice.buffer,
           trimStartSec: 0,
-          effectiveDurationSec: activeVoiceAudio.durationSec,
+          effectiveDurationSec: targetVoice.durationSec,
         },
       ];
       if (activeVoiceIntervals.length === 0) {
-        const fullTl = buildVoiceNoteTimeline(activeVoiceAudio.durationSec, paceMultiplier);
+        const fullTl = buildVoiceNoteTimeline(targetVoice.durationSec, paceMultiplier);
         return {
           decodedItems: baseDecoded,
           timeline: fullTl,
           ayahs: [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }],
-          peaks: activeVoiceAudio.peaks,
+          peaks: targetVoice.peaks,
           liveEnvelope: extractLiveAudioEnvelopeFromAudioBuffer(
-            activeVoiceAudio.buffer,
+            targetVoice.buffer,
             paceMultiplier,
             40
           ),
@@ -2113,6 +2178,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     isVoiceNoteMode,
     isVoiceNoteQuranSource,
     activeVoiceAudio,
+    effectiveActiveVoiceAudio,
     activeVoiceIntervals,
     paceMultiplier,
     voiceNoteConfig.messageText,
@@ -2171,7 +2237,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         ? voiceNoteSlicedPlan.peaks
         : isVoiceNoteQuranSource
         ? voiceQuranPeaks
-        : activeVoiceAudio?.peaks || [],
+        : (effectiveActiveVoiceAudio || activeVoiceAudio)?.peaks || [],
       durationSec: voiceNoteTimeline.totalDurationSec,
       paceMultiplier,
       quranAyahs: isVoiceNoteQuranSource
@@ -2190,6 +2256,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isVoiceNoteQuranSource,
       voiceQuranPeaks,
       voiceQuranLiveEnvelope,
+      effectiveActiveVoiceAudio?.peaks,
       activeVoiceAudio?.peaks,
       voiceNoteTimeline.totalDurationSec,
       paceMultiplier,
@@ -2241,6 +2308,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         voiceNoteConfig.accentColor,
         voiceNoteConfig.showSpeedBadge ? '1' : '0',
         voiceNoteConfig.showTranscriptLabel ? '1' : '0',
+        voiceNoteConfig.voiceEffectId || 'original',
+        voiceNoteConfig.voicePitchSemitones === null ? '' : String(voiceNoteConfig.voicePitchSemitones),
       ].join('~'),
     [
       isVoiceNoteQuranSource,
@@ -3101,7 +3170,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isVoiceNoteMode
         ? isVoiceNoteQuranSource
           ? `voice_quran__${sequenceSignature}__${reciterId}__${paceMultiplier}__${activeVoiceIntervalsSig}`
-          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}__${activeVoiceIntervalsSig}`
+          : `voice__${activeVoiceAudio?.id || 'none'}__${paceMultiplier}__${activeVoiceIntervalsSig}__fx:${voiceNoteConfig.voiceEffectId || 'original'}:${voiceNoteConfig.voicePitchSemitones ?? ''}`
         : isQuizMode
         ? `quiz__${quizSignature}__${paceMultiplier}`
         : `${sequenceSignature}__${reciterId}__${durationMode}__${targetCustomVideoDurationSec}`,
@@ -3110,6 +3179,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isVoiceNoteQuranSource,
       activeVoiceAudio?.id,
       activeVoiceIntervalsSig,
+      voiceNoteConfig.voiceEffectId,
+      voiceNoteConfig.voicePitchSemitones,
       isQuizMode,
       quizSignature,
       paceMultiplier,
@@ -3358,12 +3429,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   }, []);
 
   const handleImportAudioForTrack = useCallback(
-    (trackId?: string, startSec?: number) => {
+    (trackId?: string, startSec?: number, voiceEffectId?: VoiceEffectPresetId) => {
       extraAudioTargetTrackIdRef.current = trackId || null;
       pendingAudioImportStartSecRef.current =
         typeof startSec === 'number' && Number.isFinite(startSec)
           ? Math.max(0, startSec)
           : null;
+      pendingAudioImportVoiceEffectRef.current = voiceEffectId || 'original';
       setExtraAudioImportError(null);
       if (extraAudioFileInputRef.current) {
         extraAudioFileInputRef.current.value = '';
@@ -3378,8 +3450,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const files: File[] = ev.target.files ? Array.from(ev.target.files) : [];
       const targetId = extraAudioTargetTrackIdRef.current;
       const requestedStart = pendingAudioImportStartSecRef.current;
+      const requestedVoiceEffectId = pendingAudioImportVoiceEffectRef.current;
       extraAudioTargetTrackIdRef.current = null;
       pendingAudioImportStartSecRef.current = null;
+      pendingAudioImportVoiceEffectRef.current = 'original';
       if (files.length === 0) return;
 
       const AudioContextCtor =
@@ -3417,7 +3491,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             const peaks = extractWaveformPeaksFromAudioBuffer(decoded, 48);
             const cleanName =
               file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || 'Audio importé';
-            const newClip = createClipFromCustomAudio(
+            const rawClip = createClipFromCustomAudio(
               cleanName,
               cloned.channels,
               cloned.sampleRate,
@@ -3426,6 +3500,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               tlDur,
               90
             );
+            const newClip =
+              requestedVoiceEffectId && requestedVoiceEffectId !== 'original'
+                ? { ...rawClip, voiceEffectId: requestedVoiceEffectId }
+                : rawClip;
 
             if (!resolvedTrackId) {
               resolvedTrackId = `extra-audio-${Date.now().toString(36)}-${Math.random()
@@ -3490,6 +3568,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const stopAllMedia = useCallback(() => {
     stopSimulationPlayback();
     stopPreviewSfxSound();
+    stopPreviewVoiceEffectSnippet();
     stopNarrationPreviewAudio();
     setPreviewingNarrationId(null);
     if (audioCtxRef.current) {
@@ -3518,7 +3597,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const clipParts = (t.clips || [])
         .map(
           (c) =>
-            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:${c.loop ? 1 : 0}`
+            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:${c.loop ? 1 : 0}:fx${c.voiceEffectId || 'original'}:${c.voicePitchSemitones ?? ''}`
         )
         .join(',');
       return `${t.id}:${t.presetId}:${t.customAudioName || ''}[${clipParts}]`;
@@ -3577,6 +3656,54 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     targetCustomVideoDurationSec,
     stopSimulationPlayback,
   ]);
+
+  // Re-schedule live Note Audio playback immediately if user switches voice effect model while playing
+  useEffect(() => {
+    if (!isVoiceNoteMode || isVoiceNoteQuranSource) return;
+    const targetVoice = effectiveActiveVoiceAudio || activeVoiceAudio;
+    if (!targetVoice) return;
+    if (decodedSimKeyRef.current && decodedSimKeyRef.current.startsWith('voice__')) {
+      decodedBuffersRef.current = [];
+      decodedSimKeyRef.current = '';
+    }
+    if (
+      simStatus === 'playing' &&
+      audioCtxRef.current &&
+      audioCtxRef.current.state !== 'closed'
+    ) {
+      const ctx = audioCtxRef.current;
+      const voiceDecoded: DecodedVerseBuffer[] =
+        voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0
+          ? voiceNoteSlicedPlan.decodedItems
+          : [
+              {
+                ayahNum: 1,
+                buffer: targetVoice.buffer,
+                trimStartSec: 0,
+                effectiveDurationSec: targetVoice.durationSec,
+              },
+            ];
+      const targetTl =
+        voiceNoteSlicedPlan && voiceNoteSlicedPlan.timeline.totalDurationSec > 0
+          ? voiceNoteSlicedPlan.timeline
+          : voiceNoteTimeline;
+      const elapsed = Math.max(
+        0,
+        playbackStartOffsetRef.current +
+          Math.max(0, ctx.currentTime - playbackStartCtxTimeRef.current)
+      );
+      decodedBuffersRef.current = voiceDecoded;
+      decodedSimKeyRef.current = currentSimKey;
+      simTimelineRef.current = targetTl;
+      beginInlineSimulationFromOffset(
+        ctx,
+        voiceDecoded,
+        targetTl,
+        Math.min(elapsed, Math.max(0, targetTl.totalDurationSec - 0.1))
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceNoteConfig.voiceEffectId, voiceNoteConfig.voicePitchSemitones]);
 
   // Clear Quran voice-note decoded buffer cache and intervals when Surah selection or reciter changes
   useEffect(() => {
@@ -4227,15 +4354,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     }
 
     if (isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio) {
+      const targetVoice = effectiveActiveVoiceAudio || activeVoiceAudio;
       const voiceDecoded: DecodedVerseBuffer[] =
         voiceNoteSlicedPlan && voiceNoteSlicedPlan.decodedItems.length > 0
           ? voiceNoteSlicedPlan.decodedItems
           : [
               {
                 ayahNum: 1,
-                buffer: activeVoiceAudio.buffer,
+                buffer: targetVoice.buffer,
                 trimStartSec: 0,
-                effectiveDurationSec: activeVoiceAudio.durationSec,
+                effectiveDurationSec: targetVoice.durationSec,
               },
             ];
       const targetTl =
@@ -4585,11 +4713,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     }
 
     const activeQualityPreset = VIDEO_QUALITY_PRESETS.find((q) => q.id === videoQualityId);
+    const exportVoiceAudio = effectiveActiveVoiceAudio || activeVoiceAudio;
     const voiceAudioPayload =
-      isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio
+      isVoiceNoteMode && !isVoiceNoteQuranSource && exportVoiceAudio
         ? {
-            ...cloneAudioBufferChannels(activeVoiceAudio.buffer),
-            fileName: activeVoiceAudio.name,
+            ...cloneAudioBufferChannels(exportVoiceAudio.buffer),
+            fileName: exportVoiceAudio.name,
           }
         : undefined;
 
