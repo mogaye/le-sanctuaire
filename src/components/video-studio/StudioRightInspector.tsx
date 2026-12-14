@@ -449,7 +449,6 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
   );
   const lastInspectorDefaultRef = useRef<string>(props.defaultVideoScriptText || '');
   const justPastedInspectorSubRef = useRef<boolean>(false);
-  const justPastedCustomOverlayRef = useRef<boolean>(false);
 
   useEffect(() => {
     const nextDef = props.defaultVideoScriptText || '';
@@ -689,13 +688,6 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 subtitleCount={subtitleCues.length}
                 subtitlesEnabled={subtitleStyle.enabled}
                 onOpenSubtitlesDrawer={onOpenSubtitleDrawer}
-                hasAudioForSubtitles={props.hasAudioForSubtitles}
-                autoSyncSubtitlesOnPaste={props.autoSyncSubtitlesOnPaste}
-                onToggleAutoSyncSubtitlesOnPaste={props.onToggleAutoSyncSubtitlesOnPaste}
-                onSyncScriptToSubtitles={props.onSyncScriptToSubtitles}
-                onCancelScriptSync={props.onCancelScriptSync}
-                scriptSyncStatus={props.scriptSyncStatus}
-                hasCachedAiWords={props.hasCachedAiWords}
                 simTimeSec={props.simTimeSec}
               />
             ) : isQuizMode ? (
@@ -2441,64 +2433,10 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                     rows={3}
                     data-testid="coran-custom-overlay-input"
                     value={props.customOverlayText}
-                    onPaste={() => {
-                      justPastedCustomOverlayRef.current = true;
-                    }}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      props.onChangeCustomOverlayText(nextVal);
-                      if (justPastedCustomOverlayRef.current) {
-                        justPastedCustomOverlayRef.current = false;
-                        if (
-                          (props.autoSyncSubtitlesOnPaste ?? true) &&
-                          props.hasAudioForSubtitles &&
-                          nextVal.trim().length >= 3
-                        ) {
-                          void props.onSyncScriptToSubtitles?.(nextVal, 'auto');
-                        }
-                      }
-                    }}
-                    placeholder="Ajoutez un rappel, commentaire ou script..."
+                    onChange={(e) => props.onChangeCustomOverlayText(e.target.value)}
+                    placeholder="Ajoutez un rappel ou un texte affiché sur la vidéo..."
                     className="w-full px-2.5 py-2 rounded-xl studio-input-inset text-xs text-[#1F2421]"
                   />
-                  {props.onSyncScriptToSubtitles && props.customOverlayText.trim() && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={
-                          !props.hasAudioForSubtitles ||
-                          props.scriptSyncStatus?.phase === 'loading_model' ||
-                          props.scriptSyncStatus?.phase === 'transcribing' ||
-                          props.scriptSyncStatus?.phase === 'syncing_vad'
-                        }
-                        onClick={() =>
-                          void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'ai')
-                        }
-                        className="flex-1 h-7 px-2.5 rounded-xl studio-pill-mint text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        <Wand2 className="w-3 h-3 shrink-0" />
-                        <span>
-                          {props.hasCachedAiWords
-                            ? 'Caler en sous-titres (Exact)'
-                            : 'Caler en sous-titres (IA)'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          !props.hasAudioForSubtitles ||
-                          props.scriptSyncStatus?.phase === 'syncing_vad'
-                        }
-                        onClick={() =>
-                          void props.onSyncScriptToSubtitles?.(props.customOverlayText, 'vad')
-                        }
-                        className="h-7 px-2.5 rounded-xl studio-pill-raised text-[10.5px] font-bold text-[#1F2421] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        <Activity className="w-3 h-3 text-[#1D4ED8] shrink-0" />
-                        <span>Rapide</span>
-                      </button>
-                    </div>
-                  )}
                   <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10px] font-semibold">
                     {(
                       [
