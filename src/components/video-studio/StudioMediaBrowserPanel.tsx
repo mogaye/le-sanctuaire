@@ -65,6 +65,7 @@ import {
   stopPreviewSfxSound,
 } from '../../utils/studioSoundEffects';
 import {
+  VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
   VoiceEffectPresetId,
 } from '../../utils/studioVoiceEffects';
@@ -1148,10 +1149,19 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   onChange={(e) => setImportVoiceEffectId(e.target.value as VoiceEffectPresetId)}
                   className="flex-1 min-w-0 h-7 px-2 rounded-xl bg-white/90 ring-1 ring-[#C6C3BA] text-[10.5px] font-bold text-[#1D4ED8] cursor-pointer"
                 >
-                  {VOICE_EFFECT_PRESETS.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
+                  {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                    <optgroup key={cat.id} label={cat.groupLabel}>
+                      {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
+                        (preset) => (
+                          <option key={preset.id} value={preset.id}>
+                            {preset.label}
+                            {preset.defaultPitchSemitones !== 0
+                              ? ` (${preset.defaultPitchSemitones > 0 ? '+' : ''}${preset.defaultPitchSemitones} st)`
+                              : ''}
+                          </option>
+                        )
+                      )}
+                    </optgroup>
                   ))}
                 </select>
               </label>

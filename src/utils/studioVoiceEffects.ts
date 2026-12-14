@@ -1,15 +1,56 @@
+export type VoiceEffectCategoryId =
+  | 'all'
+  | 'gentle_deep'
+  | 'deep_cinema'
+  | 'studio_radio'
+  | 'acoustic_echo'
+  | 'bright_creative';
+
 export type VoiceEffectPresetId =
   | 'original'
+  | 'gentle_grave_1'
+  | 'gentle_grave_2'
+  | 'gentle_grave_3'
+  | 'gentle_grave_4'
+  | 'gentle_grave_5'
+  | 'gentle_grave_6'
+  | 'gentle_grave_7'
+  | 'gentle_grave_8'
+  | 'gentle_grave_9'
+  | 'gentle_grave_10'
   | 'deep_bass'
+  | 'deep_baritone'
+  | 'deep_narrator'
+  | 'deep_epic'
   | 'ultra_deep'
+  | 'anonymous'
+  | 'deep_abyss'
+  | 'deep_shadow'
   | 'warm_radio'
-  | 'mosque_echo'
   | 'studio_clear'
+  | 'radio_fm'
+  | 'studio_condenser'
+  | 'podcast_intimate'
+  | 'asmr_close'
+  | 'conference_crisp'
+  | 'broadcast_warm'
+  | 'mosque_echo'
+  | 'grand_mosque'
+  | 'sacred_dome'
+  | 'wood_hall'
+  | 'gentle_reverb'
+  | 'canyon_echo'
+  | 'bright_light'
   | 'bright_high'
-  | 'anonymous';
+  | 'bright_crystal'
+  | 'young_storyteller'
+  | 'retro_phone'
+  | 'walkie_talkie'
+  | 'celestial_chorus';
 
 export interface VoiceEffectPreset {
   id: VoiceEffectPresetId;
+  category: Exclude<VoiceEffectCategoryId, 'all'>;
   label: string;
   shortLabel: string;
   description: string;
@@ -20,17 +61,36 @@ export interface VoiceEffectPreset {
   midHz: number;
   midGainDb: number;
   midQ: number;
+  presenceHz?: number;
+  presenceGainDb?: number;
+  presenceQ?: number;
   highShelfHz: number;
   highShelfGainDb: number;
   highCutHz?: number;
   reverbMix: number;
   reverbDecaySec: number;
   compDrive: number;
+  warmth?: number;
+  chorusMix?: number;
 }
+
+export const VOICE_EFFECT_CATEGORIES: Array<{
+  id: VoiceEffectCategoryId;
+  label: string;
+  groupLabel: string;
+}> = [
+  { id: 'all', label: 'Tous', groupLabel: 'Tous' },
+  { id: 'gentle_deep', label: 'Grave doux', groupLabel: 'Grave doux (pas trop grave)' },
+  { id: 'deep_cinema', label: 'Grave profond', groupLabel: 'Grave profond & Cinéma' },
+  { id: 'studio_radio', label: 'Studio & Radio', groupLabel: 'Studio, Radio & Naturel' },
+  { id: 'acoustic_echo', label: 'Mosquée & Écho', groupLabel: 'Mosquée & Acoustique' },
+  { id: 'bright_creative', label: 'Aiguë & Créatif', groupLabel: 'Aiguë & Effets créatifs' },
+];
 
 export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
   {
     id: 'original',
+    category: 'studio_radio',
     label: 'Voix originale',
     shortLabel: 'Originale',
     description: 'Son naturel importé sans modification',
@@ -47,8 +107,230 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     reverbDecaySec: 0,
     compDrive: 0,
   },
+  // === GRAVE DOUX / MODÉRÉ (10 modèles — pas trop grave) ===
+  {
+    id: 'gentle_grave_2',
+    category: 'gentle_deep',
+    label: 'Grave doux (Pas trop grave)',
+    shortLabel: 'Grave doux',
+    description: 'Chaleur grave posée et naturelle sans exagération',
+    defaultPitchSemitones: -1.4,
+    lowCutHz: 55,
+    lowShelfHz: 165,
+    lowShelfGainDb: 3.4,
+    midHz: 2550,
+    midGainDb: 2.2,
+    midQ: 0.95,
+    highShelfHz: 6800,
+    highShelfGainDb: 0.4,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.25,
+    warmth: 0.08,
+  },
+  {
+    id: 'gentle_grave_1',
+    category: 'gentle_deep',
+    label: 'Grave très léger',
+    shortLabel: 'Très léger',
+    description: 'Infime profondeur naturelle, garde presque toute votre voix',
+    defaultPitchSemitones: -0.7,
+    lowCutHz: 60,
+    lowShelfHz: 170,
+    lowShelfGainDb: 2.2,
+    midHz: 2600,
+    midGainDb: 1.5,
+    midQ: 1.0,
+    highShelfHz: 7000,
+    highShelfGainDb: 0.6,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.2,
+  },
+  {
+    id: 'gentle_grave_9',
+    category: 'gentle_deep',
+    label: 'Chaleur discrète',
+    shortLabel: 'Chaleur',
+    description: 'Subtile rondeur grave sans alourdir la prononciation',
+    defaultPitchSemitones: -0.9,
+    lowCutHz: 58,
+    lowShelfHz: 185,
+    lowShelfGainDb: 2.8,
+    midHz: 2800,
+    midGainDb: 1.8,
+    midQ: 1.0,
+    highShelfHz: 7200,
+    highShelfGainDb: 0.8,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.22,
+    warmth: 0.06,
+  },
+  {
+    id: 'gentle_grave_4',
+    category: 'gentle_deep',
+    label: 'Grave velours',
+    shortLabel: 'Velours',
+    description: 'Timbre doux et soyeux dans les bas-médiums',
+    defaultPitchSemitones: -1.2,
+    lowCutHz: 52,
+    lowShelfHz: 160,
+    lowShelfGainDb: 3.6,
+    midHz: 2300,
+    midGainDb: 1.4,
+    midQ: 0.9,
+    highShelfHz: 6200,
+    highShelfGainDb: -0.6,
+    reverbMix: 0.04,
+    reverbDecaySec: 0.35,
+    compDrive: 0.28,
+    warmth: 0.14,
+  },
+  {
+    id: 'gentle_grave_8',
+    category: 'gentle_deep',
+    label: 'Grave clair HD',
+    shortLabel: 'Grave HD',
+    description: 'Grave modéré avec diction cristalline pour les explications',
+    defaultPitchSemitones: -1.5,
+    lowCutHz: 65,
+    lowShelfHz: 155,
+    lowShelfGainDb: 3.2,
+    midHz: 3100,
+    midGainDb: 3.2,
+    midQ: 1.05,
+    highShelfHz: 7800,
+    highShelfGainDb: 1.6,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.3,
+  },
+  {
+    id: 'gentle_grave_6',
+    category: 'gentle_deep',
+    label: 'Rappel nocturne',
+    shortLabel: 'Nocturne',
+    description: 'Voix apaisante et posée pour rappels spirituels calmes',
+    defaultPitchSemitones: -1.6,
+    lowCutHz: 52,
+    lowShelfHz: 155,
+    lowShelfGainDb: 3.8,
+    midHz: 2150,
+    midGainDb: 1.2,
+    midQ: 0.9,
+    highShelfHz: 5800,
+    highShelfGainDb: -1.0,
+    reverbMix: 0.09,
+    reverbDecaySec: 0.55,
+    compDrive: 0.24,
+    warmth: 0.1,
+  },
+  {
+    id: 'gentle_grave_3',
+    category: 'gentle_deep',
+    label: 'Grave posé',
+    shortLabel: 'Posé',
+    description: 'Assise vocale équilibrée, naturelle et chaleureuse',
+    defaultPitchSemitones: -1.8,
+    lowCutHz: 50,
+    lowShelfHz: 150,
+    lowShelfGainDb: 4.0,
+    midHz: 2450,
+    midGainDb: 2.0,
+    midQ: 0.95,
+    highShelfHz: 6500,
+    highShelfGainDb: 0,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.28,
+    warmth: 0.1,
+  },
+  {
+    id: 'gentle_grave_7',
+    category: 'gentle_deep',
+    label: 'Conteur sage',
+    shortLabel: 'Conteur',
+    description: 'Narration fluide, grave modéré et présence accueillante',
+    defaultPitchSemitones: -2.0,
+    lowCutHz: 54,
+    lowShelfHz: 155,
+    lowShelfGainDb: 4.2,
+    midHz: 2650,
+    midGainDb: 2.4,
+    midQ: 0.95,
+    highShelfHz: 6900,
+    highShelfGainDb: 0.5,
+    reverbMix: 0.05,
+    reverbDecaySec: 0.4,
+    compDrive: 0.3,
+    warmth: 0.12,
+  },
+  {
+    id: 'gentle_grave_5',
+    category: 'gentle_deep',
+    label: 'Baryton naturel',
+    shortLabel: 'Baryton',
+    description: 'Voix grave maîtrisée, claire et jamais exagérée',
+    defaultPitchSemitones: -2.2,
+    lowCutHz: 50,
+    lowShelfHz: 145,
+    lowShelfGainDb: 4.4,
+    midHz: 2500,
+    midGainDb: 2.1,
+    midQ: 0.95,
+    highShelfHz: 6600,
+    highShelfGainDb: -0.4,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.3,
+    warmth: 0.1,
+  },
+  {
+    id: 'gentle_grave_10',
+    category: 'gentle_deep',
+    label: 'Grave modéré',
+    shortLabel: 'Modéré',
+    description: 'Profondeur bien marquée tout en restant réaliste',
+    defaultPitchSemitones: -2.5,
+    lowCutHz: 48,
+    lowShelfHz: 145,
+    lowShelfGainDb: 4.8,
+    midHz: 2400,
+    midGainDb: 2.0,
+    midQ: 0.9,
+    highShelfHz: 6400,
+    highShelfGainDb: -0.6,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.32,
+    warmth: 0.12,
+  },
+
+  // === GRAVE PROFOND & CINÉMA (8 modèles) ===
+  {
+    id: 'deep_baritone',
+    category: 'deep_cinema',
+    label: 'Baryton puissant',
+    shortLabel: 'Baryton+',
+    description: 'Voix grave charpentée avec belle assise thoracique',
+    defaultPitchSemitones: -3.2,
+    lowCutHz: 45,
+    lowShelfHz: 140,
+    lowShelfGainDb: 5.2,
+    midHz: 2300,
+    midGainDb: 2.0,
+    midQ: 0.9,
+    highShelfHz: 6000,
+    highShelfGainDb: -1.0,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.32,
+    warmth: 0.14,
+  },
   {
     id: 'deep_bass',
+    category: 'deep_cinema',
     label: 'Voix grave',
     shortLabel: 'Grave',
     description: 'Timbre grave posé et profond sans ralentir la parole',
@@ -66,7 +348,89 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     compDrive: 0.28,
   },
   {
+    id: 'deep_narrator',
+    category: 'deep_cinema',
+    label: 'Narrateur solennel',
+    shortLabel: 'Solennel',
+    description: 'Voix grave documentaire pour récits historiques',
+    defaultPitchSemitones: -4.2,
+    lowCutHz: 42,
+    lowShelfHz: 135,
+    lowShelfGainDb: 6.0,
+    midHz: 2100,
+    midGainDb: 1.8,
+    midQ: 0.9,
+    highShelfHz: 5600,
+    highShelfGainDb: -1.8,
+    reverbMix: 0.06,
+    reverbDecaySec: 0.45,
+    compDrive: 0.34,
+    warmth: 0.14,
+  },
+  {
+    id: 'deep_shadow',
+    category: 'deep_cinema',
+    label: 'Voix sombre feutrée',
+    shortLabel: 'Sombre',
+    description: 'Grave doux aux aigus atténués pour ambiance grave',
+    defaultPitchSemitones: -4.5,
+    lowCutHz: 48,
+    lowShelfHz: 130,
+    lowShelfGainDb: 5.8,
+    midHz: 1600,
+    midGainDb: -1.2,
+    midQ: 0.85,
+    highShelfHz: 4200,
+    highShelfGainDb: -4.5,
+    highCutHz: 4600,
+    reverbMix: 0.12,
+    reverbDecaySec: 0.6,
+    compDrive: 0.36,
+    warmth: 0.16,
+  },
+  {
+    id: 'anonymous',
+    category: 'deep_cinema',
+    label: 'Grave anonyme',
+    shortLabel: 'Anonyme',
+    description: 'Voix grave masquée et feutrée pour témoignage discret',
+    defaultPitchSemitones: -5.0,
+    lowCutHz: 75,
+    lowShelfHz: 135,
+    lowShelfGainDb: 5.0,
+    midHz: 1400,
+    midGainDb: -2.0,
+    midQ: 0.8,
+    highShelfHz: 3600,
+    highShelfGainDb: -6.0,
+    highCutHz: 3400,
+    reverbMix: 0.1,
+    reverbDecaySec: 0.35,
+    compDrive: 0.4,
+  },
+  {
+    id: 'deep_epic',
+    category: 'deep_cinema',
+    label: 'Bande-annonce épique',
+    shortLabel: 'Épique',
+    description: 'Grave puissant et compressé façon trailer cinéma',
+    defaultPitchSemitones: -5.2,
+    lowCutHz: 40,
+    lowShelfHz: 125,
+    lowShelfGainDb: 6.8,
+    midHz: 2400,
+    midGainDb: 2.5,
+    midQ: 0.95,
+    highShelfHz: 5500,
+    highShelfGainDb: -1.2,
+    reverbMix: 0.12,
+    reverbDecaySec: 0.65,
+    compDrive: 0.46,
+    warmth: 0.18,
+  },
+  {
     id: 'ultra_deep',
+    category: 'deep_cinema',
     label: 'Grave Cinéma',
     shortLabel: 'Cinéma',
     description: 'Voix très grave de narrateur puissant et solennel',
@@ -84,7 +448,50 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     compDrive: 0.36,
   },
   {
+    id: 'deep_abyss',
+    category: 'deep_cinema',
+    label: 'Grave abyssal',
+    shortLabel: 'Abyssal',
+    description: 'Extrême profondeur caverneuse et dramatique',
+    defaultPitchSemitones: -7.2,
+    lowCutHz: 38,
+    lowShelfHz: 110,
+    lowShelfGainDb: 7.5,
+    midHz: 1500,
+    midGainDb: 0.8,
+    midQ: 0.85,
+    highShelfHz: 4000,
+    highShelfGainDb: -4.2,
+    reverbMix: 0.18,
+    reverbDecaySec: 0.85,
+    compDrive: 0.42,
+    warmth: 0.2,
+  },
+
+  // === STUDIO, RADIO & NATUREL (8 autres + original = 9 modèles) ===
+  {
+    id: 'podcast_intimate',
+    category: 'studio_radio',
+    label: 'Podcast intime',
+    shortLabel: 'Intime',
+    description: 'Proche du micro, voix douce avec graves chaleureux',
+    defaultPitchSemitones: -1.0,
+    lowCutHz: 60,
+    lowShelfHz: 150,
+    lowShelfGainDb: 4.2,
+    midHz: 2700,
+    midGainDb: 2.2,
+    midQ: 1.0,
+    highShelfHz: 7500,
+    highShelfGainDb: 1.5,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.38,
+    warmth: 0.12,
+  },
+  {
     id: 'warm_radio',
+    category: 'studio_radio',
     label: 'Podcast / Radio',
     shortLabel: 'Radio',
     description: 'Voix chaude, graves ronds et présence studio broadcast',
@@ -102,25 +509,50 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     compDrive: 0.42,
   },
   {
-    id: 'mosque_echo',
-    label: 'Mosquée / Écho sacré',
-    shortLabel: 'Mosquée',
-    description: 'Profondeur douce avec réverbération acoustique ample',
-    defaultPitchSemitones: -1.2,
-    lowCutHz: 60,
+    id: 'radio_fm',
+    category: 'studio_radio',
+    label: 'Animateur FM',
+    shortLabel: 'FM',
+    description: 'Dynamique radio énergique, percutante et brillante',
+    defaultPitchSemitones: -0.8,
+    lowCutHz: 75,
+    lowShelfHz: 145,
+    lowShelfGainDb: 3.8,
+    midHz: 3100,
+    midGainDb: 3.4,
+    midQ: 1.05,
+    highShelfHz: 8400,
+    highShelfGainDb: 2.6,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.5,
+    warmth: 0.14,
+  },
+  {
+    id: 'broadcast_warm',
+    category: 'studio_radio',
+    label: 'Journal TV chaud',
+    shortLabel: 'TV Chaud',
+    description: 'Rendu présentateur télé équilibré et professionnel',
+    defaultPitchSemitones: -1.1,
+    lowCutHz: 70,
     lowShelfHz: 150,
-    lowShelfGainDb: 3.2,
-    midHz: 2400,
-    midGainDb: 1.5,
-    midQ: 0.9,
-    highShelfHz: 6000,
-    highShelfGainDb: -1.2,
-    reverbMix: 0.28,
-    reverbDecaySec: 1.05,
-    compDrive: 0.24,
+    lowShelfGainDb: 3.4,
+    midHz: 2800,
+    midGainDb: 2.6,
+    midQ: 1.0,
+    presenceHz: 4800,
+    presenceGainDb: 1.6,
+    presenceQ: 1.1,
+    highShelfHz: 8000,
+    highShelfGainDb: 1.4,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.4,
   },
   {
     id: 'studio_clear',
+    category: 'studio_radio',
     label: 'Voix claire Studio',
     shortLabel: 'Claire',
     description: 'Nettoie les bruits sourds et renforce l’intelligibilité',
@@ -138,7 +570,223 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     compDrive: 0.35,
   },
   {
+    id: 'studio_condenser',
+    category: 'studio_radio',
+    label: 'Micro condensateur',
+    shortLabel: 'Condens.',
+    description: 'Finesse studio et air cristallin dans les hautes fréquences',
+    defaultPitchSemitones: 0,
+    lowCutHz: 80,
+    lowShelfHz: 165,
+    lowShelfGainDb: 1.2,
+    midHz: 3400,
+    midGainDb: 2.5,
+    midQ: 1.0,
+    highShelfHz: 9000,
+    highShelfGainDb: 3.6,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.3,
+  },
+  {
+    id: 'asmr_close',
+    category: 'studio_radio',
+    label: 'ASMR / Proche',
+    shortLabel: 'ASMR',
+    description: 'Souffle intime, détails fins et compression douce',
+    defaultPitchSemitones: -0.4,
+    lowCutHz: 55,
+    lowShelfHz: 150,
+    lowShelfGainDb: 2.6,
+    midHz: 3800,
+    midGainDb: 2.2,
+    midQ: 0.9,
+    highShelfHz: 9200,
+    highShelfGainDb: 4.0,
+    reverbMix: 0.03,
+    reverbDecaySec: 0.25,
+    compDrive: 0.48,
+    warmth: 0.08,
+  },
+  {
+    id: 'conference_crisp',
+    category: 'studio_radio',
+    label: 'Conférence nette',
+    shortLabel: 'Conférence',
+    description: 'Réduit la résonance grave et détache chaque mot',
+    defaultPitchSemitones: 0,
+    lowCutHz: 110,
+    lowShelfHz: 200,
+    lowShelfGainDb: -2.6,
+    midHz: 2950,
+    midGainDb: 4.5,
+    midQ: 1.15,
+    highShelfHz: 7400,
+    highShelfGainDb: 2.0,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.38,
+  },
+
+  // === MOSQUÉE & ACOUSTIQUE (6 modèles) ===
+  {
+    id: 'mosque_echo',
+    category: 'acoustic_echo',
+    label: 'Mosquée / Écho sacré',
+    shortLabel: 'Mosquée',
+    description: 'Profondeur douce avec réverbération acoustique ample',
+    defaultPitchSemitones: -1.2,
+    lowCutHz: 60,
+    lowShelfHz: 150,
+    lowShelfGainDb: 3.2,
+    midHz: 2400,
+    midGainDb: 1.5,
+    midQ: 0.9,
+    highShelfHz: 6000,
+    highShelfGainDb: -1.2,
+    reverbMix: 0.28,
+    reverbDecaySec: 1.05,
+    compDrive: 0.24,
+  },
+  {
+    id: 'grand_mosque',
+    category: 'acoustic_echo',
+    label: 'Grande Mosquée',
+    shortLabel: 'Gr.Mosquée',
+    description: 'Réverbération majestueuse de grande nef avec grave doux',
+    defaultPitchSemitones: -1.6,
+    lowCutHz: 55,
+    lowShelfHz: 145,
+    lowShelfGainDb: 3.8,
+    midHz: 2250,
+    midGainDb: 1.8,
+    midQ: 0.9,
+    highShelfHz: 5600,
+    highShelfGainDb: -1.6,
+    reverbMix: 0.42,
+    reverbDecaySec: 1.45,
+    compDrive: 0.26,
+  },
+  {
+    id: 'sacred_dome',
+    category: 'acoustic_echo',
+    label: 'Dôme résonant',
+    shortLabel: 'Dôme',
+    description: 'Coupole chaleureuse et aérienne sans dénaturer la voix',
+    defaultPitchSemitones: -0.8,
+    lowCutHz: 65,
+    lowShelfHz: 160,
+    lowShelfGainDb: 2.6,
+    midHz: 2600,
+    midGainDb: 2.0,
+    midQ: 1.0,
+    highShelfHz: 6500,
+    highShelfGainDb: -0.5,
+    reverbMix: 0.34,
+    reverbDecaySec: 1.25,
+    compDrive: 0.22,
+  },
+  {
+    id: 'wood_hall',
+    category: 'acoustic_echo',
+    label: 'Salle boisée',
+    shortLabel: 'Salle bois',
+    description: 'Acoustique naturelle chaleureuse type auditorium en bois',
+    defaultPitchSemitones: -0.5,
+    lowCutHz: 65,
+    lowShelfHz: 175,
+    lowShelfGainDb: 2.5,
+    midHz: 2400,
+    midGainDb: 1.4,
+    midQ: 0.95,
+    highShelfHz: 5800,
+    highShelfGainDb: -1.2,
+    reverbMix: 0.19,
+    reverbDecaySec: 0.65,
+    compDrive: 0.24,
+    warmth: 0.08,
+  },
+  {
+    id: 'gentle_reverb',
+    category: 'acoustic_echo',
+    label: 'Écho doux',
+    shortLabel: 'Écho doux',
+    description: 'Légère aura spatiale qui embellit sans masquer les mots',
+    defaultPitchSemitones: 0,
+    lowCutHz: 75,
+    lowShelfHz: 165,
+    lowShelfGainDb: 1.2,
+    midHz: 2700,
+    midGainDb: 1.6,
+    midQ: 1.0,
+    highShelfHz: 6800,
+    highShelfGainDb: 0.6,
+    reverbMix: 0.16,
+    reverbDecaySec: 0.55,
+    compDrive: 0.22,
+  },
+  {
+    id: 'canyon_echo',
+    category: 'acoustic_echo',
+    label: 'Horizon lointain',
+    shortLabel: 'Horizon',
+    description: 'Voix grave ample avec écho ouvert grand espace',
+    defaultPitchSemitones: -2.0,
+    lowCutHz: 55,
+    lowShelfHz: 145,
+    lowShelfGainDb: 4.0,
+    midHz: 2100,
+    midGainDb: 1.2,
+    midQ: 0.85,
+    highShelfHz: 5200,
+    highShelfGainDb: -2.0,
+    reverbMix: 0.46,
+    reverbDecaySec: 1.55,
+    compDrive: 0.28,
+  },
+
+  // === AIGUË & EFFETS CRÉATIFS (7 modèles) ===
+  {
+    id: 'bright_light',
+    category: 'bright_creative',
+    label: 'Douceur légère (+1.5)',
+    shortLabel: 'Léger +',
+    description: 'Voix légèrement éclaircie et adoucie avec naturel',
+    defaultPitchSemitones: 1.5,
+    lowCutHz: 95,
+    lowShelfHz: 165,
+    lowShelfGainDb: -1.5,
+    midHz: 2900,
+    midGainDb: 2.0,
+    midQ: 1.0,
+    highShelfHz: 7200,
+    highShelfGainDb: 1.6,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.2,
+  },
+  {
+    id: 'bright_crystal',
+    category: 'bright_creative',
+    label: 'Voix cristalline',
+    shortLabel: 'Cristal',
+    description: 'Éclat lumineux, léger et très articulé',
+    defaultPitchSemitones: 2.4,
+    lowCutHz: 100,
+    lowShelfHz: 160,
+    lowShelfGainDb: -2.0,
+    midHz: 3200,
+    midGainDb: 2.6,
+    midQ: 1.05,
+    highShelfHz: 7800,
+    highShelfGainDb: 2.6,
+    reverbMix: 0.05,
+    reverbDecaySec: 0.35,
+    compDrive: 0.24,
+  },
+  {
     id: 'bright_high',
+    category: 'bright_creative',
     label: 'Voix aiguë / Douce',
     shortLabel: 'Aiguë',
     description: 'Timbre plus haut, léger et cristallin',
@@ -156,23 +804,85 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     compDrive: 0.22,
   },
   {
-    id: 'anonymous',
-    label: 'Grave anonyme',
-    shortLabel: 'Anonyme',
-    description: 'Voix grave masquée et feutrée pour témoignage discret',
-    defaultPitchSemitones: -5.0,
-    lowCutHz: 75,
-    lowShelfHz: 135,
-    lowShelfGainDb: 5.0,
-    midHz: 1400,
-    midGainDb: -2.0,
-    midQ: 0.8,
-    highShelfHz: 3600,
+    id: 'young_storyteller',
+    category: 'bright_creative',
+    label: 'Jeune narrateur',
+    shortLabel: 'Jeune',
+    description: 'Voix plus juvénile et dynamique (+4,8 st)',
+    defaultPitchSemitones: 4.8,
+    lowCutHz: 120,
+    lowShelfHz: 180,
+    lowShelfGainDb: -3.2,
+    midHz: 3300,
+    midGainDb: 2.8,
+    midQ: 1.0,
+    highShelfHz: 7600,
+    highShelfGainDb: 2.4,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.26,
+  },
+  {
+    id: 'retro_phone',
+    category: 'bright_creative',
+    label: 'Téléphone rétro',
+    shortLabel: 'Téléphone',
+    description: 'Grain vintage filtré façon appel téléphonique classique',
+    defaultPitchSemitones: 0,
+    lowCutHz: 340,
+    lowShelfHz: 360,
+    lowShelfGainDb: -5.0,
+    midHz: 1650,
+    midGainDb: 5.5,
+    midQ: 1.15,
+    highShelfHz: 3100,
+    highShelfGainDb: -5.5,
+    highCutHz: 3100,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.45,
+    warmth: 0.24,
+  },
+  {
+    id: 'walkie_talkie',
+    category: 'bright_creative',
+    label: 'Radio talkie-walkie',
+    shortLabel: 'Talkie',
+    description: 'Bande radio serrée avec saturation légère réaliste',
+    defaultPitchSemitones: 0.5,
+    lowCutHz: 420,
+    lowShelfHz: 450,
+    lowShelfGainDb: -6.0,
+    midHz: 1950,
+    midGainDb: 6.2,
+    midQ: 1.25,
+    highShelfHz: 2900,
     highShelfGainDb: -6.0,
-    highCutHz: 3400,
-    reverbMix: 0.1,
-    reverbDecaySec: 0.35,
-    compDrive: 0.4,
+    highCutHz: 2850,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.55,
+    warmth: 0.34,
+  },
+  {
+    id: 'celestial_chorus',
+    category: 'bright_creative',
+    label: 'Voix céleste (Chorus)',
+    shortLabel: 'Céleste',
+    description: 'Dédoublement doux stéréo avec réverbération aérienne',
+    defaultPitchSemitones: 1.0,
+    lowCutHz: 75,
+    lowShelfHz: 160,
+    lowShelfGainDb: 1.0,
+    midHz: 2800,
+    midGainDb: 2.0,
+    midQ: 0.95,
+    highShelfHz: 7400,
+    highShelfGainDb: 2.2,
+    reverbMix: 0.28,
+    reverbDecaySec: 1.0,
+    compDrive: 0.25,
+    chorusMix: 0.32,
   },
 ];
 
@@ -543,6 +1253,56 @@ function applyCompressorLimiterInPlace(
   }
 }
 
+function applyChorusInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  mix: number
+): void {
+  if (!mix || mix <= 0.005) return;
+  const n = channels[0]?.length || 0;
+  if (n === 0) return;
+
+  const wetMix = Math.max(0, Math.min(0.45, mix));
+  const dryMix = 1 - wetMix * 0.35;
+  const baseDelaySamples = sampleRate * 0.014;
+  const depthSamples = sampleRate * 0.0045;
+  const lfoHz = 0.65;
+
+  for (let c = 0; c < channels.length; c++) {
+    const src = channels[c];
+    const copy = new Float32Array(src);
+    const phaseOffset = c % 2 === 1 ? Math.PI * 0.5 : 0;
+    for (let i = 0; i < n; i++) {
+      const mod = Math.sin((2 * Math.PI * lfoHz * i) / sampleRate + phaseOffset);
+      const delay = baseDelaySamples + depthSamples * mod;
+      const readPos = i - delay;
+      let delayed = 0;
+      if (readPos >= 0) {
+        const idx = Math.floor(readPos);
+        const frac = readPos - idx;
+        const a = copy[idx];
+        const b = idx + 1 < n ? copy[idx + 1] : a;
+        delayed = a + (b - a) * frac;
+      }
+      src[i] = copy[i] * dryMix + delayed * wetMix;
+    }
+  }
+}
+
+function applyWarmthInPlace(channels: Float32Array[], warmth: number): void {
+  if (!warmth || warmth <= 0.005) return;
+  const w = Math.max(0, Math.min(0.45, warmth));
+  const drive = 1 + w * 2.2;
+  const norm = Math.tanh(drive);
+  for (const ch of channels) {
+    for (let i = 0; i < ch.length; i++) {
+      const x = ch[i];
+      const sat = Math.tanh(x * drive) / norm;
+      ch[i] = x * (1 - w) + sat * w;
+    }
+  }
+}
+
 /**
  * Pure PCM voice modulation & tone shaping pipeline.
  * Produces duration-matched stereo/mono Float32Array channels cleanly bounded in [-0.97, 0.97].
@@ -589,6 +1349,21 @@ export function applyVoiceEffectToChannels(
         makePeakingCoeffs(safeRate, preset.midHz, preset.midGainDb, preset.midQ)
       );
     }
+    if (
+      preset.presenceHz &&
+      typeof preset.presenceGainDb === 'number' &&
+      Math.abs(preset.presenceGainDb) > 0.05
+    ) {
+      applyBiquadInPlace(
+        ch,
+        makePeakingCoeffs(
+          safeRate,
+          preset.presenceHz,
+          preset.presenceGainDb,
+          preset.presenceQ || 1.0
+        )
+      );
+    }
     if (Math.abs(preset.highShelfGainDb) > 0.05) {
       applyBiquadInPlace(
         ch,
@@ -598,6 +1373,14 @@ export function applyVoiceEffectToChannels(
     if (preset.highCutHz && preset.highCutHz < safeRate * 0.45) {
       applyBiquadInPlace(ch, makeLowPassCoeffs(safeRate, preset.highCutHz));
     }
+  }
+
+  if (preset.warmth && preset.warmth > 0.005) {
+    applyWarmthInPlace(workChannels, preset.warmth);
+  }
+
+  if (preset.chorusMix && preset.chorusMix > 0.005) {
+    applyChorusInPlace(workChannels, safeRate, preset.chorusMix);
   }
 
   if (preset.reverbMix > 0.005) {

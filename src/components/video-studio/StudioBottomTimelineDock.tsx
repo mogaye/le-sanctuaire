@@ -29,6 +29,7 @@ import {
   generateAmbientTrackWaveformPeaks,
 } from '../../utils/studioAmbientAudio';
 import {
+  VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
   VoiceEffectPresetId,
   getVoiceEffectPreset,
@@ -1145,10 +1146,19 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     }
                     className="h-6 px-1.5 rounded-md studio-input-inset text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                   >
-                    {VOICE_EFFECT_PRESETS.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.label}
-                      </option>
+                    {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                      <optgroup key={cat.id} label={cat.groupLabel}>
+                        {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
+                          (preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.label}
+                              {preset.defaultPitchSemitones !== 0
+                                ? ` (${preset.defaultPitchSemitones > 0 ? '+' : ''}${preset.defaultPitchSemitones} st)`
+                                : ''}
+                            </option>
+                          )
+                        )}
+                      </optgroup>
                     ))}
                   </select>
                 </label>

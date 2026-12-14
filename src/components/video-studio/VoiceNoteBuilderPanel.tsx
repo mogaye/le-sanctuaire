@@ -15,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  Search,
   SlidersHorizontal,
   Square,
   Tag,
@@ -50,7 +51,9 @@ import {
   suggestNextVoiceAudioInterval,
 } from '../../utils/voiceNoteUtils';
 import {
+  VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
+  VoiceEffectCategoryId,
   clampVoicePitchSemitones,
   getVoiceEffectPreset,
   previewVoiceEffectSnippet,
@@ -200,6 +203,9 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   const justPastedMessageRef = useRef<boolean>(false);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [isPreviewingVoiceFx, setIsPreviewingVoiceFx] = useState<boolean>(false);
+  const [voiceFxCategory, setVoiceFxCategory] =
+    useState<VoiceEffectCategoryId>('all');
+  const [voiceFxQuery, setVoiceFxQuery] = useState<string>('');
   const toggleCategory = (id: string) =>
     setOpenCategory((prev) => (prev === id ? null : id));
   const vn = normalizeVoiceNoteConfig(config);
@@ -210,6 +216,18 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
     vn.voiceEffectId,
     vn.voicePitchSemitones
   );
+  const filteredVoicePresets = VOICE_EFFECT_PRESETS.filter((preset) => {
+    if (voiceFxCategory !== 'all' && preset.category !== voiceFxCategory) {
+      return false;
+    }
+    const q = voiceFxQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      preset.label.toLowerCase().includes(q) ||
+      preset.shortLabel.toLowerCase().includes(q) ||
+      preset.description.toLowerCase().includes(q)
+    );
+  });
 
   useEffect(() => {
     return () => {
@@ -685,7 +703,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       {!isQuranSource && (
         <StudioCategoryBar
           id="voice_effect"
-          title="Modèle de voix & Effets (Voix grave…)"
+          title={`Modèle de voix & Effets (${VOICE_EFFECT_PRESETS.length})`}
           summary={`${activeVoicePreset.label}${
             effectivePitchSt !== 0
               ? ` • ${effectivePitchSt > 0 ? '+' : ''}${effectivePitchSt} st`
@@ -746,55 +764,101 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-1.5">
-              {VOICE_EFFECT_PRESETS.map((preset) => {
-                const selected = vn.voiceEffectId === preset.id;
-                return (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3 h-3 text-[#6D736E] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    data-testid="voice-note-voice-fx-search"
+                    value={voiceFxQuery}
+                    onChange={(e) => setVoiceFxQuery(e.target.value)}
+                    placeholder="Rechercher grave doux, posé, radio, mosquée…"
+                    className="w-full h-7 pl-7 pr-2.5 rounded-full studio-input-inset text-[11px] text-[#1F2421] placeholder:text-[#787E7A]"
+                  />
+                </div>
+                <span className="text-[10px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
+                  {filteredVoicePresets.length} / {VOICE_EFFECT_PRESETS.length}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {VOICE_EFFECT_CATEGORIES.map((cat) => (
                   <button
-                    key={preset.id}
+                    key={cat.id}
                     type="button"
-                    data-testid={`voice-note-fx-${preset.id}`}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      stopPreviewVoiceEffectSnippet();
-                      setIsPreviewingVoiceFx(false);
-                      onChangeConfig({
-                        voiceEffectId: preset.id,
-                        voicePitchSemitones: null,
-                      });
-                    }}
-                    className={`p-2 rounded-xl text-left cursor-pointer transition-all ${
-                      selected
+                    data-testid={`voice-note-fx-cat-${cat.id}`}
+                    onClick={() => setVoiceFxCategory(cat.id)}
+                    className={`h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-all ${
+                      voiceFxCategory === cat.id
                         ? 'studio-pill-mint'
-                        : 'bg-white/85 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
+                        : 'bg-white/75 text-[#4F5551] ring-1 ring-[#D4D1C8] hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-bold truncate">
-                        {preset.label}
-                      </span>
-                      {preset.defaultPitchSemitones !== 0 && (
-                        <span
-                          className={`text-[9.5px] font-mono tabular-nums shrink-0 ${
-                            selected ? 'text-white/90' : 'text-[#1D4ED8]'
-                          }`}
-                        >
-                          {preset.defaultPitchSemitones > 0 ? '+' : ''}
-                          {preset.defaultPitchSemitones}
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className={`text-[9.5px] truncate mt-0.5 ${
-                        selected ? 'text-white/85' : 'text-[#565C58]'
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredVoicePresets.length === 0 ? (
+              <div className="py-4 rounded-xl studio-input-inset text-center text-[11px] text-[#565C58]">
+                Aucun modèle de voix trouvé pour cette recherche.
+              </div>
+            ) : (
+              <div
+                data-testid="voice-note-voice-fx-grid"
+                className="grid grid-cols-2 gap-1.5 max-h-[250px] overflow-y-auto no-scrollbar pr-0.5"
+              >
+                {filteredVoicePresets.map((preset) => {
+                  const selected = vn.voiceEffectId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`voice-note-fx-${preset.id}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        stopPreviewVoiceEffectSnippet();
+                        setIsPreviewingVoiceFx(false);
+                        onChangeConfig({
+                          voiceEffectId: preset.id,
+                          voicePitchSemitones: null,
+                        });
+                      }}
+                      className={`p-2 rounded-xl text-left cursor-pointer transition-all ${
+                        selected
+                          ? 'studio-pill-mint'
+                          : 'bg-white/85 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
                       }`}
                     >
-                      {preset.description}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold truncate">
+                          {preset.label}
+                        </span>
+                        {preset.defaultPitchSemitones !== 0 && (
+                          <span
+                            className={`text-[9.5px] font-mono tabular-nums shrink-0 ${
+                              selected ? 'text-white/90' : 'text-[#1D4ED8]'
+                            }`}
+                          >
+                            {preset.defaultPitchSemitones > 0 ? '+' : ''}
+                            {preset.defaultPitchSemitones}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-[9.5px] truncate mt-0.5 ${
+                          selected ? 'text-white/85' : 'text-[#565C58]'
+                        }`}
+                      >
+                        {preset.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="rounded-2xl studio-input-inset p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-[10.5px]">

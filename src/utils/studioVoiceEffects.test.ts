@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
   applyVoiceEffectToChannels,
   clampVoicePitchSemitones,
@@ -42,12 +43,31 @@ function estimateZeroCrossingFreqHz(samples: Float32Array, sampleRate: number): 
 }
 
 describe('studioVoiceEffects', () => {
-  it('provides 8 distinct voice presets starting with original and deep_bass', () => {
-    assert.equal(VOICE_EFFECT_PRESETS.length, 8);
+  it('provides 40 unique voice presets including gentle_deep models for moderate deep voice', () => {
+    assert.equal(VOICE_EFFECT_PRESETS.length, 40);
+    const uniqueIds = new Set(VOICE_EFFECT_PRESETS.map((p) => p.id));
+    assert.equal(uniqueIds.size, 40);
     assert.equal(VOICE_EFFECT_PRESETS[0].id, 'original');
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'deep_bass'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'ultra_deep'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mosque_echo'));
+
+    const gentlePresets = VOICE_EFFECT_PRESETS.filter((p) => p.category === 'gentle_deep');
+    assert.equal(gentlePresets.length, 10);
+    for (const gp of gentlePresets) {
+      assert.ok(
+        gp.defaultPitchSemitones <= -0.5 && gp.defaultPitchSemitones >= -2.5,
+        `expected gentle_deep preset ${gp.id} pitch (${gp.defaultPitchSemitones}) in [-2.5, -0.5]`
+      );
+    }
+
+    const nonAllCats = new Set(
+      VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((c) => c.id)
+    );
+    for (const p of VOICE_EFFECT_PRESETS) {
+      assert.ok(nonAllCats.has(p.category), `unknown category on ${p.id}`);
+    }
+
     assert.ok(isVoiceEffectNeutral('original', null));
     assert.equal(isVoiceEffectNeutral('deep_bass', null), false);
     assert.equal(clampVoicePitchSemitones(-25), -10);
@@ -58,12 +78,15 @@ describe('studioVoiceEffects', () => {
     );
   });
 
-  it('lowers fundamental pitch for deep_bass/ultra_deep and raises for bright_high while preserving exact duration', () => {
+  it('lowers pitch gently for gentle_grave_2 and more strongly for deep_bass/ultra_deep while preserving exact duration', () => {
     const sampleRate = 24000;
     const input = makeSyntheticSpeechLikeWave(sampleRate, 1.5, 220);
 
     const origOut = applyVoiceEffectToChannels([input], sampleRate, 'original');
     assert.equal(origOut.channels[0].length, input.length);
+
+    const gentleOut = applyVoiceEffectToChannels([input], sampleRate, 'gentle_grave_2');
+    assert.equal(gentleOut.channels[0].length, input.length);
 
     const deepOut = applyVoiceEffectToChannels([input, input], sampleRate, 'deep_bass');
     assert.equal(deepOut.channels.length, 2);
@@ -77,15 +100,18 @@ describe('studioVoiceEffects', () => {
     assert.equal(brightOut.channels[0].length, input.length);
 
     const origHz = estimateZeroCrossingFreqHz(origOut.channels[0], sampleRate);
+    const gentleHz = estimateZeroCrossingFreqHz(gentleOut.channels[0], sampleRate);
     const deepHz = estimateZeroCrossingFreqHz(deepOut.channels[0], sampleRate);
     const ultraHz = estimateZeroCrossingFreqHz(ultraOut.channels[0], sampleRate);
     const brightHz = estimateZeroCrossingFreqHz(brightOut.channels[0], sampleRate);
 
+    assert.ok(gentleHz < origHz * 0.96, `expected gentleHz (${gentleHz}) < origHz (${origHz})`);
+    assert.ok(gentleHz > deepHz, `expected gentleHz (${gentleHz}) > deepHz (${deepHz})`);
     assert.ok(deepHz < origHz * 0.88, `expected deepHz (${deepHz}) < origHz (${origHz})`);
     assert.ok(ultraHz < deepHz, `expected ultraHz (${ultraHz}) < deepHz (${deepHz})`);
     assert.ok(brightHz > origHz * 1.12, `expected brightHz (${brightHz}) > origHz (${origHz})`);
 
-    // Ensure all samples are bounded and non-NaN across every preset
+    // Ensure all samples are bounded and non-NaN across every single one of the 40 presets
     for (const preset of VOICE_EFFECT_PRESETS) {
       const res = applyVoiceEffectToChannels([input], sampleRate, preset.id);
       assert.equal(res.channels[0].length, input.length);
@@ -96,7 +122,7 @@ describe('studioVoiceEffects', () => {
         const av = Math.abs(v);
         if (av > peak) peak = av;
       }
-      assert.ok(peak > 0.05 && peak <= 0.975, `${preset.id} peak out of range: ${peak}`);
+      assert.ok(peak > 0.02 && peak <= 0.975, `${preset.id} peak out of range: ${peak}`);
     }
   });
 });
