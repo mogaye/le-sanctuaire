@@ -81,6 +81,7 @@ import type {
 } from './quranImageTransitions';
 import type { StudioColorGradingConfig } from './studioColorGrading';
 import type { SubtitleStyleConfig } from './subtitleUtils';
+import type { StudioCanvasElementsConfig } from './studioCanvasElements';
 
 export interface StudioBgPreferences {
   bgId?: string;
@@ -110,6 +111,7 @@ export interface StudioBgPreferences {
   bgContrast?: number;
   colorGrading?: Partial<StudioColorGradingConfig>;
   subtitleStyle?: Partial<SubtitleStyleConfig>;
+  canvasElements?: Partial<StudioCanvasElementsConfig>;
   favoriteBgIds?: string[];
   recentBgIds?: string[];
   bgImageMotion?: boolean;
@@ -131,6 +133,7 @@ export interface StudioBgPreferences {
     accentColor: string;
     showSpeedBadge: boolean;
     showTranscriptLabel: boolean;
+    showPlayerChrome?: boolean;
     audioSource?: string;
     quranDisplayMode?: string;
     backdropMode?: string;

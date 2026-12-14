@@ -26,6 +26,10 @@ import {
   splitLongTextIntoTimedPages,
   wrapUnlimitedVideoTextLines,
 } from './voiceNoteUtils';
+import {
+  normalizeCanvasElementsConfig,
+  resolveElementTranslationPx,
+} from './studioCanvasElements';
 
 export interface VoiceNoteCanvasRenderConfig {
   voiceNote: VoiceNoteConfig;
@@ -571,33 +575,49 @@ export function renderVoiceNoteCanvasFrame(
     : stageTopLimit + stageAvailH / 2;
   let yCursor = Math.max(stageTopLimit, Math.round(stageCenterY - playerClusterH / 2));
 
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
+  const soundEl = resolveElementTranslationPx(canvasEls.sound_bar, width, height);
+  const footerEl = resolveElementTranslationPx(canvasEls.footer, width, height);
+  const anyClusterVisible =
+    (hasHeader && headerEl.visible) ||
+    (!isEdgeTextPlacement && textBlocks.length > 0 && mainEl.visible) ||
+    soundEl.visible ||
+    (hasFooter && footerEl.visible);
+
   // Optional subtle backdrop ONLY if user explicitly picked 'frosted' or 'soft_card'
   if (vn.cardStyle === 'frosted' || vn.cardStyle === 'soft_card') {
-    const cardPadX = Math.round(28 * resScale);
-    const cardPadY = Math.round(24 * resScale);
-    const cardW = Math.min(
-      width - Math.round(28 * resScale),
-      Math.max(msgMaxW, playerW) + cardPadX * 2
-    );
-    const cardH = playerClusterH + cardPadY * 2;
-    const cardX = Math.round((width - cardW) / 2);
-    const cardY = Math.round(yCursor - cardPadY);
+    if (anyClusterVisible) {
+      const cardPadX = Math.round(28 * resScale);
+      const cardPadY = Math.round(24 * resScale);
+      const cardW = Math.min(
+        width - Math.round(28 * resScale),
+        Math.max(msgMaxW, playerW) + cardPadX * 2
+      );
+      const cardH = playerClusterH + cardPadY * 2;
+      const cardX = Math.round((width - cardW) / 2);
+      const cardY = Math.round(yCursor - cardPadY);
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
-    ctx.shadowBlur = Math.round(24 * resScale);
-    ctx.shadowOffsetY = Math.round(8 * resScale);
-    ctx.fillStyle =
-      vn.cardStyle === 'frosted' ? theme.frostedBgColor : theme.softCardBgColor;
-    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, Math.round(24 * resScale));
-    ctx.fill();
-    ctx.restore();
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
+      ctx.shadowBlur = Math.round(24 * resScale);
+      ctx.shadowOffsetY = Math.round(8 * resScale);
+      ctx.fillStyle =
+        vn.cardStyle === 'frosted' ? theme.frostedBgColor : theme.softCardBgColor;
+      drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, Math.round(24 * resScale));
+      ctx.fill();
+      ctx.restore();
+    }
 
-    if (isEdgeTextPlacement && totalTextH > 0) {
+    if (isEdgeTextPlacement && totalTextH > 0 && mainEl.visible) {
       const textCardPadX = Math.round(22 * resScale);
       const textCardPadY = Math.round(14 * resScale);
       const textCardW = Math.min(width - Math.round(28 * resScale), msgMaxW + textCardPadX * 2);
       ctx.save();
+      if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+        ctx.translate(mainEl.dx, mainEl.dy);
+      }
       ctx.fillStyle =
         vn.cardStyle === 'frosted' ? theme.frostedBgColor : theme.softCardBgColor;
       drawRoundedRectPath(
@@ -614,169 +634,202 @@ export function renderVoiceNoteCanvasFrame(
   }
 
   // Draw Edge Text first if placed at top or bottom
-  if (isEdgeTextPlacement && textBlocks.length > 0) {
+  if (isEdgeTextPlacement && textBlocks.length > 0 && mainEl.visible) {
+    ctx.save();
+    if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+      ctx.translate(mainEl.dx, mainEl.dy);
+    }
     drawTextBlocksAt(textBlocks, edgeTextStartY);
+    ctx.restore();
   }
 
   // Draw Header
   if (hasHeader) {
-    ctx.save();
-    applyLegibilityShadow(needsBackdropShadow);
-    ctx.font = headerFont;
-    ctx.fillStyle = theme.headerColor;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(headerText, centerX, yCursor + headerH / 2);
-    ctx.restore();
+    if (headerEl.visible) {
+      ctx.save();
+      if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+        ctx.translate(headerEl.dx, headerEl.dy);
+      }
+      applyLegibilityShadow(needsBackdropShadow);
+      ctx.font = headerFont;
+      ctx.fillStyle = theme.headerColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(headerText, centerX, yCursor + headerH / 2);
+      ctx.restore();
+    }
     yCursor += headerH + headerGapY;
   }
 
   // Draw Center Message or Synchronized Quran Verses
   if (!isEdgeTextPlacement && textBlocks.length > 0) {
-    yCursor = drawTextBlocksAt(textBlocks, yCursor) + msgToPlayerGapY;
+    if (mainEl.visible) {
+      ctx.save();
+      if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+        ctx.translate(mainEl.dx, mainEl.dy);
+      }
+      drawTextBlocksAt(textBlocks, yCursor);
+      ctx.restore();
+    }
+    yCursor += totalTextH + msgToPlayerGapY;
   }
 
-  // Draw Voice Note Player Block
+  // Draw Voice Note Player Block (Sound Bar)
+  if (soundEl.visible) {
+    ctx.save();
+    if (soundEl.dx !== 0 || soundEl.dy !== 0) {
+      ctx.translate(soundEl.dx, soundEl.dy);
+    }
+  const showChrome = vn.showPlayerChrome !== false;
   const playerLeft = Math.round((width - playerW) / 2);
   const playerRight = playerLeft + playerW;
   const barThickness = Math.max(3, Math.round(4.5 * resScale));
   const barTop = yCursor + Math.round(4 * resScale);
   const barBottom = yCursor + playerBlockH - Math.round(2 * resScale);
 
-  // Left vertical accent bar
-  ctx.save();
-  if (theme.neonGlow) {
-    ctx.shadowColor = accentColor;
-    ctx.shadowBlur = Math.round(16 * resScale);
-  } else if (needsBackdropShadow) {
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = Math.round(8 * resScale);
-  }
-  ctx.fillStyle = accentColor;
-  drawRoundedRectPath(
-    ctx,
-    playerLeft,
-    barTop,
-    barThickness,
-    Math.max(20, barBottom - barTop),
-    barThickness / 2
-  );
-  ctx.fill();
-  ctx.restore();
-
   const rowCenterY = yCursor + playerRowH / 2;
   const innerLeft = playerLeft + barThickness + Math.round((isLandscape ? 20 : 16) * resScale);
-
-  // Pause Icon `||`
   const pauseBarW = Math.max(3, Math.round(4.5 * resScale));
   const pauseBarH = Math.round(22 * scaleFactor);
   const pauseGap = Math.max(3, Math.round(5 * resScale));
   const pauseY = Math.round(rowCenterY - pauseBarH / 2);
-
-  ctx.save();
-  if (theme.neonGlow) {
-    ctx.shadowColor = accentColor;
-    ctx.shadowBlur = Math.round(12 * resScale);
-  } else if (needsBackdropShadow) {
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = Math.round(8 * resScale);
-  }
-  ctx.fillStyle = accentColor;
-  drawRoundedRectPath(ctx, innerLeft, pauseY, pauseBarW, pauseBarH, pauseBarW / 2);
-  ctx.fill();
-  drawRoundedRectPath(
-    ctx,
-    innerLeft + pauseBarW + pauseGap,
-    pauseY,
-    pauseBarW,
-    pauseBarH,
-    pauseBarW / 2
-  );
-  ctx.fill();
-  ctx.restore();
-
   const pauseRight = innerLeft + pauseBarW * 2 + pauseGap;
 
-  // Measure right-side controls: Speed Pill (`1x`) + Elapsed Time (`0:01`)
-  const elapsedFormatted = formatVoiceNoteElapsedTime(clampedTimeSec);
-  const sampleTimerStr =
-    totalDurSec >= 3600 ? '0:00:00' : totalDurSec >= 600 ? '00:00' : '0:00';
+  let waveLeft = playerLeft + Math.round(6 * resScale);
+  let waveRightEdge = playerRight - Math.round(6 * resScale);
 
-  const timerFontPx = Math.round(17 * scaleFactor);
-  const timerFont = `500 ${timerFontPx}px ${latinFamily}`;
-  ctx.font = timerFont;
-  const timerReserveW = Math.ceil(
-    Math.max(ctx.measureText(sampleTimerStr).width, ctx.measureText(elapsedFormatted).width)
-  );
-  const timerX = playerRight - Math.round(4 * resScale);
-
-  const speedRightEdge = timerX - timerReserveW - Math.round(12 * resScale);
-  let waveRightEdge = speedRightEdge;
-
-  if (vn.showSpeedBadge) {
-    const speedLabel = formatPacePillLabel(config.paceMultiplier);
-    const speedFontPx = Math.round(15 * scaleFactor);
-    const speedFont = `600 ${speedFontPx}px ${latinFamily}`;
-    ctx.font = speedFont;
-    const speedTextW = ctx.measureText(speedLabel).width;
-    const pillPadX = Math.round(12 * scaleFactor);
-    const pillW = Math.round(speedTextW + pillPadX * 2);
-    const pillH = Math.round(30 * scaleFactor);
-    const pillX = Math.round(speedRightEdge - pillW);
-    const pillY = Math.round(rowCenterY - pillH / 2);
-
-    ctx.fillStyle = theme.speedPillBg;
-    drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, Math.round(10 * scaleFactor));
+  if (showChrome) {
+    // Left vertical accent bar
+    ctx.save();
+    if (theme.neonGlow) {
+      ctx.shadowColor = accentColor;
+      ctx.shadowBlur = Math.round(16 * resScale);
+    } else if (needsBackdropShadow) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = Math.round(8 * resScale);
+    }
+    ctx.fillStyle = accentColor;
+    drawRoundedRectPath(
+      ctx,
+      playerLeft,
+      barTop,
+      barThickness,
+      Math.max(20, barBottom - barTop),
+      barThickness / 2
+    );
     ctx.fill();
+    ctx.restore();
 
-    ctx.fillStyle = theme.speedPillText;
-    ctx.textAlign = 'center';
+    // Pause Icon `||`
+    ctx.save();
+    if (theme.neonGlow) {
+      ctx.shadowColor = accentColor;
+      ctx.shadowBlur = Math.round(12 * resScale);
+    } else if (needsBackdropShadow) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = Math.round(8 * resScale);
+    }
+    ctx.fillStyle = accentColor;
+    drawRoundedRectPath(ctx, innerLeft, pauseY, pauseBarW, pauseBarH, pauseBarW / 2);
+    ctx.fill();
+    drawRoundedRectPath(
+      ctx,
+      innerLeft + pauseBarW + pauseGap,
+      pauseY,
+      pauseBarW,
+      pauseBarH,
+      pauseBarW / 2
+    );
+    ctx.fill();
+    ctx.restore();
+
+    // Measure right-side controls: Speed Pill (`1x`) + Elapsed Time (`0:01`)
+    const elapsedFormatted = formatVoiceNoteElapsedTime(clampedTimeSec);
+    const sampleTimerStr =
+      totalDurSec >= 3600 ? '0:00:00' : totalDurSec >= 600 ? '00:00' : '0:00';
+
+    const timerFontPx = Math.round(17 * scaleFactor);
+    const timerFont = `500 ${timerFontPx}px ${latinFamily}`;
+    ctx.font = timerFont;
+    const timerReserveW = Math.ceil(
+      Math.max(ctx.measureText(sampleTimerStr).width, ctx.measureText(elapsedFormatted).width)
+    );
+    const timerX = playerRight - Math.round(4 * resScale);
+
+    const speedRightEdge = timerX - timerReserveW - Math.round(12 * resScale);
+    waveRightEdge = speedRightEdge;
+
+    if (vn.showSpeedBadge) {
+      const speedLabel = formatPacePillLabel(config.paceMultiplier);
+      const speedFontPx = Math.round(15 * scaleFactor);
+      const speedFont = `600 ${speedFontPx}px ${latinFamily}`;
+      ctx.font = speedFont;
+      const speedTextW = ctx.measureText(speedLabel).width;
+      const pillPadX = Math.round(12 * scaleFactor);
+      const pillW = Math.round(speedTextW + pillPadX * 2);
+      const pillH = Math.round(30 * scaleFactor);
+      const pillX = Math.round(speedRightEdge - pillW);
+      const pillY = Math.round(rowCenterY - pillH / 2);
+
+      ctx.fillStyle = theme.speedPillBg;
+      drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, Math.round(10 * scaleFactor));
+      ctx.fill();
+
+      ctx.fillStyle = theme.speedPillText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(speedLabel, pillX + pillW / 2, rowCenterY + Math.round(0.5 * resScale));
+
+      waveRightEdge = pillX - Math.round(14 * resScale);
+    } else {
+      waveRightEdge = timerX - timerReserveW - Math.round(14 * resScale);
+    }
+
+    // Draw Elapsed Timer
+    ctx.save();
+    applyLegibilityShadow(needsBackdropShadow);
+    ctx.font = timerFont;
+    ctx.fillStyle = theme.timerColor;
+    ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    ctx.fillText(speedLabel, pillX + pillW / 2, rowCenterY + Math.round(0.5 * resScale));
+    ctx.fillText(elapsedFormatted, timerX, rowCenterY + Math.round(0.5 * resScale));
+    ctx.restore();
 
-    waveRightEdge = pillX - Math.round(14 * resScale);
-  } else {
-    waveRightEdge = timerX - timerReserveW - Math.round(14 * resScale);
+    waveLeft = pauseRight + Math.round((isLandscape ? 18 : 14) * resScale);
   }
-
-  // Draw Elapsed Timer
-  ctx.save();
-  applyLegibilityShadow(needsBackdropShadow);
-  ctx.font = timerFont;
-  ctx.fillStyle = theme.timerColor;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(elapsedFormatted, timerX, rowCenterY + Math.round(0.5 * resScale));
-  ctx.restore();
-
-  // Draw Live Sound-Following Audio Waveform across 5 distinct wave styles
-  const waveLeft = pauseRight + Math.round((isLandscape ? 18 : 14) * resScale);
   const availableWaveW = Math.max(80, waveRightEdge - waveLeft);
 
   const isDense = vn.waveStyle === 'dense_eq';
   const isDots = vn.waveStyle === 'dots';
   const isBlocks = vn.waveStyle === 'blocks';
   const isMirrorLine = vn.waveStyle === 'mirror_line';
+  const isMysteryAura = vn.waveStyle === 'mystery_aura';
+  const isEtherealSilk = vn.waveStyle === 'ethereal_silk';
+  const isSacredPeaks = vn.waveStyle === 'sacred_peaks';
+  const isNeonPulse = vn.waveStyle === 'neon_pulse';
+  const isHeartbeatEcg = vn.waveStyle === 'heartbeat_ecg';
+  const isOrbitalRings = vn.waveStyle === 'orbital_rings';
+  const isMinimalThread = vn.waveStyle === 'minimal_thread';
 
   const waveBarW = isDense
     ? Math.max(1.5, Math.round(2.0 * resScale))
-    : isDots
+    : isDots || isOrbitalRings
     ? Math.max(3, Math.round(4.6 * resScale))
-    : isBlocks
+    : isBlocks || isSacredPeaks
     ? Math.max(3.5, Math.round(5.4 * resScale))
     : Math.max(2, Math.round(3.0 * resScale));
   const waveGap = isDense
     ? Math.max(1.5, Math.round(2.2 * resScale))
-    : isDots
-    ? Math.max(2.5, Math.round(4.0 * resScale))
-    : isBlocks
-    ? Math.max(2, Math.round(3.2 * resScale))
+    : isDots || isOrbitalRings
+    ? Math.max(2.5, Math.round(4.2 * resScale))
+    : isBlocks || isSacredPeaks
+    ? Math.max(2, Math.round(3.4 * resScale))
     : Math.max(2, Math.round(3.8 * resScale));
 
   const stepPx = waveBarW + waveGap;
-  const maxBarsCap = isDense ? 96 : 72;
+  const maxBarsCap = isDense ? 96 : isOrbitalRings ? 28 : 72;
   const barCount = Math.max(
-    16,
+    14,
     Math.min(maxBarsCap, Math.floor((availableWaveW + waveGap) / stepPx))
   );
   const totalWaveUsedW = barCount * waveBarW + (barCount - 1) * waveGap;
@@ -811,17 +864,13 @@ export function renderVoiceNoteCanvasFrame(
     const crestBell = prox > 0 ? 0.5 * (1 - Math.cos(Math.PI * prox)) : 0;
 
     if (liveSample) {
-      // Spread frequency bands cleanly across neighboring bars so the equalizer dances organically
       const bandIdx = (barIndex * 5 + Math.floor(barIndex / 3)) % 6;
       const bandVal = liveSample.bands[bandIdx];
       const bandDrive = bandVal * 0.62 + liveEnergy * 0.38;
-      // Propagate an acoustic ripple outward from the active playhead synchronized to sound energy
       const wavePhase = Math.sin(clampedTimeSec * 14 - dist * 0.65);
       const acousticRipple =
         Math.max(0, wavePhase) * (0.18 * liveEnergy + 0.2 * liveOnset) * (0.35 + 0.65 * prox);
 
-      // Played bars stay vibrantly alive dancing to the raw spectral energy & transient spikes;
-      // during true silence (liveEnergy ~ 0), bars drop down smoothly to calm minimal points.
       const playedRatio =
         sculpted * (0.28 + 0.72 * bandDrive + 0.32 * liveOnset) +
         (0.03 + 0.54 * liveEnergy * bandDrive + 0.28 * liveOnset) * (0.35 + 0.65 * basePeak);
@@ -829,14 +878,12 @@ export function renderVoiceNoteCanvasFrame(
         sculpted * (0.48 + 0.55 * liveEnergy + 0.28 * liveOnset * bandDrive) +
         acousticRipple;
 
-      // Smoothly crossfade across playhead so there is never an abrupt seam
       const playedWeight = Math.max(0, Math.min(1, 1 - (barIndex - playheadFloat + 1.2) / 2.4));
       const baseAnimated = unplayedRatio * (1 - playedWeight) + playedRatio * playedWeight;
       const crestBoost = crestBell * (0.52 * bandDrive + 0.38 * liveEnergy + 0.42 * liveOnset);
       return Math.max(0.02, Math.min(1, baseAnimated + crestBoost));
     }
 
-    // Fallback when only static peaks are provided (e.g. unit tests without AudioBuffer)
     const fallbackBand = Math.max(
       0.1,
       Math.min(1, 0.75 + 0.25 * Math.sin(clampedTimeSec * 11 + barIndex * 1.1))
@@ -850,7 +897,6 @@ export function renderVoiceNoteCanvasFrame(
   };
 
   if (isMirrorLine) {
-    // Fluid symmetrical ribbon waveform with smooth quadratic curves & raw-sound multi-band swell
     const points: Array<{ x: number; amp: number }> = [];
     for (let i = 0; i < barCount; i++) {
       const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
@@ -903,6 +949,215 @@ export function renderVoiceNoteCanvasFrame(
     if (progress > 0) {
       drawMirrorCurve(playX, accentColor, Boolean(theme.neonGlow) || (isActivelyMoving && liveEnergy > 0.25));
     }
+  } else if (isMysteryAura) {
+    // Mysterious twin-layered spectral mist + glowing core ribbon + floating ember motes
+    const playX = waveStartX + progress * totalWaveUsedW;
+    const pts: Array<{ x: number; amp: number }> = [];
+    for (let i = 0; i < barCount; i++) {
+      const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
+      const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
+      const liveRatio = computeLiveBarRatio(i, basePeak);
+      const mistWave = 0.85 + 0.15 * Math.sin(clampedTimeSec * 3.1 + i * 0.42);
+      const amp = Math.min(
+        maxBarH * 0.72,
+        Math.max(minBarH * 0.8, maxBarH * 0.64 * liveRatio * mistWave)
+      );
+      pts.push({ x: px, amp });
+    }
+
+    // Subtle dark atmospheric aura halo behind sound track
+    if (typeof ctx.createRadialGradient === 'function') {
+      ctx.save();
+      const auraCx = playX;
+      const auraR = Math.max(availableWaveW * 0.42, maxBarH * 1.4);
+      const aura = ctx.createRadialGradient(auraCx, rowCenterY, 4, auraCx, rowCenterY, auraR);
+      aura.addColorStop(0, 'rgba(0, 0, 0, 0.38)');
+      aura.addColorStop(0.55, 'rgba(15, 23, 42, 0.18)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(waveStartX - 12, rowCenterY - maxBarH, totalWaveUsedW + 24, maxBarH * 2);
+      ctx.restore();
+    }
+
+    const drawAuraLayer = (
+      clipRightX: number,
+      fillCol: string,
+      alpha: number,
+      ampScale: number,
+      glowBlur: number
+    ) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(waveStartX - 6, rowCenterY - maxBarH, clipRightX - waveStartX + 6, maxBarH * 2);
+      ctx.clip();
+      ctx.globalAlpha = alpha;
+      if (glowBlur > 0) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = glowBlur;
+      }
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, rowCenterY - pts[0].amp * ampScale);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const c = pts[i];
+        const n = pts[i + 1];
+        ctx.quadraticCurveTo(
+          c.x,
+          rowCenterY - c.amp * ampScale,
+          (c.x + n.x) * 0.5,
+          rowCenterY - ((c.amp + n.amp) * 0.5) * ampScale
+        );
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, rowCenterY - last.amp * ampScale);
+      ctx.lineTo(last.x, rowCenterY + last.amp * ampScale);
+      for (let i = pts.length - 1; i > 0; i--) {
+        const c = pts[i];
+        const p = pts[i - 1];
+        ctx.quadraticCurveTo(
+          c.x,
+          rowCenterY + c.amp * ampScale,
+          (c.x + p.x) * 0.5,
+          rowCenterY + ((c.amp + p.amp) * 0.5) * ampScale
+        );
+      }
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.restore();
+    };
+
+    drawAuraLayer(waveStartX + totalWaveUsedW + 8, theme.unplayedWaveColor, 0.45, 1.0, 0);
+    if (progress > 0) {
+      drawAuraLayer(playX, accentColor, 0.34, 1.18, Math.round(18 * resScale));
+      drawAuraLayer(playX, accentColor, 0.94, 0.72, Math.round((12 + 12 * liveEnergy) * resScale));
+    }
+
+    // Floating mysterious ember particles along the sound crest
+    ctx.save();
+    for (let i = 0; i < pts.length; i += 3) {
+      const pt = pts[i];
+      const isBeforeHead = pt.x <= playX;
+      const driftY = Math.sin(clampedTimeSec * 2.8 + i * 1.7) * (6 * resScale);
+      const side = i % 2 === 0 ? -1 : 1;
+      const py = rowCenterY + side * (pt.amp * 0.9 + 5 * resScale) + driftY;
+      const pr = Math.max(1.2, (1.6 + liveEnergy * 1.4) * resScale);
+      ctx.globalAlpha = isBeforeHead ? 0.78 : 0.25;
+      ctx.fillStyle = isBeforeHead ? accentColor : theme.unplayedWaveColor;
+      if (isBeforeHead) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = Math.round(8 * resScale);
+      }
+      ctx.beginPath();
+      ctx.arc(pt.x, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (isEtherealSilk) {
+    // Interwoven ghostly double harmonic lines
+    const playX = waveStartX + progress * totalWaveUsedW;
+    const drawSilkWave = (phaseShift: number, ampSign: number, col: string, alpha: number, clipRight: number, lineW: number, glow: boolean) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(waveStartX - 6, rowCenterY - maxBarH, clipRight - waveStartX + 6, maxBarH * 2);
+      ctx.clip();
+      ctx.globalAlpha = alpha;
+      if (glow) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = Math.round((12 + 10 * liveEnergy) * resScale);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lineW;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < barCount; i++) {
+        const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
+        const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
+        const liveRatio = computeLiveBarRatio(i, basePeak);
+        const harmonic = Math.sin(i * 0.45 - clampedTimeSec * 4.5 + phaseShift);
+        const py = rowCenterY + ampSign * harmonic * (maxBarH * 0.48 * liveRatio + 2 * resScale);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+    const rightMax = waveStartX + totalWaveUsedW + 8;
+    drawSilkWave(0, 1, theme.unplayedWaveColor, 0.5, rightMax, Math.max(1.5, 2.2 * resScale), false);
+    drawSilkWave(Math.PI * 0.75, -1, theme.unplayedWaveColor, 0.3, rightMax, Math.max(1.2, 1.8 * resScale), false);
+    if (progress > 0) {
+      drawSilkWave(0, 1, accentColor, 0.95, playX, Math.max(2, 3 * resScale), true);
+      drawSilkWave(Math.PI * 0.75, -1, accentColor, 0.6, playX, Math.max(1.5, 2.2 * resScale), true);
+    }
+  } else if (isHeartbeatEcg) {
+    // Dramatic mysterious ECG / seismic pulse line + luminous playhead spark
+    const playX = waveStartX + progress * totalWaveUsedW;
+    const drawEcg = (clipRight: number, col: string, lineW: number, glow: boolean) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(waveStartX - 6, rowCenterY - maxBarH, clipRight - waveStartX + 6, maxBarH * 2);
+      ctx.clip();
+      if (glow) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = Math.round((12 + 12 * liveEnergy) * resScale);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lineW;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < barCount; i++) {
+        const px = waveStartX + (i / Math.max(1, barCount - 1)) * totalWaveUsedW;
+        const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
+        const liveRatio = computeLiveBarRatio(i, basePeak);
+        const dir = i % 2 === 0 ? -1 : 1;
+        const py = rowCenterY + dir * (maxBarH * 0.46 * liveRatio);
+        if (i === 0) ctx.moveTo(px, rowCenterY);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawEcg(waveStartX + totalWaveUsedW + 8, theme.unplayedWaveColor, Math.max(1.5, 2.1 * resScale), false);
+    if (progress > 0) {
+      drawEcg(playX, accentColor, Math.max(2, 2.8 * resScale), true);
+      ctx.save();
+      ctx.shadowColor = accentColor;
+      ctx.shadowBlur = Math.round(14 * resScale);
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.arc(playX, rowCenterY, Math.max(3, 4.2 * resScale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (isMinimalThread) {
+    // Sleek cinema thread with subtle ambient shimmer + glowing playhead node
+    const playX = waveStartX + progress * totalWaveUsedW;
+    const trackH = Math.max(2, Math.round(2.4 * resScale));
+    ctx.save();
+    ctx.fillStyle = theme.unplayedWaveColor;
+    drawRoundedRectPath(ctx, waveStartX, rowCenterY - trackH / 2, totalWaveUsedW, trackH, trackH / 2);
+    ctx.fill();
+
+    if (progress > 0) {
+      ctx.shadowColor = accentColor;
+      ctx.shadowBlur = Math.round((8 + 10 * liveEnergy) * resScale);
+      ctx.fillStyle = accentColor;
+      drawRoundedRectPath(
+        ctx,
+        waveStartX,
+        rowCenterY - trackH / 2,
+        Math.max(4, playX - waveStartX),
+        trackH,
+        trackH / 2
+      );
+      ctx.fill();
+
+      const orbR = Math.max(4, (4.5 + liveEnergy * 3.5) * resScale);
+      ctx.beginPath();
+      ctx.arc(playX, rowCenterY, orbR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   } else {
     for (let i = 0; i < barCount; i++) {
       const basePeak = Math.max(0, Math.min(1, resampledPeaks[i] ?? 0.3));
@@ -918,9 +1173,9 @@ export function renderVoiceNoteCanvasFrame(
       const distFromHead = Math.abs(i - playheadFloat);
 
       ctx.save();
-      if (theme.neonGlow && (isPlayed || isActiveBar)) {
+      if ((theme.neonGlow || isNeonPulse) && (isPlayed || isActiveBar)) {
         ctx.shadowColor = accentColor;
-        ctx.shadowBlur = Math.round((8 + 8 * liveEnergy) * resScale);
+        ctx.shadowBlur = Math.round((10 + 10 * liveEnergy) * resScale);
       } else if (isActivelyMoving && distFromHead < 4 && (liveEnergy > 0.25 || liveOnset > 0.2)) {
         ctx.shadowColor = accentColor;
         ctx.shadowBlur = Math.round((4 + 8 * Math.max(liveEnergy, liveOnset)) * resScale);
@@ -929,7 +1184,34 @@ export function renderVoiceNoteCanvasFrame(
         ctx.shadowBlur = Math.round(4 * resScale);
       }
 
-      if (isDots) {
+      if (isSacredPeaks) {
+        // Crystalline diamond spires
+        const cx = bx + waveBarW / 2;
+        const hw = Math.max(1.8, waveBarW * 0.58);
+        const hh = Math.max(3, barH * 0.55);
+        ctx.fillStyle = isPlayed || isActiveBar ? accentColor : theme.unplayedWaveColor;
+        ctx.beginPath();
+        ctx.moveTo(cx, rowCenterY - hh);
+        ctx.lineTo(cx + hw, rowCenterY);
+        ctx.lineTo(cx, rowCenterY + hh);
+        ctx.lineTo(cx - hw, rowCenterY);
+        ctx.closePath();
+        ctx.fill();
+      } else if (isOrbitalRings) {
+        const cx = bx + waveBarW / 2;
+        const ringR = Math.max(2.2, Math.min(maxBarH * 0.36, (barH * 0.28) + 1.5 * resScale));
+        const activeColor = isPlayed || isActiveBar ? accentColor : theme.unplayedWaveColor;
+        ctx.fillStyle = activeColor;
+        ctx.beginPath();
+        ctx.arc(cx, rowCenterY, Math.max(1.5, ringR * 0.45), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = isPlayed || isActiveBar ? 0.55 : 0.28;
+        ctx.strokeStyle = activeColor;
+        ctx.lineWidth = Math.max(1, 1.4 * resScale);
+        ctx.beginPath();
+        ctx.arc(cx, rowCenterY, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (isDots) {
         const dotR = Math.max(2, waveBarW / 2);
         const offsetH = Math.round((barH - dotR * 2) * 0.42);
         const drawDotPair = (col: string) => {
@@ -959,12 +1241,20 @@ export function renderVoiceNoteCanvasFrame(
         drawRoundedRectPath(ctx, bx, by, waveBarW, barH, radius);
         ctx.fill();
       }
+
+      if (isNeonPulse && (isPlayed || isActiveBar)) {
+        const capH = Math.max(2, Math.round(2.5 * resScale));
+        const capY = Math.max(rowCenterY - maxBarH * 0.65, by - Math.round(4.5 * resScale));
+        ctx.fillStyle = '#FFFFFF';
+        drawRoundedRectPath(ctx, bx, capY, waveBarW, capH, capH / 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
 
   // Draw `Show transcript` / subtitle inside player block
-  if (hasTranscript) {
+  if (hasTranscript && showChrome) {
     const transcriptCenterX = innerLeft + (playerRight - innerLeft) / 2;
     const transcriptY = yCursor + playerRowH + transcriptGapY + transcriptH / 2;
     ctx.save();
@@ -976,12 +1266,17 @@ export function renderVoiceNoteCanvasFrame(
     ctx.fillText(transcriptText, transcriptCenterX, transcriptY);
     ctx.restore();
   }
+  ctx.restore();
+  }
 
   yCursor += playerBlockH + footerGapY;
 
   // Draw Optional Footer Mention
-  if (hasFooter) {
+  if (hasFooter && footerEl.visible) {
     ctx.save();
+    if (footerEl.dx !== 0 || footerEl.dy !== 0) {
+      ctx.translate(footerEl.dx, footerEl.dy);
+    }
     applyLegibilityShadow(needsBackdropShadow);
     ctx.font = `500 ${footerFontPx}px ${latinFamily}`;
     ctx.fillStyle = theme.footerColor;
@@ -999,7 +1294,8 @@ export function renderVoiceNoteCanvasFrame(
     resScale,
     !theme.isDark,
     opts.logoImage,
-    opts.showWatermark !== false
+    opts.showWatermark !== false,
+    canvasEls.watermark
   );
 
   ctx.restore();

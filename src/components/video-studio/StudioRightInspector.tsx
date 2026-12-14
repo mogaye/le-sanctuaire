@@ -20,6 +20,7 @@ import {
   Loader2,
   Lock,
   MessageSquareQuote,
+  Move,
   Palette,
   Plus,
   RotateCcw,
@@ -78,6 +79,14 @@ import {
   buildPresetThumbnailCssFilter,
   isColorGradingModified,
 } from '../../utils/studioColorGrading';
+import {
+  CanvasElementTransform,
+  StudioCanvasElementId,
+  StudioCanvasElementsConfig,
+  getStudioCanvasElementDescriptors,
+  hasModifiedCanvasElements,
+  normalizeCanvasElementsConfig,
+} from '../../utils/studioCanvasElements';
 import { StudioTemplateGrid } from './StudioTemplateGrid';
 import { QuizBuilderPanel } from './QuizBuilderPanel';
 import { QuizDesignPanel } from './QuizDesignPanel';
@@ -391,6 +400,17 @@ interface StudioRightInspectorProps {
   onCancelScriptSync?: () => void;
   scriptSyncStatus?: ScriptSubtitleSyncStatus;
   hasCachedAiWords?: boolean;
+  // Interactive canvas elements (visibility + position + reset)
+  canvasElements?: StudioCanvasElementsConfig;
+  onUpdateCanvasElement?: (
+    id: StudioCanvasElementId,
+    patch: Partial<CanvasElementTransform>
+  ) => void;
+  onResetCanvasElements?: () => void;
+  isCanvasEditMode?: boolean;
+  onToggleCanvasEditMode?: () => void;
+  selectedCanvasElementId?: StudioCanvasElementId | 'subtitles' | null;
+  onSelectCanvasElement?: (id: StudioCanvasElementId | 'subtitles' | null) => void;
   // Media / Animations / Transitions Panel (Opposite Side Browser)
   mediaBrowserProps: StudioMediaBrowserPanelProps;
 }
@@ -1011,108 +1031,364 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
         )}
 
         {/* ==================== TAB: LAYERS ==================== */}
-        {activeTab === 'layers' && (
-          <div data-testid="studio-layers-panel" className="space-y-2.5">
-            <StudioCategoryBar
-              id="layers_text_ui"
-              title="Afficher ou masquer les textes, sous-titres et logo"
-              summary={`${subtitleStyle.enabled ? 'Sous-titres actifs' : 'Sous-titres masqués'}${
-                props.customOverlayText.trim() ? ' • Texte libre' : ''
-              }${props.customLogoUrl ? ' • Logo' : ''}`}
-              icon={Captions}
-              isOpen={openCategory === 'layers_text_ui'}
-              onToggle={() => toggleCategory('layers_text_ui')}
-            >
-              <div className="space-y-2">
-                {[
-                  {
-                    id: 'subtitles_layer',
-                    title: 'Sous-titres (CC)',
-                    subtitle: `${subtitleCues.length} segment(s) • ${normalizedSub.templateId}`,
-                    visible: subtitleStyle.enabled,
-                    onToggleVisible: () =>
-                      onChangeSubtitleStyle({ enabled: !subtitleStyle.enabled }),
-                    onFocus: () => onChangeTab('subtitles'),
-                  },
-                  {
-                    id: 'text_layer',
-                    title: isQuizMode
-                      ? 'Questions & Options Quiz'
-                      : isVoiceNoteMode
-                      ? 'Carte & Onde Vocale'
-                      : 'Texte / Versets',
-                    subtitle: isQuizMode
-                      ? `${props.quizQuestions.length} questions`
-                      : isVoiceNoteMode
-                      ? props.voiceNoteConfig.themeId
-                      : `${props.showArabic ? 'Arabe ' : ''}${props.showFrench ? 'FR' : ''}`,
-                    visible:
-                      props.showArabic || props.showFrench || isQuizMode || isVoiceNoteMode,
-                    onToggleVisible: props.onToggleShowArabic,
-                    onFocus: () => onChangeTab('effects'),
-                  },
-                  {
-                    id: 'overlay_layer',
-                    title: 'Texte libre',
-                    subtitle: props.customOverlayText.trim()
-                      ? `${props.customOverlayText.trim().slice(0, 26)}…`
-                      : 'Aucun texte libre',
-                    visible: Boolean(props.customOverlayText.trim()),
-                    onToggleVisible: props.onToggleCustomOverlayOpen,
-                    onFocus: () => {
-                      if (!props.isCustomOverlayOpen) props.onToggleCustomOverlayOpen();
-                      onChangeTab('effects');
-                    },
-                  },
-                  {
-                    id: 'logo_layer',
-                    title: 'Logo / Filigrane',
-                    subtitle: props.customLogoUrl
-                      ? props.customLogoName || 'Logo importé'
-                      : planRules.hasWatermark
-                      ? 'Filigrane Le Sanctuaire'
-                      : 'Aucun logo',
-                    visible: Boolean(props.customLogoUrl || planRules.hasWatermark),
-                    onToggleVisible: () => onChangeTab('effects'),
-                    onFocus: () => onChangeTab('effects'),
-                  },
-                ].map((layer) => (
-                  <div
-                    key={layer.id}
-                    onClick={layer.onFocus}
-                    className="p-2.5 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6] flex items-center justify-between gap-2 cursor-pointer transition-all"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-[#1F2421] truncate">
-                        {layer.title}
-                      </div>
-                      <div className="text-[10px] text-[#565C58] truncate">
-                        {layer.subtitle}
-                      </div>
-                    </div>
+        {activeTab === 'layers' && (() => {
+          const normElements = normalizeCanvasElementsConfig(props.canvasElements);
+          const studioMode: 'quran' | 'voice_note' | 'quiz' = isVoiceNoteMode
+            ? 'voice_note'
+            : isQuizMode
+            ? 'quiz'
+            : 'quran';
+          const elementDescriptors = getStudioCanvasElementDescriptors({
+            mode: studioMode,
+            voiceNoteLayoutStyle: props.voiceNoteConfig.layoutStyle,
+            voiceNoteTextPosition: props.voiceNoteConfig.textPosition,
+            customOverlayPosition: props.customOverlayPosition,
+            hasCustomOverlayText: Boolean(props.customOverlayText.trim()),
+            hasVoiceHeader: Boolean(props.voiceNoteConfig.headerLabel?.trim()),
+            hasVoiceFooter: Boolean(props.voiceNoteConfig.footerLabel?.trim()),
+            hasVoiceMessage:
+              Boolean(props.voiceNoteConfig.messageText?.trim()) ||
+              props.voiceNoteConfig.audioSource === 'quran',
+            showSurahHeader: props.showSurahHeader,
+            hasWatermarkOrLogo: Boolean(props.customLogoUrl || planRules.hasWatermark),
+          });
+          const hasSubtitleOffset =
+            (normalizedSub.offsetX || 0) !== 0 ||
+            normalizedSub.verticalOffsetPct !== 10 ||
+            normalizedSub.position !== 'bottom' ||
+            (!subtitleStyle.enabled && subtitleCues.length > 0);
+          const anyElementModified =
+            hasModifiedCanvasElements(normElements) || hasSubtitleOffset;
+
+          return (
+            <div data-testid="studio-layers-panel" className="space-y-2.5">
+              {/* Quick toolbar: Drag on monitor + Reset All */}
+              <div className="p-2.5 rounded-2xl studio-card-surface flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-bold text-[#1F2421]">
+                    Éléments sur la vidéo
+                  </div>
+                  <div className="text-[10px] text-[#565C58]">
+                    Masquer, déplacer librement ou tout remettre à zéro
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {props.onToggleCanvasEditMode && (
                     <button
                       type="button"
-                      aria-label={`Visibilité ${layer.title}`}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        layer.onToggleVisible();
-                      }}
-                      className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
-                        layer.visible
-                          ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                          : 'bg-[#EAE8E1] text-[#8C928E]'
+                      data-testid="layers-toggle-drag-mode-btn"
+                      aria-pressed={Boolean(props.isCanvasEditMode)}
+                      onClick={props.onToggleCanvasEditMode}
+                      className={`h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                        props.isCanvasEditMode
+                          ? 'studio-pill-mint shadow-sm'
+                          : 'studio-pill-raised text-[#1F2421]'
                       }`}
                     >
-                      {layer.visible ? (
-                        <Eye className="w-3.5 h-3.5" />
-                      ) : (
-                        <EyeOff className="w-3.5 h-3.5" />
-                      )}
+                      <Move className="w-3 h-3" />
+                      <span>
+                        {props.isCanvasEditMode ? 'Terminer' : 'Déplacer sur la vidéo'}
+                      </span>
                     </button>
-                  </div>
-                ))}
+                  )}
+                  {props.onResetCanvasElements && (
+                    <button
+                      type="button"
+                      data-testid="layers-reset-all-elements-btn"
+                      disabled={!anyElementModified}
+                      onClick={props.onResetCanvasElements}
+                      className={`h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 transition-all ${
+                        anyElementModified
+                          ? 'bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE] ring-1 ring-[#93C5FD] cursor-pointer'
+                          : 'bg-[#EAE8E1] text-[#8C928E] cursor-not-allowed opacity-60'
+                      }`}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Tout remettre</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </StudioCategoryBar>
+
+              <StudioCategoryBar
+                id="layers_text_ui"
+                title="Enlever, déplacer ou remettre chaque élément"
+                summary={`${elementDescriptors.filter((d) => normElements[d.id].visible).length}/${elementDescriptors.length} visibles${
+                  subtitleStyle.enabled ? ' • CC actifs' : ''
+                }`}
+                icon={Move}
+                isOpen={openCategory === 'layers_text_ui'}
+                onToggle={() => toggleCategory('layers_text_ui')}
+              >
+                <div className="space-y-2">
+                  {elementDescriptors.map((desc) => {
+                    const tr = normElements[desc.id];
+                    const isSelected = props.selectedCanvasElementId === desc.id;
+                    const isMoved = tr.offsetX !== 0 || tr.offsetY !== 0;
+                    const statusLabel = !tr.visible
+                      ? 'Masqué — cliquez sur l’œil pour remettre'
+                      : isMoved
+                      ? `Déplacé (X ${tr.offsetX > 0 ? `+${tr.offsetX}` : tr.offsetX}%, Y ${
+                          tr.offsetY > 0 ? `+${tr.offsetY}` : tr.offsetY
+                        }%)`
+                      : desc.description;
+
+                    return (
+                      <div
+                        key={desc.id}
+                        data-testid={`layer-element-card-${desc.id}`}
+                        onClick={() => props.onSelectCanvasElement?.(desc.id)}
+                        className={`p-2.5 rounded-2xl transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-white ring-2 ring-[#2563EB] shadow-sm'
+                            : 'bg-white/80 hover:bg-white ring-1 ring-[#D4D1C8]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#1F2421] truncate flex items-center gap-1.5">
+                              <span>{desc.label}</span>
+                              {isMoved && tr.visible && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#EFF6FF] text-[#1D4ED8]">
+                                  Déplacé
+                                </span>
+                              )}
+                              {!tr.visible && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#FEE2E2] text-[#B91C1C]">
+                                  Enlevé
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-[#565C58] truncate">
+                              {statusLabel}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {isMoved && props.onUpdateCanvasElement && (
+                              <button
+                                type="button"
+                                data-testid={`layer-recenter-${desc.id}`}
+                                title="Recentrer cet élément"
+                                aria-label={`Recentrer ${desc.label}`}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  props.onUpdateCanvasElement?.(desc.id, {
+                                    offsetX: 0,
+                                    offsetY: 0,
+                                  });
+                                }}
+                                className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F3F1EA] hover:bg-[#E2DFD5] text-[#4F5551] cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              data-testid={`layer-toggle-visible-${desc.id}`}
+                              title={tr.visible ? 'Enlever de la vidéo' : 'Remettre sur la vidéo'}
+                              aria-label={`Visibilité ${desc.label}`}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                props.onUpdateCanvasElement?.(desc.id, {
+                                  visible: !tr.visible,
+                                });
+                              }}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+                                tr.visible
+                                  ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                  : 'bg-[#FEE2E2] text-[#B91C1C]'
+                              }`}
+                            >
+                              {tr.visible ? (
+                                <Eye className="w-3.5 h-3.5" />
+                              ) : (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {tr.visible && props.onUpdateCanvasElement && (
+                          <div
+                            className="mt-2 pt-2 border-t border-[#ECE9E0] grid grid-cols-2 gap-2"
+                            onClick={(ev) => ev.stopPropagation()}
+                          >
+                            <label className="space-y-0.5 block">
+                              <div className="flex items-center justify-between text-[9.5px] font-semibold text-[#565C58]">
+                                <span>Position X</span>
+                                <span className="font-mono text-[#1F2421]">
+                                  {tr.offsetX > 0 ? `+${tr.offsetX}%` : `${tr.offsetX}%`}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={-48}
+                                max={48}
+                                step={1}
+                                value={tr.offsetX}
+                                aria-label={`Position horizontale ${desc.label}`}
+                                onChange={(e) =>
+                                  props.onUpdateCanvasElement?.(desc.id, {
+                                    offsetX: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full studio-range-mint cursor-pointer"
+                              />
+                            </label>
+                            <label className="space-y-0.5 block">
+                              <div className="flex items-center justify-between text-[9.5px] font-semibold text-[#565C58]">
+                                <span>Position Y</span>
+                                <span className="font-mono text-[#1F2421]">
+                                  {tr.offsetY > 0 ? `+${tr.offsetY}%` : `${tr.offsetY}%`}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={-48}
+                                max={48}
+                                step={1}
+                                value={tr.offsetY}
+                                aria-label={`Position verticale ${desc.label}`}
+                                onChange={(e) =>
+                                  props.onUpdateCanvasElement?.(desc.id, {
+                                    offsetY: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full studio-range-mint cursor-pointer"
+                              />
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Subtitles Layer with Visibility + X/Y positioning */}
+                  <div
+                    data-testid="layer-element-card-subtitles"
+                    onClick={() => props.onSelectCanvasElement?.('subtitles')}
+                    className={`p-2.5 rounded-2xl transition-all cursor-pointer ${
+                      props.selectedCanvasElementId === 'subtitles'
+                        ? 'bg-white ring-2 ring-[#2563EB] shadow-sm'
+                        : 'bg-white/80 hover:bg-white ring-1 ring-[#D4D1C8]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#1F2421] truncate flex items-center gap-1.5">
+                          <span>Sous-titres (CC)</span>
+                          {!subtitleStyle.enabled && (
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#FEE2E2] text-[#B91C1C]">
+                              Masqués
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-[#565C58] truncate">
+                          {subtitleCues.length} segment(s) • X{' '}
+                          {(normalizedSub.offsetX || 0) > 0
+                            ? `+${normalizedSub.offsetX}`
+                            : normalizedSub.offsetX || 0}
+                          % • Marge {normalizedSub.verticalOffsetPct}%
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {((normalizedSub.offsetX || 0) !== 0 ||
+                          normalizedSub.verticalOffsetPct !== 10 ||
+                          normalizedSub.position !== 'bottom') && (
+                          <button
+                            type="button"
+                            title="Recentrer les sous-titres"
+                            aria-label="Recentrer Sous-titres"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onChangeSubtitleStyle({
+                                offsetX: 0,
+                                position: 'bottom',
+                                verticalOffsetPct: 10,
+                              });
+                            }}
+                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F3F1EA] hover:bg-[#E2DFD5] text-[#4F5551] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="layer-toggle-visible-subtitles"
+                          aria-label="Visibilité Sous-titres (CC)"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onChangeSubtitleStyle({ enabled: !subtitleStyle.enabled });
+                          }}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+                            subtitleStyle.enabled
+                              ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                              : 'bg-[#FEE2E2] text-[#B91C1C]'
+                          }`}
+                        >
+                          {subtitleStyle.enabled ? (
+                            <Eye className="w-3.5 h-3.5" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {subtitleStyle.enabled && (
+                      <div
+                        className="mt-2 pt-2 border-t border-[#ECE9E0] grid grid-cols-2 gap-2"
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        <label className="space-y-0.5 block">
+                          <div className="flex items-center justify-between text-[9.5px] font-semibold text-[#565C58]">
+                            <span>Position X</span>
+                            <span className="font-mono text-[#1F2421]">
+                              {(normalizedSub.offsetX || 0) > 0
+                                ? `+${normalizedSub.offsetX}%`
+                                : `${normalizedSub.offsetX || 0}%`}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-45}
+                            max={45}
+                            step={1}
+                            value={normalizedSub.offsetX || 0}
+                            aria-label="Position horizontale Sous-titres"
+                            onChange={(e) =>
+                              onChangeSubtitleStyle({ offsetX: Number(e.target.value) })
+                            }
+                            className="w-full studio-range-mint cursor-pointer"
+                          />
+                        </label>
+                        <label className="space-y-0.5 block">
+                          <div className="flex items-center justify-between text-[9.5px] font-semibold text-[#565C58]">
+                            <span>Hauteur ({normalizedSub.position})</span>
+                            <span className="font-mono text-[#1F2421]">
+                              {normalizedSub.verticalOffsetPct}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={3}
+                            max={46}
+                            step={1}
+                            value={normalizedSub.verticalOffsetPct}
+                            aria-label="Marge verticale Sous-titres"
+                            onChange={(e) =>
+                              onChangeSubtitleStyle({
+                                verticalOffsetPct: Number(e.target.value),
+                              })
+                            }
+                            className="w-full studio-range-mint cursor-pointer"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </StudioCategoryBar>
 
             <StudioCategoryBar
               id="layers_visual_bg"
@@ -1209,8 +1485,9 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 ))}
               </div>
             </StudioCategoryBar>
-          </div>
-        )}
+            </div>
+          );
+        })()}
 
         {/* ==================== TAB: ADJUSTMENTS ==================== */}
         {activeTab === 'adjustments' && (
@@ -1969,6 +2246,12 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 customMediaCount={props.customMediaCount}
                 onUseCustomMedia={props.onUseImportedMediaForBackdrop}
                 onImportMedia={props.onTriggerMediaImport}
+                showSoundBar={normalizeCanvasElementsConfig(props.canvasElements).sound_bar.visible}
+                onToggleSoundBar={() =>
+                  props.onUpdateCanvasElement?.('sound_bar', {
+                    visible: !normalizeCanvasElementsConfig(props.canvasElements).sound_bar.visible,
+                  })
+                }
                 openCategoryId={openCategory}
                 onToggleCategory={toggleCategory}
                 onChangeConfig={(patch) =>

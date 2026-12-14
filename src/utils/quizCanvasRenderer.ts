@@ -21,6 +21,10 @@ import {
   getNarrationSlotLabel,
 } from './quizNarration';
 import { QuizFrameState, computeQuizFrameState } from './quizVideoUtils';
+import {
+  normalizeCanvasElementsConfig,
+  resolveElementTranslationPx,
+} from './studioCanvasElements';
 
 export interface QuizCanvasRenderConfig {
   questions: QuizQuestionItem[];
@@ -257,37 +261,50 @@ function renderFlashListTemplate(
     listBlockH;
 
   let cursorY = topSafeY + Math.max(0, Math.round((stageH - totalStackH) / 2));
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
 
   // 1. Centered Red Pill Header
   if (opts.showSurahHeader) {
-    ctx.save();
-    ctx.font = `800 ${headerFontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-    const headerW = Math.min(
-      contentW,
-      Math.max(Math.round(230 * resScale), ctx.measureText(titlePrefix).width + Math.round(54 * resScale))
-    );
-    const headerX = Math.round((width - headerW) / 2);
-    const headerY = cursorY;
+    if (headerEl.visible) {
+      ctx.save();
+      if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+        ctx.translate(headerEl.dx, headerEl.dy);
+      }
+      ctx.font = `800 ${headerFontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+      const headerW = Math.min(
+        contentW,
+        Math.max(Math.round(230 * resScale), ctx.measureText(titlePrefix).width + Math.round(54 * resScale))
+      );
+      const headerX = Math.round((width - headerW) / 2);
+      const headerY = cursorY;
 
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = Math.round(14 * resScale);
-    ctx.shadowOffsetY = Math.round(4 * resScale);
-    drawRoundedRectPath(ctx, headerX, headerY, headerW, headerH, Math.round(14 * resScale));
-    ctx.fillStyle = design.accentColor || '#DC2626';
-    ctx.fill();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = Math.round(14 * resScale);
+      ctx.shadowOffsetY = Math.round(4 * resScale);
+      drawRoundedRectPath(ctx, headerX, headerY, headerW, headerH, Math.round(14 * resScale));
+      ctx.fillStyle = design.accentColor || '#DC2626';
+      ctx.fill();
 
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(titlePrefix, width / 2, headerY + headerH / 2 + 0.5, headerW - Math.round(20 * resScale));
-    ctx.restore();
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(titlePrefix, width / 2, headerY + headerH / 2 + 0.5, headerW - Math.round(20 * resScale));
+      ctx.restore();
+    }
 
     cursorY += headerH + gapAfterHeader;
   }
 
   // 2. Centered Active Question / Chrono / Reveal Prompt
   const promptTopY = cursorY;
+  if (mainEl.visible) {
+  ctx.save();
+  if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+    ctx.translate(mainEl.dx, mainEl.dy);
+  }
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -411,6 +428,8 @@ function renderFlashListTemplate(
     );
   }
   ctx.restore();
+  ctx.restore();
+  }
 
   drawMandatoryBottomWatermark(
     ctx,
@@ -419,7 +438,8 @@ function renderFlashListTemplate(
     resScale,
     opts.isLightSurface,
     opts.logoImage,
-    showWatermark
+    showWatermark,
+    canvasEls.watermark
   );
 }
 
@@ -454,10 +474,17 @@ function renderCarteBlancheTemplate(
         resScale
     );
 
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
+
   // 1. Chunky 3D Header
   const topHeaderY = Math.round((isPortrait ? 56 : 30) * resScale);
-  if (opts.showSurahHeader) {
+  if (opts.showSurahHeader && headerEl.visible) {
     ctx.save();
+    if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+      ctx.translate(headerEl.dx, headerEl.dy);
+    }
     const hPx = Math.round((isPortrait ? 38 : 30) * resScale);
     ctx.font = `900 ${hPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
     ctx.textAlign = 'center';
@@ -518,6 +545,12 @@ function renderCarteBlancheTemplate(
 
   const totalH = qBadgeR + qCardH + gapAfterQ + optGridH + gapBeforePie + pieAreaH;
   const startY = stageTopY + Math.max(0, Math.round((stageH - totalH) / 2)) + qBadgeR;
+
+  if (mainEl.visible) {
+  ctx.save();
+  if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+    ctx.translate(mainEl.dx, mainEl.dy);
+  }
 
   // 2. Draw White Question Card
   ctx.save();
@@ -675,6 +708,8 @@ function renderCarteBlancheTemplate(
     }
     ctx.restore();
   }
+  ctx.restore();
+  }
 
   drawMandatoryBottomWatermark(
     ctx,
@@ -683,7 +718,8 @@ function renderCarteBlancheTemplate(
     resScale,
     opts.isLightSurface,
     opts.logoImage,
-    showWatermark
+    showWatermark,
+    canvasEls.watermark
   );
 }
 
@@ -755,6 +791,15 @@ function renderEmeraudeCadreTemplate(
 
   const borderTeal = design.borderColor || '#5EEAD4';
   const accentTeal = design.accentColor || '#14B8A6';
+
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
+
+  if (mainEl.visible) {
+  ctx.save();
+  if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+    ctx.translate(mainEl.dx, mainEl.dy);
+  }
 
   // 1. White Question Card with Teal Border
   ctx.save();
@@ -878,6 +923,8 @@ function renderEmeraudeCadreTemplate(
     ctx.fillText(displayLabel, width / 2, pillY + optH / 2 + 0.5, contentW - Math.round(36 * resScale));
     ctx.restore();
   }
+  ctx.restore();
+  }
 
   drawMandatoryBottomWatermark(
     ctx,
@@ -886,7 +933,8 @@ function renderEmeraudeCadreTemplate(
     resScale,
     opts.isLightSurface,
     opts.logoImage,
-    showWatermark
+    showWatermark,
+    canvasEls.watermark
   );
 }
 
@@ -928,9 +976,16 @@ function renderQuizNarrationStepFrame(
     ? quizConfig.quizTitle.trim().toUpperCase()
     : 'QUIZ ISLAM';
 
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
+
   // Top Header Badge
-  if (opts.showSurahHeader) {
+  if (opts.showSurahHeader && headerEl.visible) {
     ctx.save();
+    if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+      ctx.translate(headerEl.dx, headerEl.dy);
+    }
     const headerFontPx = Math.round(14 * resScale);
     ctx.font = `700 ${headerFontPx}px ${fontFamily}`;
     const headerText = `${titlePrefix}  •  ${slotLabel}`;
@@ -1016,7 +1071,11 @@ function renderQuizNarrationStepFrame(
   const cornerR =
     design.optionShape === 'sharp' ? Math.round(8 * resScale) : Math.round(24 * resScale);
 
+  if (mainEl.visible) {
   ctx.save();
+  if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+    ctx.translate(mainEl.dx, mainEl.dy);
+  }
   ctx.globalAlpha = 1;
   ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
   ctx.shadowBlur = Math.round(24 * resScale);
@@ -1092,6 +1151,7 @@ function renderQuizNarrationStepFrame(
   ctx.fillStyle = accentColor;
   ctx.fill();
   ctx.restore();
+  }
 
   drawMandatoryBottomWatermark(
     ctx,
@@ -1100,7 +1160,8 @@ function renderQuizNarrationStepFrame(
     resScale,
     isLightSurface,
     opts.logoImage,
-    showWatermark
+    showWatermark,
+    canvasEls.watermark
   );
 }
 
@@ -1157,6 +1218,7 @@ export function renderQuizCanvasFrame(
     effectiveSteps
   );
 
+  const canvasElsFallback = normalizeCanvasElementsConfig(opts.canvasElements);
   if (!state) {
     drawMandatoryBottomWatermark(
       ctx,
@@ -1165,7 +1227,8 @@ export function renderQuizCanvasFrame(
       resScale,
       isLightSurface,
       opts.logoImage,
-      showWatermark
+      showWatermark,
+      canvasElsFallback.watermark
     );
     return;
   }
@@ -1265,9 +1328,16 @@ export function renderQuizCanvasFrame(
     }
   };
 
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
+
   // 1. Optional Header: Quiz Islam · Question X / N · Category
-  if (opts.showSurahHeader) {
+  if (opts.showSurahHeader && headerEl.visible) {
     ctx.save();
+    if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+      ctx.translate(headerEl.dx, headerEl.dy);
+    }
     const headerFontPx = Math.round(15 * resScale);
     ctx.font = `700 ${headerFontPx}px ${
       design.fontStyle === 'serif' ? "'Cinzel', Georgia, serif" : "'Plus Jakarta Sans', system-ui, sans-serif"
@@ -1417,6 +1487,12 @@ export function renderQuizCanvasFrame(
 
   const blockStartY =
     stageTopY + Math.max(Math.round(4 * resScale), Math.round((stageH - totalBlockH) / 2));
+
+  if (mainEl.visible) {
+  ctx.save();
+  if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+    ctx.translate(mainEl.dx, mainEl.dy);
+  }
 
   // 3. Draw Dedicated Espace Question Card
   ctx.save();
@@ -1766,6 +1842,8 @@ export function renderQuizCanvasFrame(
     }
     ctx.restore();
   }
+  ctx.restore();
+  }
 
   // 7. Mandatory Footer Watermark & Custom Logo
   drawMandatoryBottomWatermark(
@@ -1775,6 +1853,7 @@ export function renderQuizCanvasFrame(
     resScale,
     isLightSurface,
     opts.logoImage,
-    showWatermark
+    showWatermark,
+    canvasEls.watermark
   );
 }

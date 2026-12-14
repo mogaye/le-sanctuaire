@@ -46,13 +46,17 @@ function estimateZeroCrossingFreqHz(samples: Float32Array, sampleRate: number): 
 }
 
 describe('studioVoiceEffects', () => {
-  it('provides 57 unique voice presets including echo, grand hall, mic, and gentle_deep models', () => {
-    assert.equal(VOICE_EFFECT_PRESETS.length, 57);
+  it('provides 71 unique voice presets including mystery_grave, sound FX, echo, grand hall, mic, and gentle_deep models', () => {
+    assert.equal(VOICE_EFFECT_PRESETS.length, 71);
     const uniqueIds = new Set(VOICE_EFFECT_PRESETS.map((p) => p.id));
-    assert.equal(uniqueIds.size, 57);
+    assert.equal(uniqueIds.size, 71);
     assert.equal(VOICE_EFFECT_PRESETS[0].id, 'original');
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'deep_bass'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'ultra_deep'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mystery_grave'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'fx_robot_ia'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'fx_spectral_ghost'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'fx_titan_giant'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mosque_echo'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'echo_classic'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'grand_hall'));
@@ -210,5 +214,10 @@ describe('studioVoiceEffects', () => {
     assert.ok(dryTail < 0.005, `expected near-silent dry tail, got ${dryTail}`);
     assert.ok(echoTail > 0.03, `expected clear echo repeat energy, got ${echoTail}`);
     assert.ok(hallTail > 0.015 && hallTail > dryTail * 10, `expected rich grande salle reverb tail, got ${hallTail} (dry ${dryTail})`);
+
+    const mysteryOut = applyVoiceEffectToChannels([impulse], sampleRate, 'mystery_grave');
+    const mysteryTail = measureTailRms(mysteryOut.channels[0], 0.4, 1.1);
+    assert.equal(mysteryOut.channels[0].length, impulse.length);
+    assert.ok(mysteryTail > 0.015, `expected mysterious dark reverb/echo tail, got ${mysteryTail}`);
   });
 });

@@ -24,7 +24,19 @@ export type VoiceNoteThemeId =
   | 'royal_calligraphy';
 
 export type VoiceNoteCardStyle = 'none' | 'frosted' | 'soft_card';
-export type VoiceNoteWaveStyle = 'bars' | 'dense_eq' | 'dots' | 'mirror_line' | 'blocks';
+export type VoiceNoteWaveStyle =
+  | 'bars'
+  | 'dense_eq'
+  | 'dots'
+  | 'mirror_line'
+  | 'blocks'
+  | 'mystery_aura'
+  | 'ethereal_silk'
+  | 'sacred_peaks'
+  | 'neon_pulse'
+  | 'heartbeat_ecg'
+  | 'orbital_rings'
+  | 'minimal_thread';
 export type VoiceNoteFontStyle = 'modern' | 'serif' | 'rounded';
 export type VoiceNoteLayoutStyle = 'classic' | 'centered_minimal' | 'compact_bottom' | 'editorial_hero';
 export type VoiceNoteAudioSource = 'phone' | 'quran';
@@ -359,12 +371,20 @@ export const VOICE_NOTE_CARD_STYLES: Array<{
 export const VOICE_NOTE_WAVE_STYLES: Array<{
   id: VoiceNoteWaveStyle;
   label: string;
+  tag?: string;
 }> = [
   { id: 'bars', label: 'Barres' },
   { id: 'dense_eq', label: 'Égaliseur' },
   { id: 'dots', label: 'Perles' },
   { id: 'mirror_line', label: 'Miroir' },
   { id: 'blocks', label: 'Blocs' },
+  { id: 'mystery_aura', label: 'Aura Mystère', tag: 'Mystérieux' },
+  { id: 'ethereal_silk', label: 'Brume Éthérée', tag: 'Mystérieux' },
+  { id: 'sacred_peaks', label: 'Pics Sacrés', tag: 'Mystérieux' },
+  { id: 'heartbeat_ecg', label: 'Battement', tag: 'Mystérieux' },
+  { id: 'orbital_rings', label: 'Éclipse', tag: 'Mystérieux' },
+  { id: 'neon_pulse', label: 'Néon Halo' },
+  { id: 'minimal_thread', label: 'Fil Cinéma' },
 ];
 
 export const VOICE_NOTE_FONT_STYLES: Array<{
@@ -423,6 +443,7 @@ export interface VoiceNoteConfig {
   accentColor: string;
   showSpeedBadge: boolean;
   showTranscriptLabel: boolean;
+  showPlayerChrome: boolean;
   voiceEffectId: VoiceEffectPresetId;
   voicePitchSemitones: number | null;
   voiceEffectSegments: VoiceEffectSegment[];
@@ -450,6 +471,7 @@ export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
   accentColor: '#FACC15',
   showSpeedBadge: true,
   showTranscriptLabel: true,
+  showPlayerChrome: true,
   voiceEffectId: 'original',
   voicePitchSemitones: null,
   voiceEffectSegments: [],
@@ -688,14 +710,11 @@ export function normalizeVoiceNoteConfig(
     merged.cardStyle === 'soft_card'
       ? merged.cardStyle
       : 'none';
-  const validWave: VoiceNoteWaveStyle =
-    merged.waveStyle === 'bars' ||
-    merged.waveStyle === 'dense_eq' ||
-    merged.waveStyle === 'dots' ||
-    merged.waveStyle === 'mirror_line' ||
-    merged.waveStyle === 'blocks'
-      ? merged.waveStyle
-      : 'bars';
+  const validWave: VoiceNoteWaveStyle = VOICE_NOTE_WAVE_STYLES.some(
+    (ws) => ws.id === merged.waveStyle
+  )
+    ? (merged.waveStyle as VoiceNoteWaveStyle)
+    : 'bars';
   const validFont: VoiceNoteFontStyle =
     merged.fontStyle === 'modern' ||
     merged.fontStyle === 'serif' ||
@@ -747,6 +766,7 @@ export function normalizeVoiceNoteConfig(
     waveStyle: validWave,
     fontStyle: validFont,
     layoutStyle: validLayout,
+    showPlayerChrome: merged.showPlayerChrome !== false,
     voiceEffectId: normalizeVoiceEffectPresetId(merged.voiceEffectId),
     voicePitchSemitones:
       typeof merged.voicePitchSemitones === 'number' &&

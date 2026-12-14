@@ -13,8 +13,11 @@ import {
   Minimize2,
   Monitor,
   MousePointer2,
+  Move,
   Pause,
   Play,
+  Plus,
+  RotateCcw,
   Scan,
   Share2,
   Smartphone,
@@ -64,6 +67,14 @@ import {
   renderImageOverlaysOnCanvas,
   resolveImageOverlayFrameState,
 } from '../../utils/studioImageOverlays';
+import {
+  CanvasElementTransform,
+  StudioCanvasElementId,
+  StudioCanvasElementsConfig,
+  getStudioCanvasElementDescriptors,
+  hasModifiedCanvasElements,
+  normalizeCanvasElementsConfig,
+} from '../../utils/studioCanvasElements';
 import { SubtitleOverlayLayer } from './SubtitleOverlayLayer';
 
 export interface StudioDirectDownloadState {
@@ -189,6 +200,23 @@ interface StudioLiveMonitorProps {
   onSelectImageOverlay?: (id: string | null) => void;
   onUpdateImageOverlay?: (id: string, patch: Partial<StudioImageOverlayItem>) => void;
   onOverlayImagesChange?: (map: Map<string, HTMLImageElement>) => void;
+  studioMode?: 'quran' | 'voice_note' | 'quiz';
+  voiceNoteLayoutStyle?: string;
+  voiceNoteTextPosition?: string;
+  hasVoiceHeader?: boolean;
+  hasVoiceFooter?: boolean;
+  hasVoiceMessage?: boolean;
+  canvasElements?: StudioCanvasElementsConfig;
+  isCanvasEditMode?: boolean;
+  onToggleCanvasEditMode?: () => void;
+  selectedCanvasElementId?: StudioCanvasElementId | 'subtitles' | null;
+  onSelectCanvasElement?: (id: StudioCanvasElementId | 'subtitles' | null) => void;
+  onUpdateCanvasElement?: (
+    id: StudioCanvasElementId,
+    patch: Partial<CanvasElementTransform>
+  ) => void;
+  onResetCanvasElements?: () => void;
+  onUpdateSubtitleStyle?: (patch: Partial<SubtitleStyleConfig>) => void;
 }
 
 export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
@@ -266,7 +294,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   animateBackgroundWhenIdle = false,
   customOverlayText,
   customOverlayMode = 'auto_pages',
-  customOverlayPosition = 'bottom',
+  customOverlayPosition = 'bottom' as 'top' | 'bottom',
   customOverlayDiscretion = 'discreet',
   subtitleCues = [],
   subtitleStyle,
@@ -291,6 +319,20 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   onSelectImageOverlay,
   onUpdateImageOverlay,
   onOverlayImagesChange,
+  studioMode = 'quran' as 'quran' | 'voice_note' | 'quiz',
+  voiceNoteLayoutStyle,
+  voiceNoteTextPosition,
+  hasVoiceHeader = true,
+  hasVoiceFooter = false,
+  hasVoiceMessage = true,
+  canvasElements,
+  isCanvasEditMode = false,
+  onToggleCanvasEditMode,
+  selectedCanvasElementId = null,
+  onSelectCanvasElement,
+  onUpdateCanvasElement,
+  onResetCanvasElements,
+  onUpdateSubtitleStyle,
 }) => {
   const videoHostRef = useRef<HTMLDivElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
@@ -306,6 +348,24 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     startYPct: number;
     moved: boolean;
   } | null>(null);
+  const canvasElDragRef = useRef<
+    | {
+        kind: 'element';
+        id: StudioCanvasElementId;
+        startClientX: number;
+        startClientY: number;
+        startOffsetX: number;
+        startOffsetY: number;
+      }
+    | {
+        kind: 'subtitles';
+        startClientX: number;
+        startClientY: number;
+        startOffsetX: number;
+        startCenterYPct: number;
+      }
+    | null
+  >(null);
   const [bgReadyTick, setBgReadyTick] = useState(0);
   const [slideshowReadyTick, setSlideshowReadyTick] = useState(0);
   const [logoReadyTick, setLogoReadyTick] = useState(0);
@@ -653,6 +713,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       customOverlayMode,
       customOverlayPosition,
       customOverlayDiscretion,
+      canvasElements,
       colorGrading: bypassColorGrading ? undefined : colorGrading,
     }),
     [
@@ -701,6 +762,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       customOverlayMode,
       customOverlayPosition,
       customOverlayDiscretion,
+      canvasElements,
       colorGrading,
       bypassColorGrading,
     ]
@@ -984,6 +1046,96 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     };
   }, [onUpdateImageOverlay]);
 
+  const normalizedCanvasEls = useMemo(
+    () => normalizeCanvasElementsConfig(canvasElements),
+    [canvasElements]
+  );
+
+  const canvasElementDescriptors = useMemo(
+    () =>
+      getStudioCanvasElementDescriptors({
+        mode: studioMode,
+        voiceNoteLayoutStyle,
+        voiceNoteTextPosition,
+        customOverlayPosition,
+        hasCustomOverlayText: Boolean(customOverlayText && customOverlayText.trim()),
+        hasVoiceHeader,
+        hasVoiceFooter,
+        hasVoiceMessage,
+        showSurahHeader,
+        hasWatermarkOrLogo: Boolean(showWatermark || logoImageUrl),
+      }),
+    [
+      studioMode,
+      voiceNoteLayoutStyle,
+      voiceNoteTextPosition,
+      customOverlayPosition,
+      customOverlayText,
+      hasVoiceHeader,
+      hasVoiceFooter,
+      hasVoiceMessage,
+      showSurahHeader,
+      showWatermark,
+      logoImageUrl,
+    ]
+  );
+
+  useEffect(() => {
+    if (!onUpdateCanvasElement && !onUpdateSubtitleStyle) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = canvasElDragRef.current;
+      const canvas = canvasRef.current;
+      if (!drag || !canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dxPct = ((e.clientX - drag.startClientX) / rect.width) * 100;
+      const dyPct = ((e.clientY - drag.startClientY) / rect.height) * 100;
+
+      if (drag.kind === 'element' && onUpdateCanvasElement) {
+        onUpdateCanvasElement(drag.id, {
+          offsetX: Math.max(-48, Math.min(48, Math.round((drag.startOffsetX + dxPct) * 10) / 10)),
+          offsetY: Math.max(-48, Math.min(48, Math.round((drag.startOffsetY + dyPct) * 10) / 10)),
+        });
+      } else if (drag.kind === 'subtitles' && onUpdateSubtitleStyle) {
+        const nextCenterY = Math.max(8, Math.min(92, drag.startCenterYPct + dyPct));
+        const nextPos = nextCenterY < 50 ? 'top' : 'bottom';
+        const nextOffset =
+          nextPos === 'top'
+            ? Math.max(3, Math.min(46, Math.round(nextCenterY)))
+            : Math.max(3, Math.min(46, Math.round(100 - nextCenterY)));
+        onUpdateSubtitleStyle({
+          position: nextPos,
+          verticalOffsetPct: nextOffset,
+          offsetX: Math.max(-45, Math.min(45, Math.round((drag.startOffsetX + dxPct) * 10) / 10)),
+        });
+      }
+    };
+    const onUp = () => {
+      canvasElDragRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [onUpdateCanvasElement, onUpdateSubtitleStyle]);
+
+  const hiddenCanvasDescriptors = useMemo(
+    () => canvasElementDescriptors.filter((d) => !normalizedCanvasEls[d.id].visible),
+    [canvasElementDescriptors, normalizedCanvasEls]
+  );
+
+  const hasAnyCanvasLayoutModification = useMemo(
+    () =>
+      hasModifiedCanvasElements(normalizedCanvasEls) ||
+      Boolean(subtitleStyle && !subtitleStyle.enabled && subtitleCues.length > 0) ||
+      Boolean(subtitleStyle && typeof subtitleStyle.offsetX === 'number' && subtitleStyle.offsetX !== 0),
+    [normalizedCanvasEls, subtitleStyle, subtitleCues.length]
+  );
+
   const renderLiveCanvasElement = () => (
     <>
       <div
@@ -996,11 +1148,14 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           width={format.previewWidth}
           height={format.previewHeight}
           onClick={() => {
+            if (isCanvasEditMode) return;
             if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
               onTogglePlay();
             }
           }}
-          className="w-full h-full object-contain cursor-pointer"
+          className={`w-full h-full object-contain ${
+            isCanvasEditMode ? 'cursor-default' : 'cursor-pointer'
+          }`}
         />
 
         {activeSelectedImageOverlay && onUpdateImageOverlay && !isPlaying && (
@@ -1031,6 +1186,212 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             <span className="px-1.5 py-0.5 rounded bg-[#2563EB] text-white text-[9px] font-bold shadow pointer-events-none select-none">
               Glisser
             </span>
+          </div>
+        )}
+
+        {isCanvasEditMode && onUpdateCanvasElement && (
+          <div
+            data-testid="studio-canvas-elements-drag-overlay"
+            className="absolute inset-0 z-30 pointer-events-none"
+          >
+            {canvasElementDescriptors
+              .filter((desc) => normalizedCanvasEls[desc.id].visible)
+              .map((desc) => {
+                const tr = normalizedCanvasEls[desc.id];
+                const isSelected = selectedCanvasElementId === desc.id;
+                const centerX = Math.max(6, Math.min(94, desc.baseCenterXPct + tr.offsetX));
+                const centerY = Math.max(5, Math.min(95, desc.baseCenterYPct + tr.offsetY));
+                const isMoved = tr.offsetX !== 0 || tr.offsetY !== 0;
+
+                return (
+                  <div
+                    key={desc.id}
+                    data-testid={`studio-canvas-drag-handle-${desc.id}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onSelectCanvasElement?.(desc.id);
+                      canvasElDragRef.current = {
+                        kind: 'element',
+                        id: desc.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        startOffsetX: tr.offsetX,
+                        startOffsetY: tr.offsetY,
+                      };
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      left: `${centerX}%`,
+                      top: `${centerY}%`,
+                      width: `${desc.boxWidthPct}%`,
+                      height: `${desc.boxHeightPct}%`,
+                      transform: 'translate(-50%, -50%)',
+                    }}
+                    className={`pointer-events-auto absolute rounded-lg cursor-grab active:cursor-grabbing touch-none transition-colors ${
+                      isSelected
+                        ? 'border-2 border-[#3B82F6] bg-[#3B82F6]/12 shadow-[0_0_0_1px_rgba(255,255,255,0.75)]'
+                        : 'border border-dashed border-white/75 bg-black/15 hover:border-[#60A5FA] hover:bg-[#3B82F6]/10'
+                    }`}
+                  >
+                    <div className="absolute -top-2.5 left-1 flex items-center gap-1 max-w-[calc(100%-8px)]">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-bold shadow truncate select-none ${
+                          isSelected
+                            ? 'bg-[#2563EB] text-white'
+                            : 'bg-slate-900/85 text-white'
+                        }`}
+                      >
+                        {desc.label}
+                      </span>
+                      {isMoved && (
+                        <button
+                          type="button"
+                          title={`Recentrer ${desc.label}`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateCanvasElement(desc.id, { offsetX: 0, offsetY: 0 });
+                          }}
+                          className="w-4 h-4 rounded bg-slate-900/90 hover:bg-[#2563EB] text-white flex items-center justify-center shadow cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid={`studio-canvas-hide-${desc.id}`}
+                        title={`Enlever ${desc.label}`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateCanvasElement(desc.id, { visible: false });
+                        }}
+                        className="w-4 h-4 rounded bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow cursor-pointer shrink-0"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {subtitleStyle?.enabled && subtitleCues.length > 0 && onUpdateSubtitleStyle && (
+              (() => {
+                const subOffsetX = subtitleStyle.offsetX || 0;
+                const vPct = subtitleStyle.verticalOffsetPct ?? 10;
+                const subCenterY =
+                  subtitleStyle.position === 'top' ? vPct + 4 : Math.max(10, 96 - vPct);
+                const subCenterX = Math.max(8, Math.min(92, 50 + subOffsetX));
+                const isSelected = selectedCanvasElementId === 'subtitles';
+                return (
+                  <div
+                    data-testid="studio-canvas-drag-handle-subtitles"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onSelectCanvasElement?.('subtitles');
+                      canvasElDragRef.current = {
+                        kind: 'subtitles',
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        startOffsetX: subOffsetX,
+                        startCenterYPct: subCenterY,
+                      };
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      left: `${subCenterX}%`,
+                      top: `${subCenterY}%`,
+                      width: '78%',
+                      height: '11%',
+                      transform: 'translate(-50%, -50%)',
+                    }}
+                    className={`pointer-events-auto absolute rounded-lg cursor-grab active:cursor-grabbing touch-none ${
+                      isSelected
+                        ? 'border-2 border-amber-400 bg-amber-400/15'
+                        : 'border border-dashed border-amber-300/80 bg-black/15'
+                    }`}
+                  >
+                    <div className="absolute -top-2.5 left-1 flex items-center gap-1">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[8.5px] font-extrabold shadow select-none">
+                        Sous-titres (CC)
+                      </span>
+                      {subOffsetX !== 0 && (
+                        <button
+                          type="button"
+                          title="Recentrer les sous-titres"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateSubtitleStyle({ offsetX: 0, position: 'bottom', verticalOffsetPct: 10 });
+                          }}
+                          className="w-4 h-4 rounded bg-slate-900/90 hover:bg-amber-500 text-white flex items-center justify-center shadow cursor-pointer"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="studio-canvas-hide-subtitles"
+                        title="Enlever les sous-titres"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateSubtitleStyle({ enabled: false });
+                        }}
+                        className="w-4 h-4 rounded bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
+
+            {(hiddenCanvasDescriptors.length > 0 ||
+              (subtitleStyle && !subtitleStyle.enabled && subtitleCues.length > 0) ||
+              hasAnyCanvasLayoutModification) && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute bottom-1.5 inset-x-1.5 flex flex-wrap items-center justify-center gap-1 p-1 rounded-lg bg-slate-950/80 backdrop-blur-sm border border-white/15"
+              >
+                {hiddenCanvasDescriptors.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    data-testid={`studio-canvas-restore-${d.id}`}
+                    onClick={() => onUpdateCanvasElement(d.id, { visible: true })}
+                    className="h-5 px-1.5 rounded bg-white/15 hover:bg-[#2563EB] text-white text-[9px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <Plus className="w-2.5 h-2.5" />
+                    <span>{d.label}</span>
+                  </button>
+                ))}
+                {subtitleStyle && !subtitleStyle.enabled && subtitleCues.length > 0 && onUpdateSubtitleStyle && (
+                  <button
+                    type="button"
+                    data-testid="studio-canvas-restore-subtitles"
+                    onClick={() => onUpdateSubtitleStyle({ enabled: true })}
+                    className="h-5 px-1.5 rounded bg-white/15 hover:bg-amber-500 text-white text-[9px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <Plus className="w-2.5 h-2.5" />
+                    <span>Sous-titres</span>
+                  </button>
+                )}
+                {hasAnyCanvasLayoutModification && onResetCanvasElements && (
+                  <button
+                    type="button"
+                    data-testid="studio-canvas-restore-all-btn"
+                    onClick={onResetCanvasElements}
+                    className="h-5 px-2 rounded bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[9px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>Tout remettre</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1625,12 +1986,43 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[#D8D5CD]"
         >
           <div className="flex items-center gap-1">
-            <span
-              title="Sélection & Aperçu interactif"
-              className="w-7 h-7 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] flex items-center justify-center"
-            >
-              <MousePointer2 className="w-3.5 h-3.5" />
-            </span>
+            {onToggleCanvasEditMode ? (
+              <button
+                type="button"
+                data-testid="studio-toolbar-edit-elements-btn"
+                aria-pressed={isCanvasEditMode}
+                onClick={onToggleCanvasEditMode}
+                title="Déplacer ou enlever n'importe quel élément sur la vidéo (centre, barre son, titre, logo…)"
+                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  isCanvasEditMode
+                    ? 'studio-pill-mint'
+                    : 'studio-pill-raised text-[#1D4ED8] hover:text-[#1E40AF]'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+                <span>{isCanvasEditMode ? 'Terminer' : 'Déplacer'}</span>
+              </button>
+            ) : (
+              <span
+                title="Sélection & Aperçu interactif"
+                className="w-7 h-7 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] flex items-center justify-center"
+              >
+                <MousePointer2 className="w-3.5 h-3.5" />
+              </span>
+            )}
+
+            {hasAnyCanvasLayoutModification && onResetCanvasElements && (
+              <button
+                type="button"
+                data-testid="studio-toolbar-reset-elements-btn"
+                onClick={onResetCanvasElements}
+                title="Remettre tous les éléments masqués ou déplacés à leur position d'origine"
+                className="h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer studio-pill-raised text-[#1D4ED8] hover:text-[#1E40AF] transition-all"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden xl:inline">Tout remettre</span>
+              </button>
+            )}
 
             {onToggleGridOverlay && (
               <button

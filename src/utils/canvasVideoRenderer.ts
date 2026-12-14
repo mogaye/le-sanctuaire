@@ -31,6 +31,12 @@ import {
   renderColorGradingCompositeOverlays,
   serializeColorGradingSignature,
 } from './studioColorGrading';
+import {
+  CanvasElementTransform,
+  StudioCanvasElementsConfig,
+  normalizeCanvasElementsConfig,
+  resolveElementTranslationPx,
+} from './studioCanvasElements';
 
 export const MANDATORY_WATERMARK_BRAND = 'Le Sanctuaire';
 export const MANDATORY_WATERMARK_TAGLINE = 'La Voie de la Sérénité';
@@ -84,6 +90,7 @@ export interface VideoCanvasRenderOptions {
   customOverlayMode?: VoiceNoteLongTextMode;
   customOverlayPosition?: 'top' | 'bottom';
   customOverlayDiscretion?: VoiceNoteTextDiscretion;
+  canvasElements?: StudioCanvasElementsConfig;
 }
 
 export function computeGentleBackgroundMotionScale(
@@ -880,8 +887,13 @@ export function drawMandatoryBottomWatermark(
   resScale: number,
   isLightSurface: boolean,
   logoImage?: HTMLImageElement | null,
-  showWatermark: boolean = true
+  showWatermark: boolean = true,
+  elementTransform?: Partial<CanvasElementTransform> | null
 ) {
+  if (elementTransform && elementTransform.visible === false) {
+    return;
+  }
+
   const rawLogoW = logoImage ? (logoImage as any).naturalWidth || logoImage.width || 0 : 0;
   const rawLogoH = logoImage ? (logoImage as any).naturalHeight || logoImage.height || 0 : 0;
   const hasLogo = Boolean(logoImage && rawLogoW > 0 && rawLogoH > 0);
@@ -891,6 +903,12 @@ export function drawMandatoryBottomWatermark(
   }
 
   ctx.save();
+  if (elementTransform) {
+    const { dx, dy } = resolveElementTranslationPx(elementTransform, width, height);
+    if (dx !== 0 || dy !== 0) {
+      ctx.translate(dx, dy);
+    }
+  }
   const m = computeBottomFooterMetrics(width, height, resScale);
 
   const brandFont = `800 ${m.brandFontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
@@ -2732,14 +2750,32 @@ export function renderVideoCanvasFrame(
             : 36) * resScale
     );
   const hasMediaBg = Boolean(videoEl || opts.bgImage);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, topSafeY, width, Math.max(100, bottomSafeY - topSafeY));
-  ctx.clip();
+  const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
+  const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
+  const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
+  const overlayEl = resolveElementTranslationPx(canvasEls.custom_overlay, width, height);
 
   const activeBlock = layout.blocks[activeIndex] || layout.blocks[0];
   const isInitialFrame = currentSec <= 0.05;
+
+  if (mainEl.visible) {
+    ctx.save();
+    const isScrollFlow =
+      opts.flowMode === 'teleprompter' ||
+      opts.flowMode === 'stream' ||
+      opts.flowMode === 'dual_ribbon';
+    if (mainEl.dx !== 0 || mainEl.dy !== 0) {
+      if (isScrollFlow) {
+        ctx.beginPath();
+        ctx.rect(0, topSafeY + mainEl.dy, width, Math.max(100, bottomSafeY - topSafeY));
+        ctx.clip();
+      }
+      ctx.translate(mainEl.dx, mainEl.dy);
+    } else {
+      ctx.beginPath();
+      ctx.rect(0, topSafeY, width, Math.max(100, bottomSafeY - topSafeY));
+      ctx.clip();
+    }
 
   if (activeBlock && opts.flowMode === 'arabic_pure_khatt') {
     renderArabicPureKhattTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
@@ -2998,10 +3034,14 @@ export function renderVideoCanvasFrame(
   }
 
   ctx.restore();
+  }
 
   // 5. Optional top Surah header
-  if (opts.showSurahHeader) {
+  if (opts.showSurahHeader && headerEl.visible) {
     ctx.save();
+    if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+      ctx.translate(headerEl.dx, headerEl.dy);
+    }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (hasMediaBg) {
@@ -3032,7 +3072,7 @@ export function renderVideoCanvasFrame(
 
   // 5b. Optional unlimited-length unobtrusive custom text overlay
   const rawOverlay = (opts.customOverlayText || '').trim();
-  if (rawOverlay) {
+  if (rawOverlay && overlayEl.visible) {
     const ovDiscretion = opts.customOverlayDiscretion || 'discreet';
     const ovPos = opts.customOverlayPosition || 'bottom';
     const ovMode = opts.customOverlayMode || 'auto_pages';
@@ -3048,6 +3088,9 @@ export function renderVideoCanvasFrame(
     const clampedSec = Math.max(0, Math.min(totalTimelineDur, currentSec));
 
     ctx.save();
+    if (overlayEl.dx !== 0 || overlayEl.dy !== 0) {
+      ctx.translate(overlayEl.dx, overlayEl.dy);
+    }
     ctx.font = `500 ${ovFontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -3123,6 +3166,7 @@ export function renderVideoCanvasFrame(
     resScale,
     isLightSurface && !opts.bgBlackBackdrop,
     opts.logoImage,
-    opts.showWatermark !== false
+    opts.showWatermark !== false,
+    canvasEls.watermark
   );
 }

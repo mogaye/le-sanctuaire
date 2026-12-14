@@ -129,6 +129,14 @@ import {
   clampBackgroundAdjustment,
 } from '../utils/studioMediaLibrary';
 import {
+  CanvasElementTransform,
+  StudioCanvasElementId,
+  StudioCanvasElementsConfig,
+  normalizeCanvasElementsConfig,
+  resetCanvasElementsConfig,
+  serializeCanvasElementsConfig,
+} from '../utils/studioCanvasElements';
+import {
   StudioDirectDownloadState,
   StudioLiveMonitor,
 } from './video-studio/StudioLiveMonitor';
@@ -727,6 +735,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const prefs = loadStudioBgPreferences();
     return Boolean(prefs.customOverlayText && prefs.customOverlayText.trim());
   });
+  const [canvasElements, setCanvasElements] = useState<StudioCanvasElementsConfig>(() => {
+    const prefs = loadStudioBgPreferences();
+    return normalizeCanvasElementsConfig(prefs.canvasElements);
+  });
+  const [isCanvasEditMode, setIsCanvasEditMode] = useState<boolean>(false);
+  const [selectedCanvasElementId, setSelectedCanvasElementId] = useState<
+    StudioCanvasElementId | 'subtitles' | null
+  >(null);
 
   // Surah Picker Overlay
   const [isSurahPickerOpen, setIsSurahPickerOpen] = useState<boolean>(false);
@@ -905,6 +921,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayMode,
       customOverlayPosition,
       customOverlayDiscretion,
+      canvasElements,
     });
   }, [
     bgId,
@@ -947,6 +964,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     customOverlayMode,
     customOverlayPosition,
     customOverlayDiscretion,
+    canvasElements,
   ]);
 
   // Initialize selection strictly on closed -> open transition
@@ -2335,6 +2353,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         voiceNoteConfig.accentColor,
         voiceNoteConfig.showSpeedBadge ? '1' : '0',
         voiceNoteConfig.showTranscriptLabel ? '1' : '0',
+        voiceNoteConfig.showPlayerChrome !== false ? '1' : '0',
         voiceNoteConfig.voiceEffectId || 'original',
         voiceNoteConfig.voicePitchSemitones === null ? '' : String(voiceNoteConfig.voicePitchSemitones),
         voiceNoteEffectSegmentsSig,
@@ -2442,6 +2461,35 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     );
   }, []);
 
+  const handleUpdateCanvasElement = useCallback(
+    (id: StudioCanvasElementId, patch: Partial<CanvasElementTransform>) => {
+      setCanvasElements((prev) =>
+        normalizeCanvasElementsConfig({
+          ...prev,
+          [id]: {
+            ...prev[id],
+            ...patch,
+          },
+        })
+      );
+    },
+    []
+  );
+
+  const handleResetCanvasElements = useCallback(() => {
+    setCanvasElements(resetCanvasElementsConfig());
+    setSubtitleStyle((prev) =>
+      normalizeSubtitleStyle({
+        ...prev,
+        enabled: activeSubtitleCues.length > 0 ? true : prev.enabled,
+        offsetX: 0,
+        position: 'bottom',
+        verticalOffsetPct: 10,
+      })
+    );
+    setSelectedCanvasElementId(null);
+  }, [activeSubtitleCues.length]);
+
   const subtitleSignature = useMemo(() => {
     const normSub = normalizeSubtitleStyle(subtitleStyle);
     const cues = sortAndNormalizeSubtitleCues(activeSubtitleCues);
@@ -2458,6 +2506,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       normSub.bgColor,
       normSub.uppercase ? '1' : '0',
       normSub.verticalOffsetPct,
+      normSub.offsetX || 0,
       normSub.fontSize,
       normSub.fontSizePct,
       normSub.contrast,
@@ -4098,6 +4147,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         subtitleSignature,
         extraAudioSignature,
         imageOverlaySignature,
+        serializeCanvasElementsConfig(canvasElements),
       ].join('|'),
     [
       currentSimKey,
@@ -4146,6 +4196,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       subtitleSignature,
       extraAudioSignature,
       imageOverlaySignature,
+      canvasElements,
     ]
   );
 
@@ -5090,6 +5141,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayDiscretion: !isVoiceNoteMode && !isQuizMode ? customOverlayDiscretion : undefined,
       subtitleCues: sortAndNormalizeSubtitleCues(activeSubtitleCues),
       subtitleStyle: normalizeSubtitleStyle(subtitleStyle),
+      canvasElements: normalizeCanvasElementsConfig(canvasElements),
       imageOverlays: imageOverlays.length > 0 ? imageOverlays : undefined,
       extraAudioTracks: extraAudioTracks
         .filter(
@@ -5458,6 +5510,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               onOverlayImagesChange={(map) => {
                 overlayImagesMapRef.current = map;
               }}
+              studioMode={isVoiceNoteMode ? 'voice_note' : isQuizMode ? 'quiz' : 'quran'}
+              voiceNoteLayoutStyle={voiceNoteConfig.layoutStyle}
+              voiceNoteTextPosition={voiceNoteConfig.textPosition}
+              hasVoiceHeader={Boolean(voiceNoteConfig.headerLabel?.trim())}
+              hasVoiceFooter={Boolean(voiceNoteConfig.footerLabel?.trim())}
+              hasVoiceMessage={
+                Boolean(voiceNoteConfig.messageText?.trim()) || isVoiceNoteQuranSource
+              }
+              canvasElements={canvasElements}
+              isCanvasEditMode={isCanvasEditMode}
+              onToggleCanvasEditMode={() => setIsCanvasEditMode((v) => !v)}
+              selectedCanvasElementId={selectedCanvasElementId}
+              onSelectCanvasElement={setSelectedCanvasElementId}
+              onUpdateCanvasElement={handleUpdateCanvasElement}
+              onResetCanvasElements={handleResetCanvasElements}
+              onUpdateSubtitleStyle={handleUpdateSubtitleStyle}
             />
           </div>
 
@@ -5779,6 +5847,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           subtitleStyle={subtitleStyle}
           onChangeSubtitleStyle={handleUpdateSubtitleStyle}
           onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+          canvasElements={canvasElements}
+          onUpdateCanvasElement={handleUpdateCanvasElement}
+          onResetCanvasElements={handleResetCanvasElements}
+          isCanvasEditMode={isCanvasEditMode}
+          onToggleCanvasEditMode={() => setIsCanvasEditMode((v) => !v)}
+          selectedCanvasElementId={selectedCanvasElementId}
+          onSelectCanvasElement={setSelectedCanvasElementId}
           defaultVideoScriptText={activeVideoScriptText}
           hasAudioForSubtitles={subtitleVadAudioSource.hasAudio}
           autoSyncSubtitlesOnPaste={autoSyncSubtitlesOnPaste}

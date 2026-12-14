@@ -87,6 +87,7 @@ import {
   StudioImageOverlayItem,
   renderImageOverlaysOnCanvas,
 } from './studioImageOverlays';
+import type { StudioCanvasElementsConfig } from './studioCanvasElements';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -194,6 +195,7 @@ export interface StartBackgroundVideoExportParams {
   subtitleStyle?: SubtitleStyleConfig;
   extraAudioTracks?: SerializedExtraAudioTrack[];
   imageOverlays?: StudioImageOverlayItem[];
+  canvasElements?: StudioCanvasElementsConfig;
 }
 
 function isRunningInIframe(): boolean {
@@ -1277,6 +1279,7 @@ export async function startBackgroundVideoExport(
       customOverlayMode: params.customOverlayMode,
       customOverlayPosition: params.customOverlayPosition,
       customOverlayDiscretion: params.customOverlayDiscretion,
+      canvasElements: params.canvasElements,
     };
 
     const layout = precomputeVideoCanvasLayout(canvasCtx, exportSeq, renderOpts);

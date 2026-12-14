@@ -2,6 +2,7 @@ export type VoiceEffectCategoryId =
   | 'all'
   | 'gentle_deep'
   | 'deep_cinema'
+  | 'mystery_fx'
   | 'studio_radio'
   | 'acoustic_echo'
   | 'bright_creative';
@@ -26,6 +27,20 @@ export type VoiceEffectPresetId =
   | 'anonymous'
   | 'deep_abyss'
   | 'deep_shadow'
+  | 'mystery_grave'
+  | 'mystery_dark_tale'
+  | 'mystery_whisper_shadow'
+  | 'mystery_cavern'
+  | 'mystery_abyss_oracle'
+  | 'fx_titan_giant'
+  | 'fx_spectral_ghost'
+  | 'fx_cosmic_space'
+  | 'fx_robot_ia'
+  | 'fx_cyber_android'
+  | 'fx_horror_demon'
+  | 'fx_radio_dispatch'
+  | 'fx_underwater_dream'
+  | 'fx_time_warp'
   | 'warm_radio'
   | 'studio_clear'
   | 'radio_fm'
@@ -92,6 +107,11 @@ export interface VoiceEffectPreset {
   compDrive: number;
   warmth?: number;
   chorusMix?: number;
+  subOctaveMix?: number;
+  tremoloHz?: number;
+  tremoloDepth?: number;
+  metallicHz?: number;
+  metallicMix?: number;
 }
 
 export const VOICE_EFFECT_CATEGORIES: Array<{
@@ -102,6 +122,7 @@ export const VOICE_EFFECT_CATEGORIES: Array<{
   { id: 'all', label: 'Tous', groupLabel: 'Tous' },
   { id: 'gentle_deep', label: 'Grave doux', groupLabel: 'Grave doux (pas trop grave)' },
   { id: 'deep_cinema', label: 'Grave profond', groupLabel: 'Grave profond & Cinéma' },
+  { id: 'mystery_fx', label: 'Mystère & FX', groupLabel: 'Grave mystérieux & Effets Sound' },
   { id: 'studio_radio', label: 'Micro & Studio', groupLabel: 'Micros, Studio & Radio' },
   { id: 'acoustic_echo', label: 'Écho & Salles', groupLabel: 'Écho, Grande salle & Mosquée' },
   { id: 'bright_creative', label: 'Aiguë & Créatif', groupLabel: 'Aiguë & Effets créatifs' },
@@ -486,6 +507,349 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     reverbDecaySec: 0.85,
     compDrive: 0.42,
     warmth: 0.2,
+  },
+
+  // === GRAVE MYSTÉRIEUX & EFFETS SOUND (14 modèles) ===
+  {
+    id: 'mystery_grave',
+    category: 'mystery_fx',
+    label: 'Grave mystérieux',
+    shortLabel: 'Mystérieux',
+    description: 'Voix grave énigmatique avec infra-basse et écho sombre profond',
+    defaultPitchSemitones: -2.8,
+    lowCutHz: 42,
+    lowShelfHz: 140,
+    lowShelfGainDb: 4.8,
+    midHz: 2150,
+    midGainDb: 1.4,
+    midQ: 0.9,
+    highShelfHz: 5200,
+    highShelfGainDb: -2.2,
+    reverbMix: 0.36,
+    reverbDecaySec: 1.55,
+    echoMix: 0.24,
+    echoDelayMs: 290,
+    echoFeedback: 0.34,
+    compDrive: 0.34,
+    warmth: 0.16,
+    chorusMix: 0.16,
+    subOctaveMix: 0.26,
+  },
+  {
+    id: 'mystery_dark_tale',
+    category: 'mystery_fx',
+    label: 'Mystère & Légende',
+    shortLabel: 'Légende',
+    description: 'Narration mystérieuse de récit ancien avec aura dramatique',
+    defaultPitchSemitones: -2.0,
+    lowCutHz: 48,
+    lowShelfHz: 148,
+    lowShelfGainDb: 4.2,
+    midHz: 2350,
+    midGainDb: 1.8,
+    midQ: 0.95,
+    highShelfHz: 5800,
+    highShelfGainDb: -1.4,
+    reverbMix: 0.3,
+    reverbDecaySec: 1.3,
+    echoMix: 0.18,
+    echoDelayMs: 220,
+    echoFeedback: 0.26,
+    compDrive: 0.32,
+    warmth: 0.14,
+    subOctaveMix: 0.2,
+    tremoloHz: 2.2,
+    tremoloDepth: 0.08,
+  },
+  {
+    id: 'mystery_whisper_shadow',
+    category: 'mystery_fx',
+    label: 'Chuchotement mystérieux',
+    shortLabel: 'Souffle FX',
+    description: 'Souffle énigmatique dédoublé avec réverbération nocturne',
+    defaultPitchSemitones: -1.5,
+    lowCutHz: 135,
+    lowShelfHz: 185,
+    lowShelfGainDb: -1.2,
+    midHz: 2800,
+    midGainDb: 3.6,
+    midQ: 1.0,
+    highShelfHz: 6800,
+    highShelfGainDb: 2.4,
+    reverbMix: 0.32,
+    reverbDecaySec: 1.2,
+    echoMix: 0.28,
+    echoDelayMs: 210,
+    echoFeedback: 0.32,
+    compDrive: 0.42,
+    chorusMix: 0.24,
+  },
+  {
+    id: 'mystery_cavern',
+    category: 'mystery_fx',
+    label: 'Grotte / Caverne sombre',
+    shortLabel: 'Caverne',
+    description: 'Voix grave résonnant dans une caverne souterraine profonde',
+    defaultPitchSemitones: -3.6,
+    lowCutHz: 42,
+    lowShelfHz: 130,
+    lowShelfGainDb: 5.2,
+    midHz: 1900,
+    midGainDb: 1.0,
+    midQ: 0.85,
+    highShelfHz: 4600,
+    highShelfGainDb: -2.8,
+    highCutHz: 4800,
+    reverbMix: 0.48,
+    reverbDecaySec: 2.1,
+    echoMix: 0.42,
+    echoDelayMs: 340,
+    echoFeedback: 0.48,
+    compDrive: 0.34,
+    subOctaveMix: 0.22,
+  },
+  {
+    id: 'mystery_abyss_oracle',
+    category: 'mystery_fx',
+    label: 'Oracle / Prophétie',
+    shortLabel: 'Oracle',
+    description: 'Voix solennelle d’outre-monde avec double timbre puissant',
+    defaultPitchSemitones: -4.2,
+    lowCutHz: 40,
+    lowShelfHz: 130,
+    lowShelfGainDb: 5.8,
+    midHz: 2100,
+    midGainDb: 1.8,
+    midQ: 0.9,
+    highShelfHz: 5200,
+    highShelfGainDb: -2.0,
+    reverbMix: 0.44,
+    reverbDecaySec: 1.85,
+    echoMix: 0.26,
+    echoDelayMs: 310,
+    echoFeedback: 0.36,
+    compDrive: 0.38,
+    warmth: 0.16,
+    chorusMix: 0.22,
+    subOctaveMix: 0.32,
+  },
+  {
+    id: 'fx_titan_giant',
+    category: 'mystery_fx',
+    label: 'Titan / Géant',
+    shortLabel: 'Titan',
+    description: 'Voix colossale ultra-grave à double octave monumentale',
+    defaultPitchSemitones: -6.2,
+    lowCutHz: 36,
+    lowShelfHz: 115,
+    lowShelfGainDb: 6.8,
+    midHz: 1700,
+    midGainDb: 1.5,
+    midQ: 0.85,
+    highShelfHz: 4400,
+    highShelfGainDb: -3.2,
+    reverbMix: 0.28,
+    reverbDecaySec: 1.1,
+    compDrive: 0.48,
+    warmth: 0.24,
+    subOctaveMix: 0.38,
+  },
+  {
+    id: 'fx_spectral_ghost',
+    category: 'mystery_fx',
+    label: 'Voix spectrale / Esprit',
+    shortLabel: 'Spectrale',
+    description: 'Effet fantôme éthéré avec oscillation mystérieuse et traîne spatiale',
+    defaultPitchSemitones: -1.2,
+    lowCutHz: 75,
+    lowShelfHz: 155,
+    lowShelfGainDb: 1.6,
+    midHz: 2450,
+    midGainDb: 2.0,
+    midQ: 0.95,
+    highShelfHz: 6600,
+    highShelfGainDb: 0.8,
+    reverbMix: 0.46,
+    reverbDecaySec: 1.95,
+    echoMix: 0.34,
+    echoDelayMs: 240,
+    echoFeedback: 0.44,
+    compDrive: 0.28,
+    chorusMix: 0.38,
+    tremoloHz: 4.6,
+    tremoloDepth: 0.24,
+  },
+  {
+    id: 'fx_cosmic_space',
+    category: 'mystery_fx',
+    label: 'Cosmos / Espace infini',
+    shortLabel: 'Cosmos',
+    description: 'Immersion spatiale cosmique avec longs échos stellaires',
+    defaultPitchSemitones: -1.8,
+    lowCutHz: 55,
+    lowShelfHz: 145,
+    lowShelfGainDb: 3.4,
+    midHz: 2300,
+    midGainDb: 1.6,
+    midQ: 0.95,
+    highShelfHz: 6200,
+    highShelfGainDb: 0.4,
+    reverbMix: 0.5,
+    reverbDecaySec: 2.2,
+    echoMix: 0.4,
+    echoDelayMs: 390,
+    echoFeedback: 0.5,
+    compDrive: 0.3,
+    chorusMix: 0.34,
+    subOctaveMix: 0.18,
+  },
+  {
+    id: 'fx_robot_ia',
+    category: 'mystery_fx',
+    label: 'Robot / IA Futuriste',
+    shortLabel: 'Robot IA',
+    description: 'Modulation synthétique vocodeur IA pour voix robotique nette',
+    defaultPitchSemitones: -1.5,
+    lowCutHz: 95,
+    lowShelfHz: 180,
+    lowShelfGainDb: 1.4,
+    midHz: 2300,
+    midGainDb: 3.8,
+    midQ: 1.1,
+    highShelfHz: 6200,
+    highShelfGainDb: 1.5,
+    reverbMix: 0.08,
+    reverbDecaySec: 0.35,
+    echoMix: 0.16,
+    echoDelayMs: 85,
+    echoFeedback: 0.22,
+    compDrive: 0.48,
+    warmth: 0.16,
+    metallicHz: 68,
+    metallicMix: 0.42,
+  },
+  {
+    id: 'fx_cyber_android',
+    category: 'mystery_fx',
+    label: 'Androïde Cybernétique',
+    shortLabel: 'Cyber',
+    description: 'Voix grave métallique futuriste de synthèse cybernétique',
+    defaultPitchSemitones: -3.0,
+    lowCutHz: 75,
+    lowShelfHz: 155,
+    lowShelfGainDb: 3.6,
+    midHz: 2100,
+    midGainDb: 3.2,
+    midQ: 1.05,
+    highShelfHz: 5600,
+    highShelfGainDb: 0.8,
+    reverbMix: 0.14,
+    reverbDecaySec: 0.55,
+    compDrive: 0.44,
+    warmth: 0.18,
+    chorusMix: 0.2,
+    subOctaveMix: 0.18,
+    metallicHz: 42,
+    metallicMix: 0.36,
+  },
+  {
+    id: 'fx_horror_demon',
+    category: 'mystery_fx',
+    label: 'Ombre inquiétante',
+    shortLabel: 'Suspense',
+    description: 'Effet sound sombre et frissonnant pour suspense ou récit intense',
+    defaultPitchSemitones: -5.4,
+    lowCutHz: 42,
+    lowShelfHz: 125,
+    lowShelfGainDb: 6.2,
+    midHz: 1650,
+    midGainDb: 1.4,
+    midQ: 0.9,
+    highShelfHz: 4200,
+    highShelfGainDb: -3.6,
+    reverbMix: 0.38,
+    reverbDecaySec: 1.5,
+    compDrive: 0.44,
+    warmth: 0.26,
+    subOctaveMix: 0.36,
+    tremoloHz: 6.2,
+    tremoloDepth: 0.16,
+    metallicHz: 26,
+    metallicMix: 0.24,
+  },
+  {
+    id: 'fx_radio_dispatch',
+    category: 'mystery_fx',
+    label: 'Intercom / Cockpit',
+    shortLabel: 'Intercom',
+    description: 'Effet sound radio de bord / mission avec léger écho cabine',
+    defaultPitchSemitones: -0.6,
+    lowCutHz: 360,
+    lowShelfHz: 380,
+    lowShelfGainDb: -5.0,
+    midHz: 1750,
+    midGainDb: 5.8,
+    midQ: 1.2,
+    highShelfHz: 3200,
+    highShelfGainDb: -4.8,
+    highCutHz: 3200,
+    reverbMix: 0.08,
+    reverbDecaySec: 0.35,
+    echoMix: 0.22,
+    echoDelayMs: 110,
+    echoFeedback: 0.25,
+    compDrive: 0.52,
+    warmth: 0.28,
+    metallicHz: 140,
+    metallicMix: 0.08,
+  },
+  {
+    id: 'fx_underwater_dream',
+    category: 'mystery_fx',
+    label: 'Sous l’eau / Rêve',
+    shortLabel: 'Onirique',
+    description: 'Son immergé doux et onirique façon souvenir ou rêve',
+    defaultPitchSemitones: -1.0,
+    lowCutHz: 55,
+    lowShelfHz: 165,
+    lowShelfGainDb: 4.2,
+    midHz: 950,
+    midGainDb: -1.2,
+    midQ: 0.85,
+    highShelfHz: 2200,
+    highShelfGainDb: -6.5,
+    highCutHz: 1350,
+    reverbMix: 0.42,
+    reverbDecaySec: 1.5,
+    compDrive: 0.28,
+    chorusMix: 0.36,
+    tremoloHz: 2.8,
+    tremoloDepth: 0.18,
+  },
+  {
+    id: 'fx_time_warp',
+    category: 'mystery_fx',
+    label: 'Distorsion temporelle',
+    shortLabel: 'Temporel',
+    description: 'Effet sound vibrant et déphasé avec rebond psychédélique',
+    defaultPitchSemitones: -2.4,
+    lowCutHz: 60,
+    lowShelfHz: 155,
+    lowShelfGainDb: 3.4,
+    midHz: 2400,
+    midGainDb: 2.2,
+    midQ: 1.0,
+    highShelfHz: 6200,
+    highShelfGainDb: 0.6,
+    reverbMix: 0.3,
+    reverbDecaySec: 1.2,
+    echoMix: 0.38,
+    echoDelayMs: 175,
+    echoFeedback: 0.45,
+    compDrive: 0.34,
+    chorusMix: 0.42,
+    tremoloHz: 5.2,
+    tremoloDepth: 0.28,
   },
 
   // === STUDIO, RADIO & NATUREL (8 autres + original = 9 modèles) ===
@@ -1748,6 +2112,68 @@ function applyWarmthInPlace(channels: Float32Array[], warmth: number): void {
   }
 }
 
+function applySubOctaveInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  mix: number
+): void {
+  if (!mix || mix <= 0.005) return;
+  const n = channels[0]?.length || 0;
+  if (n < 512) return;
+  const wetMix = Math.max(0, Math.min(0.48, mix));
+  const subChannels = pitchShiftChannelsPreserveDuration(channels, sampleRate, -12);
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    const sub = subChannels[c] || subChannels[0];
+    if (!sub) continue;
+    applyBiquadInPlace(sub, makeLowPassCoeffs(sampleRate, 320, 0.7071));
+    const dryGain = 1 - wetMix * 0.22;
+    for (let i = 0; i < n; i++) {
+      ch[i] = ch[i] * dryGain + sub[i] * wetMix;
+    }
+  }
+}
+
+function applyTremoloInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  rateHz: number,
+  depth: number
+): void {
+  if (!depth || depth <= 0.005 || !rateHz || rateHz <= 0.1) return;
+  const d = Math.max(0, Math.min(0.55, depth));
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    const phase = c % 2 === 1 ? Math.PI * 0.35 : 0;
+    for (let i = 0; i < ch.length; i++) {
+      const lfo = 0.5 + 0.5 * Math.sin((2 * Math.PI * rateHz * i) / sampleRate + phase);
+      const gain = 1 - d * (1 - lfo);
+      ch[i] *= gain;
+    }
+  }
+}
+
+function applyMetallicModInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  carrierHz: number,
+  mix: number
+): void {
+  if (!mix || mix <= 0.005 || !carrierHz || carrierHz <= 1) return;
+  const m = Math.max(0, Math.min(0.65, mix));
+  const dry = 1 - m * 0.42;
+  const wet = m * 0.92;
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    const phase = c % 2 === 1 ? Math.PI * 0.25 : 0;
+    for (let i = 0; i < ch.length; i++) {
+      const carrier = Math.sin((2 * Math.PI * carrierHz * i) / sampleRate + phase);
+      const x = ch[i];
+      ch[i] = x * dry + x * carrier * wet;
+    }
+  }
+}
+
 /**
  * Pure PCM voice modulation & tone shaping pipeline.
  * Produces duration-matched stereo/mono Float32Array channels cleanly bounded in [-0.97, 0.97].
@@ -1820,12 +2246,24 @@ export function applyVoiceEffectToChannels(
     }
   }
 
+  if (preset.subOctaveMix && preset.subOctaveMix > 0.005) {
+    applySubOctaveInPlace(workChannels, safeRate, preset.subOctaveMix);
+  }
+
+  if (preset.metallicMix && preset.metallicMix > 0.005 && preset.metallicHz) {
+    applyMetallicModInPlace(workChannels, safeRate, preset.metallicHz, preset.metallicMix);
+  }
+
   if (preset.warmth && preset.warmth > 0.005) {
     applyWarmthInPlace(workChannels, preset.warmth);
   }
 
   if (preset.chorusMix && preset.chorusMix > 0.005) {
     applyChorusInPlace(workChannels, safeRate, preset.chorusMix);
+  }
+
+  if (preset.tremoloDepth && preset.tremoloDepth > 0.005 && preset.tremoloHz) {
+    applyTremoloInPlace(workChannels, safeRate, preset.tremoloHz, preset.tremoloDepth);
   }
 
   if (preset.echoMix && preset.echoMix > 0.005 && preset.echoDelayMs) {

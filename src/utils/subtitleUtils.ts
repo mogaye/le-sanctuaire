@@ -193,6 +193,7 @@ export interface SubtitleStyleConfig {
   animationStyle?: SubtitleAnimationStyle;
   uppercase?: boolean;
   verticalOffsetPct?: number;
+  offsetX?: number;
 }
 
 export interface SubtitleDesignTemplatePreset {
@@ -596,8 +597,12 @@ export function normalizeSubtitleStyle(
     uppercase: typeof base.uppercase === 'boolean' ? base.uppercase : template.uppercase,
     verticalOffsetPct:
       typeof base.verticalOffsetPct === 'number' && Number.isFinite(base.verticalOffsetPct)
-        ? Math.max(3, Math.min(34, Math.round(base.verticalOffsetPct)))
+        ? Math.max(3, Math.min(46, Math.round(base.verticalOffsetPct)))
         : 10,
+    offsetX:
+      typeof base.offsetX === 'number' && Number.isFinite(base.offsetX)
+        ? Math.max(-45, Math.min(45, Math.round(base.offsetX * 10) / 10))
+        : 0,
     template,
   };
 }
@@ -679,6 +684,7 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
   animationStyle: 'karaoke_highlight',
   uppercase: false,
   verticalOffsetPct: 10,
+  offsetX: 0,
 };
 
 export const DEFAULT_VAD_OPTIONS: VadAnalysisOptions = {
@@ -2805,7 +2811,8 @@ export function renderSubtitleOverlayOnCanvas(
 
   const boxW = Math.min(maxBoxW, Math.round(widestLine + padX * 2));
   const boxH = lines.length * lineH + padY * 2;
-  const boxX = Math.round((width - boxW) / 2);
+  const subOffsetXPx = Math.round(((style.offsetX || 0) / 100) * width);
+  const boxX = Math.round((width - boxW) / 2) + subOffsetXPx;
 
   const offsetMargin = Math.round((style.verticalOffsetPct / 100) * height);
   const minEdgeMargin = Math.round((isPortrait ? 56 : 36) * resScale);
@@ -2879,7 +2886,7 @@ export function renderSubtitleOverlayOnCanvas(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const ly = boxY + padY + i * lineH + lineH / 2;
-    let cursorX = Math.round((width - line.totalWidth) / 2);
+    let cursorX = Math.round((width - line.totalWidth) / 2) + subOffsetXPx;
 
     for (let wIdx = 0; wIdx < line.words.length; wIdx++) {
       const w = line.words[wIdx];

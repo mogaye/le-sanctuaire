@@ -48,6 +48,8 @@ function createMockVoiceNoteCanvasContext() {
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
     textAlign: 'left',
     textBaseline: 'alphabetic',
     direction: 'ltr',
@@ -74,6 +76,7 @@ function createMockVoiceNoteCanvasContext() {
     moveTo: () => {},
     lineTo: () => {},
     quadraticCurveTo: () => {},
+    translate: () => {},
     stroke: () => {
       strokeCount++;
     },
@@ -917,4 +920,117 @@ test('renderVoiceNoteCanvasFrame reacts live to raw sound envelope (bars surge d
     `Active loud sound (${loudMean.toFixed(1)}px) should visibly animate bars higher than quiet pause (${quietMean.toFixed(1)}px)`
   );
 });
+
+test('VOICE_NOTE_WAVE_STYLES exposes 12 models including 5 mysterious styles and renders cleanly across all aspect ratios', () => {
+  assert.equal(VOICE_NOTE_WAVE_STYLES.length, 12);
+  const mysteriousStyles = VOICE_NOTE_WAVE_STYLES.filter((s) => s.tag === 'Mystérieux');
+  assert.equal(mysteriousStyles.length, 5);
+  assert.deepEqual(
+    mysteriousStyles.map((s) => s.id),
+    ['mystery_aura', 'ethereal_silk', 'sacred_peaks', 'heartbeat_ecg', 'orbital_rings']
+  );
+
+  const timeline = buildVoiceNoteTimeline(20, 1);
+  const formats = [
+    { width: 1080, height: 1920 },
+    { width: 1920, height: 1080 },
+    { width: 1080, height: 1080 },
+  ];
+
+  for (const style of VOICE_NOTE_WAVE_STYLES) {
+    assert.equal(
+      normalizeVoiceNoteConfig({ waveStyle: style.id }).waveStyle,
+      style.id,
+      `normalizeVoiceNoteConfig should preserve ${style.id}`
+    );
+    for (const fmt of formats) {
+      const { ctx, fillTexts } = createMockVoiceNoteCanvasContext();
+      renderVoiceNoteCanvasFrame(
+        ctx,
+        {
+          voiceNote: {
+            ...DEFAULT_VOICE_NOTE_CONFIG,
+            waveStyle: style.id,
+            messageText: 'Rappel mystérieux',
+          },
+          peaks: [0.3, 0.7, 0.9, 0.5, 0.8, 0.4, 0.6, 0.75],
+          durationSec: 20,
+          paceMultiplier: 1,
+        },
+        timeline,
+        5.5,
+        {
+          width: fmt.width,
+          height: fmt.height,
+          surahName: 'Note Audio',
+          surahNumber: 1,
+          startAyah: 1,
+          endAyah: 1,
+          isLightSurface: false,
+          bgImage: null,
+          showArabic: false,
+          useTajweed: false,
+          showPhonetics: false,
+          showFrench: false,
+          showSurahHeader: false,
+          textScale: 'standard',
+          flowMode: 'teleprompter',
+          reciterName: '',
+          showWatermark: false,
+        }
+      );
+      assert.ok(fillTexts.some((t) => t.text.includes('Rappel')));
+    }
+  }
+});
+
+test('showPlayerChrome=false ("Onde seule") hides pause icon, 1x badge, timer, and transcript label while preserving waveform and message', () => {
+  const timeline = buildVoiceNoteTimeline(25, 1);
+  const { ctx, fillTexts, fillRects } = createMockVoiceNoteCanvasContext();
+
+  renderVoiceNoteCanvasFrame(
+    ctx,
+    {
+      voiceNote: {
+        ...DEFAULT_VOICE_NOTE_CONFIG,
+        waveStyle: 'mystery_aura',
+        showPlayerChrome: false,
+        showSpeedBadge: true,
+        showTranscriptLabel: true,
+        messageText: 'Seule la vague demeure',
+      },
+      peaks: [0.4, 0.85, 0.5, 0.9, 0.6],
+      durationSec: 25,
+      paceMultiplier: 1,
+    },
+    timeline,
+    12.0,
+    {
+      width: 1080,
+      height: 1920,
+      surahName: 'Note Audio',
+      surahNumber: 1,
+      startAyah: 1,
+      endAyah: 1,
+      isLightSurface: false,
+      bgImage: null,
+      showArabic: false,
+      useTajweed: false,
+      showPhonetics: false,
+      showFrench: false,
+      showSurahHeader: false,
+      textScale: 'standard',
+      flowMode: 'teleprompter',
+      reciterName: '',
+      showWatermark: false,
+    }
+  );
+
+  assert.ok(fillTexts.some((t) => t.text.includes('Seule la vague')));
+  assert.equal(fillTexts.some((t) => t.text === '0:12'), false);
+  assert.equal(fillTexts.some((t) => t.text === '1x'), false);
+  assert.equal(fillTexts.some((t) => t.text === 'Show transcript'), false);
+  assert.ok(fillRects.length > 0, 'Waveform bars should still render in Onde seule mode');
+});
+
 

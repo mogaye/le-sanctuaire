@@ -30,6 +30,8 @@ interface VoiceNoteDesignPanelProps {
   customMediaCount?: number;
   onUseCustomMedia?: () => void;
   onImportMedia?: () => void;
+  showSoundBar?: boolean;
+  onToggleSoundBar?: () => void;
   openCategoryId?: string | null;
   onToggleCategory?: (id: string) => void;
 }
@@ -41,6 +43,8 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
   customMediaCount = 0,
   onUseCustomMedia,
   onImportMedia,
+  showSoundBar = true,
+  onToggleSoundBar,
   openCategoryId,
   onToggleCategory,
 }) => {
@@ -332,47 +336,98 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
         isOpen={currentOpenId === 'fx_vn_wave_color'}
         onToggle={() => toggleCategory('fx_vn_wave_color')}
       >
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-            <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8]" />
-            <span>Style d’onde sonore</span>
-          </div>
-          <div className="grid grid-cols-5 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
-            {VOICE_NOTE_WAVE_STYLES.map((ws) => (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+              <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <span>Modèles de barre son ({VOICE_NOTE_WAVE_STYLES.length})</span>
+            </div>
+            {onToggleSoundBar && (
               <button
-                key={ws.id}
                 type="button"
-                data-testid={`voice-note-wave-${ws.id}`}
-                onClick={() => onChangeConfig({ waveStyle: ws.id })}
-                className={`h-7 px-1 rounded-full cursor-pointer transition-all truncate ${
-                  vn.waveStyle === ws.id
+                data-testid="voice-note-toggle-soundbar-btn"
+                aria-pressed={showSoundBar}
+                onClick={onToggleSoundBar}
+                className={`h-6 px-2.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  showSoundBar
                     ? 'studio-pill-mint'
-                    : 'text-[#4F5551] hover:text-[#1F2421]'
+                    : 'bg-[#FEE2E2] text-[#B91C1C] ring-1 ring-[#FCA5A5]'
                 }`}
               >
-                {ws.label}
+                <span>{showSoundBar ? 'Barre visible' : 'Barre masquée'}</span>
               </button>
-            ))}
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-semibold">
+            {VOICE_NOTE_WAVE_STYLES.map((ws) => {
+              const active = vn.waveStyle === ws.id;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  data-testid={`voice-note-wave-${ws.id}`}
+                  onClick={() => {
+                    onChangeConfig({ waveStyle: ws.id });
+                    if (!showSoundBar && onToggleSoundBar) {
+                      onToggleSoundBar();
+                    }
+                  }}
+                  className={`px-2 py-1.5 rounded-xl cursor-pointer transition-all flex flex-col items-center justify-center gap-0.5 leading-tight ${
+                    active
+                      ? 'studio-pill-mint shadow-sm'
+                      : 'bg-white/80 hover:bg-white text-[#3F4541] ring-1 ring-[#D4D1C8]'
+                  }`}
+                >
+                  <span className="truncate max-w-full">{ws.label}</span>
+                  {ws.tag && (
+                    <span
+                      className={`text-[8.5px] font-bold uppercase tracking-wider ${
+                        active ? 'text-white/90' : 'text-[#6D28D9]'
+                      }`}
+                    >
+                      {ws.tag}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="pt-2 border-t border-[#E4E1D8] space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
               <Palette className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-              <span>Couleur d’onde &amp; barre</span>
+              <span>Couleur &amp; options lecteur</span>
             </div>
-            <button
-              type="button"
-              aria-pressed={vn.showSpeedBadge}
-              onClick={() => onChangeConfig({ showSpeedBadge: !vn.showSpeedBadge })}
-              className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                vn.showSpeedBadge ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
-              }`}
-            >
-              {vn.showSpeedBadge && <Check className="w-3 h-3 stroke-[2.5]" />}
-              <span>Badge vitesse (1x)</span>
-            </button>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                data-testid="voice-note-toggle-chrome-btn"
+                aria-pressed={vn.showPlayerChrome}
+                onClick={() => onChangeConfig({ showPlayerChrome: !vn.showPlayerChrome })}
+                title="Afficher ou masquer || et le minuteur pour ne garder que la barre son"
+                className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  !vn.showPlayerChrome
+                    ? 'studio-pill-mint'
+                    : 'studio-pill-raised text-[#565C58]'
+                }`}
+              >
+                {!vn.showPlayerChrome && <Check className="w-3 h-3 stroke-[2.5]" />}
+                <span>Onde seule</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={vn.showSpeedBadge}
+                onClick={() => onChangeConfig({ showSpeedBadge: !vn.showSpeedBadge })}
+                className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                  vn.showSpeedBadge ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
+                }`}
+              >
+                {vn.showSpeedBadge && <Check className="w-3 h-3 stroke-[2.5]" />}
+                <span>1x</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

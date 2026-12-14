@@ -761,7 +761,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                     data-testid="voice-note-voice-fx-search"
                     value={voiceFxQuery}
                     onChange={(e) => setVoiceFxQuery(e.target.value)}
-                    placeholder="Rechercher écho, grande salle, micro, mosquée…"
+                    placeholder="Rechercher grave mystérieux, robot, écho, grande salle, micro…"
                     className="w-full h-7 pl-7 pr-2.5 rounded-full studio-input-inset text-[11px] text-[#1F2421] placeholder:text-[#787E7A]"
                   />
                 </div>
@@ -800,9 +800,17 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               >
                 {filteredVoicePresets.map((preset) => {
                   const selected = vn.voiceEffectId === preset.id;
-                  const badgeText =
+                  const pitchLabel =
                     preset.defaultPitchSemitones !== 0
                       ? `${preset.defaultPitchSemitones > 0 ? '+' : ''}${preset.defaultPitchSemitones}`
+                      : null;
+                  const badgeText =
+                    preset.category === 'mystery_fx'
+                      ? pitchLabel
+                        ? `${pitchLabel} · FX`
+                        : 'Sound FX'
+                      : pitchLabel
+                      ? pitchLabel
                       : preset.echoMix && preset.echoMix > 0
                       ? 'Écho'
                       : preset.reverbMix >= 0.15

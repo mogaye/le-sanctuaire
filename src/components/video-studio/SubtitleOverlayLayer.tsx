@@ -183,8 +183,10 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
 
   const verticalStyle: React.CSSProperties =
     style.position === 'top'
-      ? { top: `${Math.max(4, Math.min(34, style.verticalOffsetPct))}%` }
-      : { bottom: `${Math.max(4, Math.min(34, style.verticalOffsetPct))}%` };
+      ? { top: `${Math.max(3, Math.min(46, style.verticalOffsetPct))}%` }
+      : { bottom: `${Math.max(3, Math.min(46, style.verticalOffsetPct))}%` };
+
+  const horizontalPct = 50 + (typeof style.offsetX === 'number' ? style.offsetX : 0);
 
   const effectiveWordTextColor =
     isOutlineOnly &&
@@ -219,12 +221,13 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
             ...verticalStyle,
             ...bgStyle,
             ...padStyle,
+            left: `${horizontalPct}%`,
             fontFamily: resolvedCssFontFamily,
             fontWeight: resolvedFontWeight,
             fontSize: `${liveFontSizePx}px`,
             lineHeight: 1.32,
           }}
-          className={`absolute left-1/2 -translate-x-1/2 w-max max-w-[92%] text-center break-words overflow-hidden transition-all duration-150 ${
+          className={`absolute -translate-x-1/2 w-max max-w-[92%] text-center break-words overflow-hidden transition-all duration-150 ${
             style.uppercase ? 'uppercase tracking-wide' : ''
           }`}
         >
