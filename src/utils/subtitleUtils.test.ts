@@ -543,3 +543,112 @@ test('renderSubtitleOverlayOnCanvas burns visible cues onto dirty canvas context
   assert.ok(drawnTexts.join(' ').includes('Rappel'));
   assert.ok(drawnTexts.join(' ').includes('patience'));
 });
+
+test('Free subtitle fontSizePct, expanded font families, custom font sanitization, and Canvas scaling', () => {
+  // 1. Legacy fontSize buckets derive accurate default percentages
+  assert.equal(normalizeSubtitleStyle({ fontSize: 'sm' }).fontSizePct, 82);
+  assert.equal(normalizeSubtitleStyle({ fontSize: 'md' }).fontSizePct, 100);
+  assert.equal(normalizeSubtitleStyle({ fontSize: 'lg' }).fontSizePct, 122);
+
+  // 2. Arbitrary fontSizePct is clamped to [50, 260] and syncs bucket
+  const huge = normalizeSubtitleStyle({ fontSizePct: 400 });
+  assert.equal(huge.fontSizePct, 260);
+  assert.equal(huge.fontSize, 'lg');
+
+  const tiny = normalizeSubtitleStyle({ fontSizePct: 12 });
+  assert.equal(tiny.fontSizePct, 50);
+  assert.equal(tiny.fontSize, 'sm');
+
+  const exact = normalizeSubtitleStyle({ fontSizePct: 137 });
+  assert.equal(exact.fontSizePct, 137);
+  assert.equal(exact.fontSize, 'lg');
+
+  // 3. Custom font name sanitization & CSS font resolution
+  const custom = normalizeSubtitleStyle({
+    fontFamily: 'custom',
+    customFontName: '  Roboto";<script>  ',
+    fontWeight: 800,
+  });
+  assert.equal(custom.fontFamily, 'custom');
+  assert.equal(custom.customFontName, 'Robotoscript');
+  assert.equal(custom.fontWeight, 800);
+
+  // 4. Canvas renderer applies exact scaled fontPx, weight, and custom/expanded font family
+  const recordedFonts: string[] = [];
+  const makeMockCtx = () =>
+    ({
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      filter: 'none',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      textBaseline: 'alphabetic',
+      textAlign: 'start',
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineJoin: 'miter',
+      miterLimit: 10,
+      set font(val: string) {
+        recordedFonts.push(val);
+      },
+      get font() {
+        return recordedFonts[recordedFonts.length - 1] || '';
+      },
+      save() {},
+      restore() {},
+      beginPath() {},
+      rect() {},
+      roundRect() {},
+      fill() {},
+      stroke() {},
+      clip() {},
+      translate() {},
+      scale() {},
+      setLineDash() {},
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+      measureText(txt: string) {
+        return { width: txt.length * 10 };
+      },
+      strokeText() {},
+      fillText() {},
+    }) as unknown as CanvasRenderingContext2D;
+
+  const cue = [{ id: 'c1', startSec: 0, endSec: 3, text: 'Test taille libre' }];
+  renderSubtitleOverlayOnCanvas(
+    makeMockCtx(),
+    cue,
+    1.0,
+    normalizeSubtitleStyle({ enabled: true, fontFamily: 'montserrat', fontSizePct: 70, fontWeight: 600 }),
+    1080,
+    1920
+  );
+  renderSubtitleOverlayOnCanvas(
+    makeMockCtx(),
+    cue,
+    1.0,
+    normalizeSubtitleStyle({
+      enabled: true,
+      fontFamily: 'custom',
+      customFontName: 'Lora',
+      fontSizePct: 210,
+      fontWeight: 800,
+    }),
+    1080,
+    1920
+  );
+
+  assert.equal(recordedFonts.length, 2);
+  assert.ok(recordedFonts[0].startsWith('600 '));
+  assert.ok(recordedFonts[0].includes('Montserrat'));
+  assert.ok(recordedFonts[1].startsWith('800 '));
+  assert.ok(recordedFonts[1].includes("'Lora'"));
+
+  const smallPx = Number(recordedFonts[0].match(/\b(\d+)px\b/)?.[1] || 0);
+  const largePx = Number(recordedFonts[1].match(/\b(\d+)px\b/)?.[1] || 0);
+  assert.ok(largePx >= smallPx * 2.5, `Expected ${largePx}px to scale proportionally vs ${smallPx}px`);
+});

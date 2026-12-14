@@ -20,7 +20,139 @@ export type SubtitleDesignTemplateId =
   | 'impact_outline'
   | 'soft_gradient_bar';
 
-export type SubtitleFontFamily = 'sans' | 'serif' | 'rounded' | 'mono' | 'editorial';
+export type SubtitleFontFamily =
+  | 'sans'
+  | 'montserrat'
+  | 'poppins'
+  | 'oswald'
+  | 'bebas'
+  | 'rounded'
+  | 'serif'
+  | 'editorial'
+  | 'cinzel'
+  | 'amiri'
+  | 'caveat'
+  | 'mono'
+  | 'custom';
+
+export type SubtitleFontWeight = 400 | 500 | 600 | 700 | 800;
+
+export interface SubtitleFontOption {
+  id: Exclude<SubtitleFontFamily, 'custom'>;
+  label: string;
+  sample: string;
+  cssFamily: string;
+  googleFamilyName: string;
+  defaultWeight: SubtitleFontWeight;
+}
+
+export const SUBTITLE_FONT_OPTIONS: SubtitleFontOption[] = [
+  {
+    id: 'sans',
+    label: 'Moderne',
+    sample: 'Plus Jakarta',
+    cssFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+    googleFamilyName: 'Plus Jakarta Sans',
+    defaultWeight: 700,
+  },
+  {
+    id: 'montserrat',
+    label: 'Montserrat',
+    sample: 'Créateur',
+    cssFamily: "'Montserrat', 'Plus Jakarta Sans', system-ui, sans-serif",
+    googleFamilyName: 'Montserrat',
+    defaultWeight: 700,
+  },
+  {
+    id: 'poppins',
+    label: 'Poppins',
+    sample: 'Doux & net',
+    cssFamily: "'Poppins', 'Plus Jakarta Sans', system-ui, sans-serif",
+    googleFamilyName: 'Poppins',
+    defaultWeight: 700,
+  },
+  {
+    id: 'oswald',
+    label: 'Impact',
+    sample: 'Condensé',
+    cssFamily: "'Oswald', Impact, sans-serif",
+    googleFamilyName: 'Oswald',
+    defaultWeight: 600,
+  },
+  {
+    id: 'bebas',
+    label: 'Ciné Titre',
+    sample: 'BEBAS NEUE',
+    cssFamily: "'Bebas Neue', Impact, sans-serif",
+    googleFamilyName: 'Bebas Neue',
+    defaultWeight: 400,
+  },
+  {
+    id: 'rounded',
+    label: 'Arrondie',
+    sample: 'Nunito',
+    cssFamily: "'Nunito', 'Plus Jakarta Sans', system-ui, sans-serif",
+    googleFamilyName: 'Nunito',
+    defaultWeight: 700,
+  },
+  {
+    id: 'serif',
+    label: 'Classique',
+    sample: 'Playfair',
+    cssFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    googleFamilyName: 'Playfair Display',
+    defaultWeight: 700,
+  },
+  {
+    id: 'editorial',
+    label: 'Éditorial',
+    sample: 'Cormorant',
+    cssFamily: "'Cormorant Garamond', Georgia, serif",
+    googleFamilyName: 'Cormorant Garamond',
+    defaultWeight: 600,
+  },
+  {
+    id: 'cinzel',
+    label: 'Royal',
+    sample: 'CINZEL',
+    cssFamily: "'Cinzel', Georgia, serif",
+    googleFamilyName: 'Cinzel',
+    defaultWeight: 700,
+  },
+  {
+    id: 'amiri',
+    label: 'Calligraphie',
+    sample: 'Amiri',
+    cssFamily: "'Amiri', Georgia, serif",
+    googleFamilyName: 'Amiri',
+    defaultWeight: 700,
+  },
+  {
+    id: 'caveat',
+    label: 'Manuscrit',
+    sample: 'Écriture',
+    cssFamily: "'Caveat', cursive, sans-serif",
+    googleFamilyName: 'Caveat',
+    defaultWeight: 700,
+  },
+  {
+    id: 'mono',
+    label: 'Tech Mono',
+    sample: 'JetBrains',
+    cssFamily: "'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace",
+    googleFamilyName: 'JetBrains Mono',
+    defaultWeight: 700,
+  },
+];
+
+export const SUBTITLE_FONT_SIZE_MIN_PCT = 50;
+export const SUBTITLE_FONT_SIZE_MAX_PCT = 260;
+export const SUBTITLE_FONT_SIZE_PRESETS: Record<SubtitleFontSize, number> = {
+  sm: 82,
+  md: 100,
+  lg: 122,
+};
+
 export type SubtitleAnimationStyle =
   | 'none'
   | 'fade'
@@ -47,11 +179,14 @@ export interface SubtitleStyleConfig {
   enabled: boolean;
   language: SubtitleLanguage;
   fontSize: SubtitleFontSize;
+  fontSizePct?: number;
   contrast: SubtitleContrastStyle;
   position: SubtitlePosition;
   burnIntoExport: boolean;
   templateId?: SubtitleDesignTemplateId;
   fontFamily?: SubtitleFontFamily;
+  customFontName?: string;
+  fontWeight?: SubtitleFontWeight;
   textColor?: string;
   accentColor?: string;
   bgColor?: string;
@@ -274,6 +409,138 @@ export interface NormalizedSubtitleStyle extends Required<SubtitleStyleConfig> {
   template: SubtitleDesignTemplatePreset;
 }
 
+const VALID_SUBTITLE_FONT_FAMILIES = new Set<SubtitleFontFamily>([
+  'sans',
+  'montserrat',
+  'poppins',
+  'oswald',
+  'bebas',
+  'rounded',
+  'serif',
+  'editorial',
+  'cinzel',
+  'amiri',
+  'caveat',
+  'mono',
+  'custom',
+]);
+
+export function isValidSubtitleFontFamily(val: unknown): val is SubtitleFontFamily {
+  return typeof val === 'string' && VALID_SUBTITLE_FONT_FAMILIES.has(val as SubtitleFontFamily);
+}
+
+export function sanitizeCustomSubtitleFontName(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  return val
+    .replace(/["';{}<>\\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 64);
+}
+
+export function clampSubtitleFontSizePct(
+  val: unknown,
+  fallbackFontSize: SubtitleFontSize = 'md'
+): number {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Math.max(
+      SUBTITLE_FONT_SIZE_MIN_PCT,
+      Math.min(SUBTITLE_FONT_SIZE_MAX_PCT, Math.round(val))
+    );
+  }
+  return SUBTITLE_FONT_SIZE_PRESETS[fallbackFontSize] ?? 100;
+}
+
+export function subtitleFontSizeBucketFromPct(pct: number): SubtitleFontSize {
+  if (pct < 92) return 'sm';
+  if (pct > 112) return 'lg';
+  return 'md';
+}
+
+export function getSubtitleFontOption(
+  family?: SubtitleFontFamily | string | null
+): SubtitleFontOption {
+  return SUBTITLE_FONT_OPTIONS.find((f) => f.id === family) || SUBTITLE_FONT_OPTIONS[0];
+}
+
+export function resolveSubtitleFontCssFamily(
+  family?: SubtitleFontFamily | string | null,
+  customFontName?: string | null
+): string {
+  if (family === 'custom') {
+    const clean = sanitizeCustomSubtitleFontName(customFontName);
+    if (clean) {
+      return `'${clean}', 'Plus Jakarta Sans', system-ui, sans-serif`;
+    }
+    return SUBTITLE_FONT_OPTIONS[0].cssFamily;
+  }
+  return getSubtitleFontOption(family).cssFamily;
+}
+
+export function resolveSubtitleFontWeight(
+  style: Pick<SubtitleStyleConfig, 'fontFamily' | 'fontWeight'>
+): SubtitleFontWeight {
+  if (
+    style.fontWeight === 400 ||
+    style.fontWeight === 500 ||
+    style.fontWeight === 600 ||
+    style.fontWeight === 700 ||
+    style.fontWeight === 800
+  ) {
+    return style.fontWeight;
+  }
+  if (style.fontFamily === 'custom') return 700;
+  return getSubtitleFontOption(style.fontFamily).defaultWeight;
+}
+
+export function getSubtitleFontLabel(
+  style: Pick<SubtitleStyleConfig, 'fontFamily' | 'customFontName'>
+): string {
+  if (style.fontFamily === 'custom') {
+    const clean = sanitizeCustomSubtitleFontName(style.customFontName);
+    return clean || 'Personnalisée';
+  }
+  return getSubtitleFontOption(style.fontFamily).label;
+}
+
+const injectedGoogleFontLinks = new Set<string>();
+
+export async function ensureSubtitleFontLoaded(
+  family?: SubtitleFontFamily | string | null,
+  customFontName?: string | null,
+  fontWeight: number = 700
+): Promise<void> {
+  if (typeof document === 'undefined') return;
+  const cleanCustom = sanitizeCustomSubtitleFontName(customFontName);
+  const googleName =
+    family === 'custom'
+      ? cleanCustom
+      : getSubtitleFontOption(family).googleFamilyName;
+
+  if (family === 'custom' && cleanCustom && !injectedGoogleFontLinks.has(cleanCustom.toLowerCase())) {
+    injectedGoogleFontLinks.add(cleanCustom.toLowerCase());
+    try {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(cleanCustom).replace(
+        /%20/g,
+        '+'
+      )}:wght@400;500;600;700;800&display=swap`;
+      document.head.appendChild(link);
+    } catch {}
+  }
+
+  if (document.fonts && googleName) {
+    try {
+      await Promise.allSettled([
+        document.fonts.load(`${fontWeight} 32px '${googleName}'`, "Au nom d'Allah"),
+        document.fonts.load(`700 32px '${googleName}'`, "Au nom d'Allah"),
+      ]);
+      await document.fonts.ready;
+    } catch {}
+  }
+}
+
 export function normalizeSubtitleStyle(
   raw?: Partial<SubtitleStyleConfig> | null
 ): NormalizedSubtitleStyle {
@@ -283,21 +550,45 @@ export function normalizeSubtitleStyle(
     base.contrast === 'soft' || base.contrast === 'outline' || base.contrast === 'high'
       ? base.contrast
       : template.contrast;
+  const rawBucket: SubtitleFontSize =
+    base.fontSize === 'sm' || base.fontSize === 'lg' || base.fontSize === 'md'
+      ? base.fontSize
+      : 'md';
+  const fontSizePct = clampSubtitleFontSizePct(base.fontSizePct, rawBucket);
+  const fontSize: SubtitleFontSize =
+    typeof base.fontSizePct === 'number' && Number.isFinite(base.fontSizePct)
+      ? subtitleFontSizeBucketFromPct(fontSizePct)
+      : rawBucket;
+  const fontFamily: SubtitleFontFamily = isValidSubtitleFontFamily(base.fontFamily)
+    ? base.fontFamily
+    : template.fontFamily;
+  const customFontName = sanitizeCustomSubtitleFontName(base.customFontName);
+  const defaultWeight =
+    fontFamily === 'custom' ? 700 : getSubtitleFontOption(fontFamily).defaultWeight;
+  const fontWeight: SubtitleFontWeight =
+    base.fontWeight === 400 ||
+    base.fontWeight === 500 ||
+    base.fontWeight === 600 ||
+    base.fontWeight === 700 ||
+    base.fontWeight === 800
+      ? base.fontWeight
+      : defaultWeight;
+
   return {
     enabled: typeof base.enabled === 'boolean' ? base.enabled : true,
     language:
       base.language === 'en-US' || base.language === 'en-GB' || base.language === 'fr-FR'
         ? base.language
         : 'fr-FR',
-    fontSize:
-      base.fontSize === 'sm' || base.fontSize === 'lg' || base.fontSize === 'md'
-        ? base.fontSize
-        : 'md',
+    fontSize,
+    fontSizePct,
     contrast,
     position: base.position === 'top' || base.position === 'bottom' ? base.position : 'bottom',
     burnIntoExport: typeof base.burnIntoExport === 'boolean' ? base.burnIntoExport : true,
     templateId: template.id,
-    fontFamily: base.fontFamily || template.fontFamily,
+    fontFamily,
+    customFontName,
+    fontWeight,
     textColor: base.textColor || template.textColor,
     accentColor: base.accentColor || template.accentColor,
     bgColor: base.bgColor || template.bgColor,
@@ -314,13 +605,19 @@ export function normalizeSubtitleStyle(
 export function applySubtitleDesignTemplate(
   current: SubtitleStyleConfig,
   templateId: SubtitleDesignTemplateId,
-  options?: { preserveBoxPreference?: boolean }
+  options?: { preserveBoxPreference?: boolean; preserveFontFamily?: boolean }
 ): SubtitleStyleConfig {
   const tpl = getSubtitleDesignTemplate(templateId);
   const preserveBox = options?.preserveBoxPreference ?? true;
   const keepFrameless = preserveBox && current.contrast === 'outline';
   const keepBoxed =
     preserveBox && current.contrast !== 'outline' && tpl.bgColor === 'transparent';
+  const nextFontFamily = options?.preserveFontFamily && current.fontFamily
+    ? current.fontFamily
+    : tpl.fontFamily;
+  const nextFontWeight = options?.preserveFontFamily && current.fontWeight
+    ? current.fontWeight
+    : getSubtitleFontOption(nextFontFamily).defaultWeight;
 
   return {
     ...current,
@@ -331,7 +628,8 @@ export function applySubtitleDesignTemplate(
       : keepBoxed
       ? current.contrast
       : tpl.contrast,
-    fontFamily: tpl.fontFamily,
+    fontFamily: nextFontFamily,
+    fontWeight: nextFontWeight,
     textColor:
       keepFrameless && (tpl.textColor === '#0F172A' || tpl.textColor === '#111827')
         ? '#FFFFFF'
@@ -367,11 +665,14 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
   enabled: true,
   language: 'fr-FR',
   fontSize: 'md',
+  fontSizePct: 100,
   contrast: 'outline',
   position: 'bottom',
   burnIntoExport: true,
   templateId: 'classic_cinema',
   fontFamily: 'sans',
+  customFontName: '',
+  fontWeight: 700,
   textColor: '#FFFFFF',
   accentColor: '#3B82F6',
   bgColor: 'transparent',
@@ -2295,21 +2596,6 @@ export function alignScriptToRecognizedWords(
 // CANVAS SUBTITLE OVERLAY RENDERER (SYNCED TO MP4 EXPORT / CANVAS)
 // =========================================================================
 
-function resolveCanvasSubtitleFontFamily(family: SubtitleFontFamily): string {
-  switch (family) {
-    case 'serif':
-      return "'Playfair Display', Georgia, 'Times New Roman', serif";
-    case 'editorial':
-      return "'Cormorant Garamond', Georgia, serif";
-    case 'rounded':
-      return "'Nunito', 'Quicksand', 'Plus Jakarta Sans', system-ui, sans-serif";
-    case 'mono':
-      return "ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    default:
-      return "'Plus Jakarta Sans', system-ui, sans-serif";
-  }
-}
-
 interface WrappedWordLine {
   words: Array<SubtitleWordState & { width: number }>;
   totalWidth: number;
@@ -2477,12 +2763,13 @@ export function renderSubtitleOverlayOnCanvas(
   const tpl = style.template;
   const resScale = Math.max(0.5, Math.min(width, height) / 720);
   const isPortrait = height > width;
-  const sizeMult = style.fontSize === 'sm' ? 0.84 : style.fontSize === 'lg' ? 1.24 : 1.02;
-  const fontPx = Math.round((isPortrait ? 25 : 27) * resScale * sizeMult);
+  const sizeMult = (style.fontSizePct / 100) * 1.02;
+  const fontScale = style.fontSizePct / 100;
+  const fontPx = Math.max(10, Math.round((isPortrait ? 25 : 27) * resScale * sizeMult));
   const lineH = Math.round(fontPx * 1.36);
-  const maxBoxW = Math.round(width * (isPortrait ? 0.88 : 0.78));
-  const fontFamilyStr = resolveCanvasSubtitleFontFamily(style.fontFamily);
-  const fontWeight = style.fontFamily === 'editorial' ? '600' : '700';
+  const maxBoxW = Math.round(width * (isPortrait ? 0.9 : 0.82));
+  const fontFamilyStr = resolveSubtitleFontCssFamily(style.fontFamily, style.customFontName);
+  const fontWeight = String(resolveSubtitleFontWeight(style));
 
   ctx.save();
   ctx.globalAlpha = 1;
@@ -2497,10 +2784,13 @@ export function renderSubtitleOverlayOnCanvas(
   ctx.font = `${fontWeight} ${fontPx}px ${fontFamilyStr}`;
   ctx.textBaseline = 'middle';
 
+  const padX = Math.max(10, Math.round((tpl.leftStripeColor ? 22 : 18) * resScale * Math.max(0.75, Math.min(1.45, fontScale))));
+  const padY = Math.max(6, Math.round(11 * resScale * Math.max(0.75, Math.min(1.45, fontScale))));
+
   const lines = wrapWordStatesToCanvasLines(
     ctx,
     combinedWordStates,
-    maxBoxW - Math.round(32 * resScale),
+    maxBoxW - padX * 2,
     style.uppercase
   );
   if (lines.length === 0) {
@@ -2513,8 +2803,6 @@ export function renderSubtitleOverlayOnCanvas(
     widestLine = Math.max(widestLine, l.totalWidth);
   }
 
-  const padX = Math.round((tpl.leftStripeColor ? 22 : 18) * resScale);
-  const padY = Math.round(11 * resScale);
   const boxW = Math.min(maxBoxW, Math.round(widestLine + padX * 2));
   const boxH = lines.length * lineH + padY * 2;
   const boxX = Math.round((width - boxW) / 2);
@@ -2600,8 +2888,8 @@ export function renderSubtitleOverlayOnCanvas(
 
       // Active word background pill for karaoke_highlight
       if (highlightWord && style.animationStyle === 'karaoke_highlight') {
-        const pillPadX = Math.round(5 * resScale);
-        const pillPadY = Math.round(3 * resScale);
+        const pillPadX = Math.max(3, Math.round(fontPx * 0.2));
+        const pillPadY = Math.max(2, Math.round(fontPx * 0.11));
         ctx.save();
         ctx.beginPath();
         if (typeof ctx.roundRect === 'function') {
@@ -2610,7 +2898,7 @@ export function renderSubtitleOverlayOnCanvas(
             ly - fontPx * 0.54 - pillPadY,
             w.width + pillPadX * 2,
             fontPx * 1.08 + pillPadY * 2,
-            Math.round(7 * resScale)
+            Math.max(4, Math.round(fontPx * 0.28))
           );
         } else {
           ctx.rect(
@@ -2637,7 +2925,7 @@ export function renderSubtitleOverlayOnCanvas(
         ctx.lineJoin = 'round';
         ctx.miterLimit = 2;
         ctx.strokeStyle = 'rgba(0, 0, 0, 0.94)';
-        ctx.lineWidth = Math.max(3, Math.round(5.5 * resScale));
+        ctx.lineWidth = Math.max(2.5, Math.round(fontPx * 0.21));
         ctx.shadowColor = tpl.shadowGlow ? style.accentColor : 'rgba(0, 0, 0, 0.85)';
         ctx.shadowBlur = Math.round((tpl.shadowGlow ? 12 : 8) * resScale);
         ctx.strokeText(w.text, cursorX, ly);

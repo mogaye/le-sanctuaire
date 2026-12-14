@@ -27,7 +27,6 @@ import {
   Square,
   Target,
   Trash2,
-  Type,
   Upload,
   Wand2,
   X,
@@ -40,8 +39,6 @@ import {
   SubtitleAnimationStyle,
   SubtitleContrastStyle,
   SubtitleCue,
-  SubtitleFontFamily,
-  SubtitleFontSize,
   SubtitleLanguage,
   SubtitlePosition,
   SubtitleStyleConfig,
@@ -64,6 +61,7 @@ import {
   splitSubtitleCueAtMidpoint,
 } from '../../utils/subtitleUtils';
 import { SubtitleTemplateGrid } from './SubtitleTemplateGrid';
+import { SubtitleTypographyControls } from './SubtitleTypographyControls';
 import {
   AudioTranscriptionProgress,
   WhisperQualityPreset,
@@ -1397,94 +1395,46 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
               />
             </div>
 
-            {/* Size + Contrast */}
-            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-[#D4D1C8]">
-              <div className="space-y-1">
-                <div className="text-[10px] font-semibold text-[#565C58]">Taille</div>
-                <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
-                  {(
-                    [
-                      { id: 'sm', label: 'S' },
-                      { id: 'md', label: 'M' },
-                      { id: 'lg', label: 'L' },
-                    ] as Array<{ id: SubtitleFontSize; label: string }>
-                  ).map((sz) => (
-                    <button
-                      key={sz.id}
-                      type="button"
-                      onClick={() => onChangeStyle({ fontSize: sz.id })}
-                      className={`h-6 rounded-full cursor-pointer ${
-                        style.fontSize === sz.id ? 'studio-pill-mint' : 'text-[#565C58]'
-                      }`}
-                    >
-                      {sz.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1 col-span-2">
-                <div className="text-[10px] font-semibold text-[#565C58]">Fond / Contraste</div>
-                <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
-                  {(
-                    [
-                      { id: 'outline', label: 'Sans cadre' },
-                      { id: 'soft', label: 'Doux' },
-                      { id: 'high', label: 'Élevé' },
-                    ] as Array<{ id: SubtitleContrastStyle; label: string }>
-                  ).map((ct) => (
-                    <button
-                      key={ct.id}
-                      type="button"
-                      onClick={() =>
-                        onChangeStyle(
-                          ct.id === 'outline'
-                            ? { contrast: 'outline', bgColor: 'transparent' }
-                            : {
-                                contrast: ct.id,
-                                bgColor:
-                                  resolvedStyle.template.bgColor !== 'transparent'
-                                    ? resolvedStyle.template.bgColor
-                                    : 'rgba(10, 14, 18, 0.86)',
-                              }
-                        )
-                      }
-                      className={`h-6 rounded-full cursor-pointer truncate px-1 ${
-                        style.contrast === ct.id ? 'studio-pill-mint' : 'text-[#565C58]'
-                      }`}
-                    >
-                      {ct.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Free Typography: Size, Font Family & Weight */}
+            <div className="pt-1 border-t border-[#D4D1C8]">
+              <SubtitleTypographyControls
+                style={style}
+                onChangeStyle={onChangeStyle}
+              />
             </div>
 
-            {/* Font Family */}
-            <div className="space-y-1">
-              <div className="text-[10px] font-semibold text-[#565C58] inline-flex items-center gap-1">
-                <Type className="w-3 h-3 text-[#1D4ED8]" />
-                <span>Police</span>
-              </div>
-              <div className="grid grid-cols-5 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
+            {/* Contrast */}
+            <div className="space-y-1 pt-1 border-t border-[#D4D1C8]">
+              <div className="text-[10px] font-semibold text-[#565C58]">Fond / Contraste</div>
+              <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
                 {(
                   [
-                    { id: 'sans', label: 'Sans' },
-                    { id: 'rounded', label: 'Rond' },
-                    { id: 'serif', label: 'Sérif' },
-                    { id: 'editorial', label: 'Édito' },
-                    { id: 'mono', label: 'Mono' },
-                  ] as Array<{ id: SubtitleFontFamily; label: string }>
-                ).map((ff) => (
+                    { id: 'outline', label: 'Sans cadre' },
+                    { id: 'soft', label: 'Doux' },
+                    { id: 'high', label: 'Élevé' },
+                  ] as Array<{ id: SubtitleContrastStyle; label: string }>
+                ).map((ct) => (
                   <button
-                    key={ff.id}
+                    key={ct.id}
                     type="button"
-                    onClick={() => onChangeStyle({ fontFamily: ff.id })}
+                    onClick={() =>
+                      onChangeStyle(
+                        ct.id === 'outline'
+                          ? { contrast: 'outline', bgColor: 'transparent' }
+                          : {
+                              contrast: ct.id,
+                              bgColor:
+                                resolvedStyle.template.bgColor !== 'transparent'
+                                  ? resolvedStyle.template.bgColor
+                                  : 'rgba(10, 14, 18, 0.86)',
+                            }
+                      )
+                    }
                     className={`h-6 rounded-full cursor-pointer truncate px-1 ${
-                      resolvedStyle.fontFamily === ff.id ? 'studio-pill-mint' : 'text-[#565C58]'
+                      style.contrast === ct.id ? 'studio-pill-mint' : 'text-[#565C58]'
                     }`}
                   >
-                    {ff.label}
+                    {ct.label}
                   </button>
                 ))}
               </div>

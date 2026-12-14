@@ -383,7 +383,15 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         document.fonts.load("italic 400 24px 'Cormorant Garamond'", "Au nom d'Allah"),
         document.fonts.load("italic 600 24px 'Cormorant Garamond'", "Au nom d'Allah"),
         document.fonts.load("600 20px 'Cinzel'", 'VERSET 1'),
-        document.fonts.load("500 24px 'Plus Jakarta Sans'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'Plus Jakarta Sans'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'Montserrat'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'Poppins'", "Au nom d'Allah"),
+        document.fonts.load("600 24px 'Oswald'", "Au nom d'Allah"),
+        document.fonts.load("400 24px 'Bebas Neue'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'Nunito'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'Playfair Display'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'Caveat'", "Au nom d'Allah"),
+        document.fonts.load("700 24px 'JetBrains Mono'", "Au nom d'Allah"),
       ])
         .then(() => document.fonts.ready)
         .then(() => {

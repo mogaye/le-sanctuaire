@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SUBTITLE_LANGUAGE_OPTIONS,
   SubtitleCue,
-  SubtitleFontFamily,
   SubtitleStyleConfig,
+  ensureSubtitleFontLoaded,
   findActiveSubtitleCues,
   getSubtitleCueWordStates,
   normalizeSubtitleStyle,
+  resolveSubtitleFontCssFamily,
+  resolveSubtitleFontWeight,
   serializeSubtitlesToVtt,
   splitWordStatesIntoBalancedCharLines,
 } from '../../utils/subtitleUtils';
@@ -19,21 +21,6 @@ interface SubtitleOverlayLayerProps {
   compactStage?: boolean;
 }
 
-function getCssSubtitleFontFamily(fontFamily: SubtitleFontFamily): string {
-  switch (fontFamily) {
-    case 'serif':
-      return "'Playfair Display', Georgia, 'Times New Roman', serif";
-    case 'editorial':
-      return "'Cormorant Garamond', Georgia, serif";
-    case 'rounded':
-      return "'Nunito', 'Quicksand', 'Plus Jakarta Sans', system-ui, sans-serif";
-    case 'mono':
-      return "ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    default:
-      return "'Plus Jakarta Sans', system-ui, sans-serif";
-  }
-}
-
 export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
   cues,
   currentTimeSec,
@@ -43,6 +30,35 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
 }) => {
   const style = useMemo(() => normalizeSubtitleStyle(rawStyle), [rawStyle]);
   const tpl = style.template;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [stageDims, setStageDims] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateDims = () => {
+      const w = el.clientWidth || 0;
+      const h = el.clientHeight || 0;
+      setStageDims((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    updateDims();
+    const ro = new ResizeObserver(updateDims);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const resolvedFontWeight = useMemo(() => resolveSubtitleFontWeight(style), [style]);
+  const resolvedCssFontFamily = useMemo(
+    () => resolveSubtitleFontCssFamily(style.fontFamily, style.customFontName),
+    [style.fontFamily, style.customFontName]
+  );
+
+  useEffect(() => {
+    void ensureSubtitleFontLoaded(style.fontFamily, style.customFontName, resolvedFontWeight);
+  }, [style.fontFamily, style.customFontName, resolvedFontWeight]);
 
   const activeCues = useMemo(
     () => findActiveSubtitleCues(cues, currentTimeSec),
@@ -94,11 +110,13 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
     return activeCues.flatMap((c) => getSubtitleCueWordStates(c, currentTimeSec));
   }, [interimText, activeCues, currentTimeSec]);
 
+  const sizeScale = style.fontSizePct / 100;
+
   const balancedLines = useMemo(() => {
-    const baseChars = style.fontSize === 'lg' ? 28 : style.fontSize === 'sm' ? 40 : 34;
-    const maxCharsPerLine = compactStage ? Math.round(baseChars * 0.88) : baseChars;
+    const baseChars = Math.max(10, Math.min(56, Math.round(34 / Math.pow(sizeScale, 0.72))));
+    const maxCharsPerLine = compactStage ? Math.max(10, Math.round(baseChars * 0.9)) : baseChars;
     return splitWordStatesIntoBalancedCharLines(wordStates, maxCharsPerLine, style.uppercase);
-  }, [wordStates, style.fontSize, style.uppercase, compactStage]);
+  }, [wordStates, sizeScale, style.uppercase, compactStage]);
 
   const isOutlineOnly = style.contrast === 'outline' || tpl.bgColor === 'transparent';
   const isKaraokeMode =
@@ -106,32 +124,41 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
     style.animationStyle === 'karaoke_fill' ||
     style.animationStyle === 'pop';
 
-  const fontSizeClass = compactStage
-    ? style.fontSize === 'sm'
-      ? 'text-[10px] leading-snug'
-      : style.fontSize === 'lg'
-      ? 'text-[13px] leading-snug'
-      : 'text-[11.5px] leading-snug'
-    : style.fontSize === 'sm'
-    ? 'text-xs sm:text-sm leading-snug'
-    : style.fontSize === 'lg'
-    ? 'text-base sm:text-lg leading-snug'
-    : 'text-sm sm:text-base leading-snug';
+  const liveFontSizePx = useMemo(() => {
+    const hasMeasured = stageDims.width > 0 && stageDims.height > 0;
+    const isPortraitStage = hasMeasured ? stageDims.height > stageDims.width : true;
+    const minDim = hasMeasured
+      ? Math.min(stageDims.width, stageDims.height)
+      : compactStage
+      ? 320
+      : 520;
+    const baseStagePx = Math.max(
+      compactStage ? 11.2 : 14,
+      (isPortraitStage ? 25 : 27) * (minDim / 720) * 1.02
+    );
+    return Math.max(7, Math.round(baseStagePx * sizeScale * 10) / 10);
+  }, [stageDims, compactStage, sizeScale]);
 
+  const padScale = Math.max(0.7, Math.min(1.45, sizeScale));
   const padStyle: React.CSSProperties = isOutlineOnly
-    ? { padding: compactStage ? '2px 6px' : '4px 10px' }
+    ? { padding: `${Math.round(3 * padScale)}px ${Math.round(8 * padScale)}px` }
     : {
-        padding: compactStage
-          ? `4px 9px 4px ${tpl.leftStripeColor ? '12px' : '9px'}`
-          : `6px 14px 6px ${tpl.leftStripeColor ? '18px' : '14px'}`,
+        padding: `${Math.round((compactStage ? 4 : 6) * padScale)}px ${Math.round(
+          (compactStage ? 9 : 14) * padScale
+        )}px ${Math.round((compactStage ? 4 : 6) * padScale)}px ${Math.round(
+          (tpl.leftStripeColor ? (compactStage ? 12 : 18) : compactStage ? 9 : 14) * padScale
+        )}px`,
       };
+
+  const outlineShadowWidth = Math.max(0.8, Math.round(liveFontSizePx * 0.075 * 10) / 10);
+  const outlineShadowStr = `0 2px 4px rgba(0,0,0,0.98), 0 0 8px rgba(0,0,0,0.95), -${outlineShadowWidth}px -${outlineShadowWidth}px 0 #000, ${outlineShadowWidth}px -${outlineShadowWidth}px 0 #000, -${outlineShadowWidth}px ${outlineShadowWidth}px 0 #000, ${outlineShadowWidth}px ${outlineShadowWidth}px 0 #000`;
 
   const bgStyle: React.CSSProperties = isOutlineOnly
     ? {
         backgroundColor: 'transparent',
         textShadow: tpl.shadowGlow
-          ? `0 2px 6px rgba(0,0,0,0.96), 0 0 12px ${style.accentColor}, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000`
-          : '0 2px 4px rgba(0,0,0,0.98), 0 0 8px rgba(0,0,0,0.95), -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000',
+          ? `0 2px 6px rgba(0,0,0,0.96), 0 0 12px ${style.accentColor}, -${outlineShadowWidth}px -${outlineShadowWidth}px 0 #000, ${outlineShadowWidth}px -${outlineShadowWidth}px 0 #000, -${outlineShadowWidth}px ${outlineShadowWidth}px 0 #000, ${outlineShadowWidth}px ${outlineShadowWidth}px 0 #000`
+          : outlineShadowStr,
       }
     : {
         background:
@@ -167,6 +194,7 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
 
   return (
     <div
+      ref={containerRef}
       data-testid="studio-subtitle-overlay-layer"
       aria-live="polite"
       className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center px-2"
@@ -191,10 +219,12 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
             ...verticalStyle,
             ...bgStyle,
             ...padStyle,
-            fontFamily: getCssSubtitleFontFamily(style.fontFamily),
-            fontWeight: style.fontFamily === 'editorial' ? 600 : 700,
+            fontFamily: resolvedCssFontFamily,
+            fontWeight: resolvedFontWeight,
+            fontSize: `${liveFontSizePx}px`,
+            lineHeight: 1.32,
           }}
-          className={`absolute left-1/2 -translate-x-1/2 w-max max-w-[92%] text-center break-words overflow-hidden transition-all duration-150 ${fontSizeClass} ${
+          className={`absolute left-1/2 -translate-x-1/2 w-max max-w-[92%] text-center break-words overflow-hidden transition-all duration-150 ${
             style.uppercase ? 'uppercase tracking-wide' : ''
           }`}
         >
@@ -205,11 +235,11 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
               className="absolute left-0 top-0 bottom-0 w-1"
             />
           )}
-          <span className="inline-flex flex-col items-center gap-y-0.5">
+          <span className="inline-flex flex-col items-center gap-y-[0.12em]">
             {balancedLines.map((lineWords, lineIdx) => (
               <span
                 key={`line-${lineIdx}`}
-                className="inline-flex flex-wrap items-center justify-center gap-x-[0.3em] gap-y-0.5"
+                className="inline-flex flex-wrap items-center justify-center gap-x-[0.3em] gap-y-[0.1em]"
               >
                 {lineWords.map((w, idx) => {
                   const highlight = isKaraokeMode && w.isActive;
@@ -232,13 +262,15 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
                             ? 0.78
                             : 1,
                         transform: isPop ? 'scale(1.1)' : 'scale(1)',
+                        padding: isKaraokeBlock ? '0.06em 0.24em' : undefined,
+                        borderRadius: isKaraokeBlock ? '0.28em' : undefined,
                         textShadow:
                           tpl.shadowGlow && highlight
                             ? `0 0 10px ${style.accentColor}`
                             : undefined,
                       }}
-                      className={`inline-block rounded-md transition-transform duration-100 ${
-                        isKaraokeBlock ? 'px-1.5 py-0.25 shadow-sm' : ''
+                      className={`inline-block transition-transform duration-100 ${
+                        isKaraokeBlock ? 'shadow-sm' : ''
                       }`}
                     >
                       {w.text}

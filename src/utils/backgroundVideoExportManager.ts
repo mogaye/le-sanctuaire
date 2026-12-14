@@ -75,8 +75,10 @@ import {
 import {
   SubtitleCue,
   SubtitleStyleConfig,
+  ensureSubtitleFontLoaded,
   normalizeSubtitleStyle,
   renderSubtitleOverlayOnCanvas,
+  resolveSubtitleFontWeight,
   sortAndNormalizeSubtitleCues,
 } from './subtitleUtils';
 import type { StudioColorGradingConfig } from './studioColorGrading';
@@ -1330,6 +1332,14 @@ export async function startBackgroundVideoExport(
         normalizedSubtitleStyle?.enabled &&
         normalizedSubtitleStyle?.burnIntoExport
     );
+
+    if (shouldBurnSubtitles && normalizedSubtitleStyle) {
+      await ensureSubtitleFontLoaded(
+        normalizedSubtitleStyle.fontFamily,
+        normalizedSubtitleStyle.customFontName,
+        resolveSubtitleFontWeight(normalizedSubtitleStyle)
+      ).catch(() => {});
+    }
 
     const shouldCompositeOverlays = activeImageOverlays.length > 0;
     const customRenderFrameFn =

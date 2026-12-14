@@ -65,8 +65,9 @@ import {
   SUBTITLE_DESIGN_TEMPLATES,
   SubtitleAnimationStyle,
   SubtitleCue,
-  SubtitleFontFamily,
+  SubtitlePosition,
   SubtitleStyleConfig,
+  getSubtitleFontLabel,
   normalizeSubtitleStyle,
 } from '../../utils/subtitleUtils';
 import {
@@ -84,6 +85,7 @@ import { VoiceNoteBuilderPanel } from './VoiceNoteBuilderPanel';
 import { VoiceNoteDesignPanel } from './VoiceNoteDesignPanel';
 import { StudioCategoryBar } from './StudioCategoryAccordion';
 import { SubtitleTemplateGrid } from './SubtitleTemplateGrid';
+import { SubtitleTypographyControls } from './SubtitleTypographyControls';
 import {
   StudioMediaBrowserPanel,
   StudioMediaBrowserPanelProps,
@@ -2791,87 +2793,137 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
 
             <StudioCategoryBar
               id="sub_typo_anim"
-              title="Régler la police, l’animation des mots et la position"
-              summary={`Police ${normalizedSub.fontFamily} • Marge ${normalizedSub.verticalOffsetPct}%`}
+              title="Modifier la taille, la police, l’animation et la position"
+              summary={`${getSubtitleFontLabel(normalizedSub)} • ${normalizedSub.fontSizePct}% • Marge ${normalizedSub.verticalOffsetPct}%`}
               icon={Sliders}
               isOpen={openCategory === 'sub_typo_anim'}
               onToggle={() => toggleCategory('sub_typo_anim')}
             >
-              <div className="space-y-2">
-                <div className="text-[10.5px] font-semibold text-[#565C58]">Police</div>
-                <div className="flex flex-wrap gap-1">
-                  {(
-                    [
-                      { id: 'sans', label: 'Moderne' },
-                      { id: 'rounded', label: 'Ronde' },
-                      { id: 'serif', label: 'Classique' },
-                      { id: 'editorial', label: 'Éditorial' },
-                      { id: 'mono', label: 'Tech' },
-                    ] as Array<{ id: SubtitleFontFamily; label: string }>
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => onChangeSubtitleStyle({ fontFamily: f.id })}
-                      className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
-                        normalizedSub.fontFamily === f.id
-                          ? 'studio-pill-mint'
-                          : 'studio-pill-raised text-[#4F5551]'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+              <div className="space-y-3">
+                <SubtitleTypographyControls
+                  style={subtitleStyle}
+                  onChangeStyle={onChangeSubtitleStyle}
+                  compact
+                />
+
+                <div className="space-y-1.5 pt-1 border-t border-[#D4D1C8]/80">
+                  <div className="text-[10.5px] font-semibold text-[#565C58]">
+                    Animation des mots
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { id: 'karaoke_highlight', label: 'Mot surligné' },
+                        { id: 'karaoke_fill', label: 'Mot coloré' },
+                        { id: 'pop', label: 'Pop' },
+                        { id: 'fade', label: 'Fondu' },
+                        { id: 'slide_up', label: 'Glissement' },
+                        { id: 'none', label: 'Fixe' },
+                      ] as Array<{ id: SubtitleAnimationStyle; label: string }>
+                    ).map((anim) => (
+                      <button
+                        key={anim.id}
+                        type="button"
+                        onClick={() => onChangeSubtitleStyle({ animationStyle: anim.id })}
+                        className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
+                          normalizedSub.animationStyle === anim.id
+                            ? 'studio-pill-mint'
+                            : 'studio-pill-raised text-[#4F5551]'
+                        }`}
+                      >
+                        {anim.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="text-[10.5px] font-semibold text-[#565C58] pt-1">
-                  Animation des mots
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {(
-                    [
-                      { id: 'karaoke_highlight', label: 'Mot surligné' },
-                      { id: 'karaoke_fill', label: 'Mot coloré' },
-                      { id: 'pop', label: 'Pop' },
-                      { id: 'fade', label: 'Fondu' },
-                      { id: 'slide_up', label: 'Glissement' },
-                      { id: 'none', label: 'Fixe' },
-                    ] as Array<{ id: SubtitleAnimationStyle; label: string }>
-                  ).map((anim) => (
-                    <button
-                      key={anim.id}
-                      type="button"
-                      onClick={() => onChangeSubtitleStyle({ animationStyle: anim.id })}
-                      className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${
-                        normalizedSub.animationStyle === anim.id
-                          ? 'studio-pill-mint'
-                          : 'studio-pill-raised text-[#4F5551]'
-                      }`}
-                    >
-                      {anim.label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#D4D1C8]/80">
+                  <div className="flex items-center gap-2">
+                    <label className="text-[10px] font-semibold text-[#565C58] inline-flex items-center gap-1 cursor-pointer">
+                      <span>Texte</span>
+                      <input
+                        type="color"
+                        aria-label="Couleur du texte des sous-titres"
+                        value={
+                          normalizedSub.textColor.startsWith('#')
+                            ? normalizedSub.textColor
+                            : '#FFFFFF'
+                        }
+                        onChange={(e) => onChangeSubtitleStyle({ textColor: e.target.value })}
+                        className="w-5 h-5 rounded border border-[#CECBC2] bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-[10px] font-semibold text-[#565C58] inline-flex items-center gap-1 cursor-pointer">
+                      <span>Mot actif</span>
+                      <input
+                        type="color"
+                        aria-label="Couleur du mot actif des sous-titres"
+                        value={
+                          normalizedSub.accentColor.startsWith('#')
+                            ? normalizedSub.accentColor
+                            : '#2563EB'
+                        }
+                        onChange={(e) => onChangeSubtitleStyle({ accentColor: e.target.value })}
+                        className="w-5 h-5 rounded border border-[#CECBC2] bg-transparent cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-pressed={normalizedSub.uppercase}
+                    onClick={() => onChangeSubtitleStyle({ uppercase: !normalizedSub.uppercase })}
+                    className={`h-6 px-2.5 rounded-full text-[10px] font-bold cursor-pointer transition-all ${
+                      normalizedSub.uppercase
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#565C58]'
+                    }`}
+                  >
+                    AA Majuscules
+                  </button>
                 </div>
 
-                <label className="grid grid-cols-[78px_1fr_34px] items-center gap-2 pt-1 cursor-pointer">
-                  <span className="text-[10.5px] font-semibold text-[#565C58]">Marge bord</span>
-                  <input
-                    type="range"
-                    min={4}
-                    max={28}
-                    step={1}
-                    value={normalizedSub.verticalOffsetPct}
-                    onChange={(e) =>
-                      onChangeSubtitleStyle({
-                        verticalOffsetPct: Number(e.target.value),
-                      })
-                    }
-                    className="w-full studio-range-mint cursor-pointer"
-                  />
-                  <span className="text-[10px] font-mono font-bold tabular-nums text-right">
-                    {normalizedSub.verticalOffsetPct}%
-                  </span>
-                </label>
+                <div className="grid grid-cols-[112px_1fr] items-center gap-2 pt-0.5">
+                  <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
+                    {(
+                      [
+                        { id: 'bottom', label: 'Bas' },
+                        { id: 'top', label: 'Haut' },
+                      ] as Array<{ id: SubtitlePosition; label: string }>
+                    ).map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        onClick={() => onChangeSubtitleStyle({ position: pos.id })}
+                        className={`h-6 rounded-full cursor-pointer ${
+                          normalizedSub.position === pos.id ? 'studio-pill-mint' : 'text-[#565C58]'
+                        }`}
+                      >
+                        {pos.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <label className="grid grid-cols-[1fr_34px] items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="range"
+                      aria-label="Marge verticale des sous-titres"
+                      min={4}
+                      max={32}
+                      step={1}
+                      value={normalizedSub.verticalOffsetPct}
+                      onChange={(e) =>
+                        onChangeSubtitleStyle({
+                          verticalOffsetPct: Number(e.target.value),
+                        })
+                      }
+                      className="w-full studio-range-mint cursor-pointer"
+                    />
+                    <span className="text-[10px] font-mono font-bold tabular-nums text-right">
+                      {normalizedSub.verticalOffsetPct}%
+                    </span>
+                  </label>
+                </div>
               </div>
             </StudioCategoryBar>
           </div>

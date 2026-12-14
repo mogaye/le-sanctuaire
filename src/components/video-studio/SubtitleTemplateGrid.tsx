@@ -3,10 +3,11 @@ import { Check } from 'lucide-react';
 import {
   SUBTITLE_DESIGN_TEMPLATES,
   SubtitleDesignTemplateId,
-  SubtitleFontFamily,
   SubtitleStyleConfig,
   applySubtitleDesignTemplate,
   getSubtitleDesignTemplate,
+  resolveSubtitleFontCssFamily,
+  resolveSubtitleFontWeight,
 } from '../../utils/subtitleUtils';
 
 interface SubtitleTemplateGridProps {
@@ -16,21 +17,6 @@ interface SubtitleTemplateGridProps {
   itemTestIdPrefix?: string;
   columnsClassName?: string;
   maxHeightClassName?: string;
-}
-
-function getPreviewFontFamily(fontFamily: SubtitleFontFamily): string {
-  switch (fontFamily) {
-    case 'serif':
-      return "'Playfair Display', Georgia, 'Times New Roman', serif";
-    case 'editorial':
-      return "'Cormorant Garamond', Georgia, serif";
-    case 'rounded':
-      return "'Nunito', 'Quicksand', 'Plus Jakarta Sans', system-ui, sans-serif";
-    case 'mono':
-      return "ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    default:
-      return "'Plus Jakarta Sans', system-ui, sans-serif";
-  }
 }
 
 export const SubtitleTemplateGrid: React.FC<SubtitleTemplateGridProps> = ({
@@ -177,8 +163,8 @@ export const SubtitleTemplateGrid: React.FC<SubtitleTemplateGridProps> = ({
               <div className="relative z-10 flex items-end justify-center h-[calc(100%-24px)] pb-2.5 px-2">
                 <div
                   style={{
-                    fontFamily: getPreviewFontFamily(tpl.fontFamily),
-                    fontWeight: tpl.fontFamily === 'editorial' ? 600 : 700,
+                    fontFamily: resolveSubtitleFontCssFamily(tpl.fontFamily),
+                    fontWeight: resolveSubtitleFontWeight({ fontFamily: tpl.fontFamily }),
                     background: showBoxInPreview ? effectivePreviewBg : 'transparent',
                     borderRadius: showBoxInPreview
                       ? `${Math.max(5, Math.round(tpl.pillRadiusPx * 0.55))}px`
