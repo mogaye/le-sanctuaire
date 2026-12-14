@@ -1,3 +1,10 @@
+import {
+  StudioSfxId,
+  createSfxAudioBuffer,
+  generateSfxWaveformPeaks,
+  getSfxPresetById,
+} from './studioSoundEffects';
+
 export type AmbientSoundPresetId =
   | 'rain_soft'
   | 'night_wind'
@@ -39,16 +46,54 @@ export const AMBIENT_SOUND_PRESETS: AmbientSoundPreset[] = [
   },
 ];
 
+export type StudioAudioClipKind = 'ambient' | 'sfx' | 'custom';
+
+export interface StudioAudioClip {
+  id: string;
+  label: string;
+  kind: StudioAudioClipKind;
+  presetId?: AmbientSoundPresetId;
+  sfxId?: StudioSfxId;
+  startSec: number;
+  durationSec: number;
+  sourceDurationSec: number;
+  trimStartSec: number;
+  volumePct: number;
+  muted: boolean;
+  loop: boolean;
+  channels?: Float32Array[];
+  sampleRate?: number;
+  peaks?: number[];
+}
+
 export interface StudioExtraAudioTrack {
   id: string;
   label: string;
   presetId: AmbientSoundPresetId | 'custom';
   volumePct: number;
   muted: boolean;
+  clips: StudioAudioClip[];
   customAudioName?: string;
   customChannels?: Float32Array[];
   customSampleRate?: number;
   customPeaks?: number[];
+}
+
+export interface SerializedExtraAudioClip {
+  id: string;
+  label: string;
+  kind: StudioAudioClipKind;
+  presetId?: AmbientSoundPresetId;
+  sfxId?: StudioSfxId;
+  startSec: number;
+  durationSec: number;
+  sourceDurationSec: number;
+  trimStartSec: number;
+  volumePct: number;
+  muted: boolean;
+  loop: boolean;
+  channels?: Float32Array[];
+  sampleRate?: number;
 }
 
 export interface SerializedExtraAudioTrack {
@@ -57,18 +102,181 @@ export interface SerializedExtraAudioTrack {
   presetId: AmbientSoundPresetId | 'custom';
   volumePct: number;
   muted: boolean;
+  clips?: SerializedExtraAudioClip[];
   channels?: Float32Array[];
   sampleRate?: number;
 }
 
-export function clampTrackVolumePct(val: number): number {
-  if (!Number.isFinite(val)) return 22;
+export function clampTrackVolumePct(val: number, fallback = 22): number {
+  if (!Number.isFinite(val)) return fallback;
   return Math.max(0, Math.min(100, Math.round(val)));
 }
 
 export function getAmbientPresetLabel(id: AmbientSoundPresetId | 'custom'): string {
   if (id === 'custom') return 'Audio importé';
   return AMBIENT_SOUND_PRESETS.find((p) => p.id === id)?.label || 'Ambiance';
+}
+
+export function createAudioClipId(prefix = 'clip'): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function normalizeClipTiming<
+  T extends { startSec: number; durationSec: number; trimStartSec?: number; sourceDurationSec?: number }
+>(clip: T, maxTimelineSec?: number): T {
+  const minDur = 0.15;
+  const rawStart = Number.isFinite(clip.startSec) ? Math.max(0, clip.startSec) : 0;
+  const rawDur = Number.isFinite(clip.durationSec) ? Math.max(minDur, clip.durationSec) : minDur;
+  const rawTrim = Number.isFinite(clip.trimStartSec) ? Math.max(0, clip.trimStartSec || 0) : 0;
+
+  if (typeof maxTimelineSec === 'number' && Number.isFinite(maxTimelineSec) && maxTimelineSec > minDur) {
+    const clampedStart = Math.min(Math.max(0, maxTimelineSec - minDur), rawStart);
+    const maxAvail = Math.max(minDur, maxTimelineSec - clampedStart);
+    const clampedDur = Math.min(maxAvail, rawDur);
+    return {
+      ...clip,
+      startSec: Number(clampedStart.toFixed(3)),
+      durationSec: Number(clampedDur.toFixed(3)),
+      trimStartSec: Number(rawTrim.toFixed(3)),
+    };
+  }
+
+  return {
+    ...clip,
+    startSec: Number(rawStart.toFixed(3)),
+    durationSec: Number(rawDur.toFixed(3)),
+    trimStartSec: Number(rawTrim.toFixed(3)),
+  };
+}
+
+export function createClipFromAmbientPreset(
+  presetId: AmbientSoundPresetId,
+  startSec = 0,
+  durationSec = 12,
+  volumePct = 75
+): StudioAudioClip {
+  return normalizeClipTiming({
+    id: createAudioClipId('amb'),
+    label: getAmbientPresetLabel(presetId),
+    kind: 'ambient',
+    presetId,
+    startSec,
+    durationSec: Math.max(0.5, durationSec),
+    sourceDurationSec: 6,
+    trimStartSec: 0,
+    volumePct: clampTrackVolumePct(volumePct, 75),
+    muted: false,
+    loop: true,
+    peaks: generateAmbientTrackWaveformPeaks(presetId, 48),
+  });
+}
+
+export function createClipFromSfx(
+  sfxId: StudioSfxId,
+  startSec = 0,
+  volumePct = 85,
+  maxTimelineSec?: number
+): StudioAudioClip {
+  const preset = getSfxPresetById(sfxId);
+  const srcDur = preset?.durationSec || 0.8;
+  return normalizeClipTiming(
+    {
+      id: createAudioClipId('sfx'),
+      label: preset?.label || 'Effet sonore',
+      kind: 'sfx',
+      sfxId,
+      startSec,
+      durationSec: srcDur,
+      sourceDurationSec: srcDur,
+      trimStartSec: 0,
+      volumePct: clampTrackVolumePct(volumePct, 85),
+      muted: false,
+      loop: false,
+      peaks: generateSfxWaveformPeaks(sfxId, 32),
+    },
+    maxTimelineSec
+  );
+}
+
+export function createClipFromCustomAudio(
+  name: string,
+  channels: Float32Array[],
+  sampleRate: number,
+  peaks: number[],
+  startSec = 0,
+  maxTimelineSec?: number,
+  volumePct = 90
+): StudioAudioClip {
+  const safeRate = Math.max(8000, sampleRate || 44100);
+  const srcDur = Number(Math.max(0.2, (channels[0]?.length || safeRate) / safeRate).toFixed(3));
+  const defaultDur =
+    typeof maxTimelineSec === 'number' && maxTimelineSec > 0.2
+      ? Math.min(srcDur, Math.max(0.2, maxTimelineSec - Math.max(0, startSec)))
+      : srcDur;
+  return normalizeClipTiming(
+    {
+      id: createAudioClipId('custom'),
+      label: name.trim() || 'Audio importé',
+      kind: 'custom',
+      startSec,
+      durationSec: defaultDur,
+      sourceDurationSec: srcDur,
+      trimStartSec: 0,
+      volumePct: clampTrackVolumePct(volumePct, 90),
+      muted: false,
+      loop: false,
+      channels,
+      sampleRate: safeRate,
+      peaks,
+    },
+    maxTimelineSec
+  );
+}
+
+export function serializeExtraAudioTrack(
+  track: StudioExtraAudioTrack
+): SerializedExtraAudioTrack {
+  return {
+    id: track.id,
+    label: track.label,
+    presetId: track.presetId,
+    volumePct: track.volumePct,
+    muted: track.muted,
+    clips: (track.clips || []).map((c) => ({
+      id: c.id,
+      label: c.label,
+      kind: c.kind,
+      presetId: c.presetId,
+      sfxId: c.sfxId,
+      startSec: c.startSec,
+      durationSec: c.durationSec,
+      sourceDurationSec: c.sourceDurationSec,
+      trimStartSec: c.trimStartSec,
+      volumePct: c.volumePct,
+      muted: c.muted,
+      loop: c.loop,
+      channels: c.channels,
+      sampleRate: c.sampleRate,
+    })),
+    channels: track.customChannels,
+    sampleRate: track.customSampleRate,
+  };
+}
+
+export function computeExtraAudioSignature(tracks: StudioExtraAudioTrack[]): string {
+  if (!Array.isArray(tracks) || tracks.length === 0) return 'noextra';
+  return tracks
+    .map((t) => {
+      const clips = Array.isArray(t.clips) ? t.clips : [];
+      const clipSig = clips
+        .map(
+          (c) =>
+            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:v${c.volumePct}:m${c.muted ? 1 : 0}:l${c.loop ? 1 : 0}`
+        )
+        .join(',');
+      return `${t.id}:${t.presetId}:v${t.volumePct}:m${t.muted ? 1 : 0}[${clipSig}]`;
+    })
+    .join('|');
 }
 
 function createSeededRng(seed: number): () => number {
@@ -118,7 +326,6 @@ export function generateAmbientLoopSamples(
     const wR = rand() * 2 - 1;
 
     if (presetId === 'rain_soft') {
-      // Soft pink-ish filtered rain + subtle high droplet texture
       lpL = lpL * 0.86 + wL * 0.14;
       lpR = lpR * 0.86 + wR * 0.14;
       bpL = bpL * 0.94 + (wL - lpL) * 0.06;
@@ -127,7 +334,6 @@ export function generateAmbientLoopSamples(
       rawL[i] = (lpL * 0.65 + bpL * 0.45) * 0.42 * shimmer;
       rawR[i] = (lpR * 0.65 + bpR * 0.45) * 0.42 * shimmer;
     } else if (presetId === 'night_wind') {
-      // Gentle slow wind swell
       brownL = Math.max(-1, Math.min(1, brownL * 0.985 + wL * 0.045));
       brownR = Math.max(-1, Math.min(1, brownR * 0.985 + wR * 0.045));
       const gustL = 0.55 + 0.45 * Math.sin(2 * Math.PI * (t / durationSec) + 0.3);
@@ -135,7 +341,6 @@ export function generateAmbientLoopSamples(
       rawL[i] = brownL * 0.48 * gustL;
       rawR[i] = brownR * 0.48 * gustR;
     } else if (presetId === 'stream_water') {
-      // Flowing gentle brook: soft mid-band water flow + slow wave modulation
       lpL = lpL * 0.78 + wL * 0.22;
       lpR = lpR * 0.78 + wR * 0.22;
       bpL = bpL * 0.92 + lpL * 0.08;
@@ -145,14 +350,12 @@ export function generateAmbientLoopSamples(
       rawL[i] = (lpL * 0.38 + bpL * 0.55) * 0.44 * flowL;
       rawR[i] = (lpR * 0.38 + bpR * 0.55) * 0.44 * flowR;
     } else if (presetId === 'desert_dusk') {
-      // Deep atmospheric breeze
       brownL = Math.max(-1, Math.min(1, brownL * 0.992 + wL * 0.032));
       brownR = Math.max(-1, Math.min(1, brownR * 0.992 + wR * 0.032));
       const swell = 0.6 + 0.4 * Math.sin(2 * Math.PI * (t / durationSec) * 1.0);
       rawL[i] = brownL * 0.55 * swell;
       rawR[i] = brownR * 0.55 * swell;
     } else {
-      // calm_room: subtle warm acoustic air bed
       brownL = Math.max(-1, Math.min(1, brownL * 0.994 + wL * 0.02));
       brownR = Math.max(-1, Math.min(1, brownR * 0.994 + wR * 0.02));
       rawL[i] = brownL * 0.36;
@@ -228,78 +431,210 @@ export function createAmbientAudioBuffer(
   return createAudioBufferFromSamples(ctx, [ch0, ch1], ctx.sampleRate);
 }
 
-export interface ExtraAudioPlaybackController {
-  stop: () => void;
-  updateTrackGain: (trackId: string, volumePct: number, muted: boolean) => void;
+export interface ClipScheduleWindow {
+  delayFromNowSec: number;
+  bufferOffsetSec: number;
+  playDurationSec: number;
+  loop: boolean;
 }
 
 /**
- * Schedules extra background sound tracks onto either live AudioContext or OfflineAudioContext.
+ * Pure schedule calculator for a positioned timeline audio clip given total timeline length and current playhead offset.
+ */
+export function computeClipSchedulePlan(
+  clip: {
+    startSec: number;
+    durationSec: number;
+    trimStartSec?: number;
+    loop: boolean;
+  },
+  bufferDurationSec: number,
+  totalDurationSec: number,
+  offsetSec = 0
+): ClipScheduleWindow | null {
+  if (!Number.isFinite(bufferDurationSec) || bufferDurationSec <= 0.02) return null;
+  const safeOffset = Math.max(0, Number.isFinite(offsetSec) ? offsetSec : 0);
+  const safeTotal = Math.max(0.05, Number.isFinite(totalDurationSec) ? totalDurationSec : 0.05);
+  if (safeOffset >= safeTotal) return null;
+
+  const clipStart = Math.max(0, Number.isFinite(clip.startSec) ? clip.startSec : 0);
+  const clipDuration = Math.max(0.05, Number.isFinite(clip.durationSec) ? clip.durationSec : 0.05);
+  const clipEnd = Math.min(safeTotal, clipStart + clipDuration);
+  if (clipEnd <= safeOffset + 0.005) return null;
+
+  const effectiveTimelineStart = Math.max(clipStart, safeOffset);
+  const delayFromNowSec = Math.max(0, effectiveTimelineStart - safeOffset);
+  const remainingClipWindow = clipEnd - effectiveTimelineStart;
+  if (remainingClipWindow <= 0.01) return null;
+
+  const elapsedIntoClip = Math.max(0, effectiveTimelineStart - clipStart);
+  const rawBufferOffset = Math.max(0, clip.trimStartSec || 0) + elapsedIntoClip;
+
+  const round6 = (n: number) => Number(n.toFixed(6));
+
+  if (clip.loop) {
+    return {
+      delayFromNowSec: round6(delayFromNowSec),
+      bufferOffsetSec: round6(rawBufferOffset % bufferDurationSec),
+      playDurationSec: round6(remainingClipWindow),
+      loop: true,
+    };
+  }
+
+  if (rawBufferOffset >= bufferDurationSec - 0.01) return null;
+  const playDurationSec = Math.min(remainingClipWindow, bufferDurationSec - rawBufferOffset);
+  if (playDurationSec <= 0.01) return null;
+
+  return {
+    delayFromNowSec: round6(delayFromNowSec),
+    bufferOffsetSec: round6(rawBufferOffset),
+    playDurationSec: round6(playDurationSec),
+    loop: false,
+  };
+}
+
+function resolveSerializedTrackClips(
+  track: SerializedExtraAudioTrack,
+  totalDurationSec: number
+): SerializedExtraAudioClip[] {
+  if (Array.isArray(track.clips)) {
+    return track.clips;
+  }
+  // Backwards compatibility for legacy single-bed track shape
+  return [
+    {
+      id: `${track.id}_bed`,
+      label: track.label,
+      kind: track.presetId === 'custom' ? 'custom' : 'ambient',
+      presetId: track.presetId === 'custom' ? undefined : track.presetId,
+      startSec: 0,
+      durationSec: Math.max(1, totalDurationSec),
+      sourceDurationSec: 6,
+      trimStartSec: 0,
+      volumePct: 100,
+      muted: false,
+      loop: true,
+      channels: track.channels,
+      sampleRate: track.sampleRate,
+    },
+  ];
+}
+
+export interface ExtraAudioPlaybackController {
+  stop: () => void;
+  updateTrackGain: (trackId: string, volumePct: number, muted: boolean) => void;
+  updateClipGain: (clipId: string, volumePct: number, muted: boolean) => void;
+}
+
+/**
+ * Schedules unlimited extra audio tracks and positioned multi-clips onto either live AudioContext or OfflineAudioContext.
  */
 export function scheduleExtraAudioTracks(
   ctx: BaseAudioContext,
-  tracks: Array<{
-    id: string;
-    presetId: AmbientSoundPresetId | 'custom';
-    volumePct: number;
-    muted: boolean;
-    channels?: Float32Array[];
-    sampleRate?: number;
-  }>,
+  tracks: SerializedExtraAudioTrack[],
   destination: AudioNode,
   totalDurationSec: number,
   offsetSec = 0
 ): ExtraAudioPlaybackController {
   const nodesToStop: AudioBufferSourceNode[] = [];
-  const gainMap = new Map<string, GainNode>();
-  const remainingSec = Math.max(0.05, totalDurationSec - Math.max(0, offsetSec));
+  const trackGainMap = new Map<string, GainNode>();
+  const clipGainMap = new Map<string, GainNode>();
+  const allGains: GainNode[] = [];
   const startAt = ctx.currentTime;
 
+  const ambientBufferCache = new Map<AmbientSoundPresetId, AudioBuffer>();
+  const sfxBufferCache = new Map<StudioSfxId, AudioBuffer>();
+
   for (const track of tracks) {
-    let buffer: AudioBuffer | null = null;
-    if (track.presetId === 'custom' && track.channels && track.channels.length > 0) {
-      buffer = createAudioBufferFromSamples(
-        ctx,
-        track.channels,
-        track.sampleRate || ctx.sampleRate
-      );
-    } else if (track.presetId !== 'custom') {
-      buffer = createAmbientAudioBuffer(ctx, track.presetId, 6);
-    }
-    if (!buffer || buffer.duration <= 0.05) continue;
-
-    const gain = ctx.createGain();
-    const targetLevel = track.muted ? 0 : clampTrackVolumePct(track.volumePct) / 100;
-    const fadeSec = Math.min(0.35, remainingSec * 0.25);
-
+    const trackGain = ctx.createGain();
+    const trackLevel = track.muted ? 0 : clampTrackVolumePct(track.volumePct, 100) / 100;
     try {
-      gain.gain.setValueAtTime(0, startAt);
-      gain.gain.linearRampToValueAtTime(targetLevel, startAt + fadeSec);
-      if (remainingSec > fadeSec * 2) {
-        gain.gain.setValueAtTime(targetLevel, startAt + remainingSec - fadeSec);
-        gain.gain.linearRampToValueAtTime(0, startAt + remainingSec);
+      trackGain.gain.setValueAtTime(trackLevel, startAt);
+    } catch {
+      trackGain.gain.value = trackLevel;
+    }
+    trackGain.connect(destination);
+    trackGainMap.set(track.id, trackGain);
+    allGains.push(trackGain);
+
+    const clips = resolveSerializedTrackClips(track, totalDurationSec);
+    for (const clip of clips) {
+      let buffer: AudioBuffer | null = null;
+      if (clip.kind === 'sfx' && clip.sfxId) {
+        const cached = sfxBufferCache.get(clip.sfxId);
+        if (cached) {
+          buffer = cached;
+        } else {
+          buffer = createSfxAudioBuffer(ctx, clip.sfxId);
+          sfxBufferCache.set(clip.sfxId, buffer);
+        }
+      } else if (clip.kind === 'custom' && clip.channels && clip.channels.length > 0) {
+        buffer = createAudioBufferFromSamples(
+          ctx,
+          clip.channels,
+          clip.sampleRate || ctx.sampleRate
+        );
+      } else if (clip.presetId) {
+        const cached = ambientBufferCache.get(clip.presetId);
+        if (cached) {
+          buffer = cached;
+        } else {
+          buffer = createAmbientAudioBuffer(ctx, clip.presetId, 6);
+          ambientBufferCache.set(clip.presetId, buffer);
+        }
       }
-    } catch {
-      gain.gain.value = targetLevel;
-    }
 
-    gain.connect(destination);
-    gainMap.set(track.id, gain);
+      if (!buffer || buffer.duration <= 0.02) continue;
 
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    const loopOffset = offsetSec > 0 ? offsetSec % buffer.duration : 0;
-    src.connect(gain);
-    try {
-      src.start(startAt, loopOffset);
-      src.stop(startAt + remainingSec + 0.05);
-    } catch {
+      const plan = computeClipSchedulePlan(clip, buffer.duration, totalDurationSec, offsetSec);
+      if (!plan) continue;
+
+      const clipGain = ctx.createGain();
+      const clipLevel = clip.muted ? 0 : clampTrackVolumePct(clip.volumePct, 100) / 100;
+      const playAt = startAt + plan.delayFromNowSec;
+      const endAt = playAt + plan.playDurationSec;
+      const fadeSec = Math.min(0.025, plan.playDurationSec * 0.18);
+
       try {
-        src.start(startAt);
-      } catch {}
+        if (fadeSec > 0.002 && clip.kind === 'ambient') {
+          const ambFade = Math.min(0.25, plan.playDurationSec * 0.25);
+          clipGain.gain.setValueAtTime(0, playAt);
+          clipGain.gain.linearRampToValueAtTime(clipLevel, playAt + ambFade);
+          clipGain.gain.setValueAtTime(clipLevel, Math.max(playAt + ambFade, endAt - ambFade));
+          clipGain.gain.linearRampToValueAtTime(0, endAt);
+        } else {
+          clipGain.gain.setValueAtTime(clipLevel, playAt);
+          if (plan.playDurationSec > 0.04) {
+            clipGain.gain.setValueAtTime(clipLevel, endAt - fadeSec);
+            clipGain.gain.linearRampToValueAtTime(0, endAt);
+          }
+        }
+      } catch {
+        clipGain.gain.value = clipLevel;
+      }
+
+      clipGain.connect(trackGain);
+      clipGainMap.set(clip.id, clipGain);
+      allGains.push(clipGain);
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = plan.loop;
+      src.connect(clipGain);
+      try {
+        if (plan.loop) {
+          src.start(playAt, plan.bufferOffsetSec);
+          src.stop(endAt + 0.03);
+        } else {
+          src.start(playAt, plan.bufferOffsetSec, plan.playDurationSec);
+        }
+      } catch {
+        try {
+          src.start(playAt);
+        } catch {}
+      }
+      nodesToStop.push(src);
     }
-    nodesToStop.push(src);
   }
 
   return {
@@ -312,19 +647,30 @@ export function scheduleExtraAudioTracks(
           node.disconnect();
         } catch {}
       }
-      for (const gain of gainMap.values()) {
+      for (const gain of allGains) {
         try {
           gain.disconnect();
         } catch {}
       }
-      gainMap.clear();
+      trackGainMap.clear();
+      clipGainMap.clear();
     },
     updateTrackGain: (trackId: string, volumePct: number, muted: boolean) => {
-      const gain = gainMap.get(trackId);
+      const gain = trackGainMap.get(trackId);
       if (!gain) return;
-      const lvl = muted ? 0 : clampTrackVolumePct(volumePct) / 100;
+      const lvl = muted ? 0 : clampTrackVolumePct(volumePct, 100) / 100;
       try {
-        gain.gain.setTargetAtTime(lvl, ctx.currentTime, 0.04);
+        gain.gain.setTargetAtTime(lvl, ctx.currentTime, 0.03);
+      } catch {
+        gain.gain.value = lvl;
+      }
+    },
+    updateClipGain: (clipId: string, volumePct: number, muted: boolean) => {
+      const gain = clipGainMap.get(clipId);
+      if (!gain) return;
+      const lvl = muted ? 0 : clampTrackVolumePct(volumePct, 100) / 100;
+      try {
+        gain.gain.setTargetAtTime(lvl, ctx.currentTime, 0.03);
       } catch {
         gain.gain.value = lvl;
       }

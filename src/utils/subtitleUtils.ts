@@ -2461,8 +2461,9 @@ export function renderSubtitleOverlayOnCanvas(
   height: number
 ): void {
   const style = normalizeSubtitleStyle(rawStyle);
-  if (!style.enabled || !style.burnIntoExport || cues.length === 0) return;
-  const active = findActiveSubtitleCues(cues, currentTimeSec);
+  if (!style.enabled || !style.burnIntoExport || !Array.isArray(cues) || cues.length === 0) return;
+  const normalizedCues = sortAndNormalizeSubtitleCues(cues);
+  const active = findActiveSubtitleCues(normalizedCues, currentTimeSec);
   if (active.length === 0) return;
 
   const primaryCue = active[0];
@@ -2484,6 +2485,15 @@ export function renderSubtitleOverlayOnCanvas(
   const fontWeight = style.fontFamily === 'editorial' ? '600' : '700';
 
   ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  if ('filter' in ctx) ctx.filter = 'none';
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+  (ctx as unknown as { direction?: string }).direction = 'ltr';
   ctx.font = `${fontWeight} ${fontPx}px ${fontFamilyStr}`;
   ctx.textBaseline = 'middle';
 

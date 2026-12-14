@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  Bell,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -8,15 +10,18 @@ import {
   Layers,
   List,
   Loader2,
+  Music,
   Palette,
   Plus,
   Search,
   Shuffle,
   Sparkles,
+  Square,
   Star,
   Trash2,
   Upload,
   Video,
+  Volume2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -45,8 +50,22 @@ import {
   StudioColorPreset,
   buildPresetThumbnailCssFilter,
 } from '../../utils/studioColorGrading';
+import {
+  AMBIENT_SOUND_PRESETS,
+  AmbientSoundPresetId,
+  StudioExtraAudioTrack,
+} from '../../utils/studioAmbientAudio';
+import {
+  STUDIO_SFX_CATEGORIES,
+  STUDIO_SFX_PRESETS,
+  StudioSfxCategory,
+  StudioSfxId,
+  generateSfxWaveformPeaks,
+  previewSfxSound,
+  stopPreviewSfxSound,
+} from '../../utils/studioSoundEffects';
 
-export type StudioBottomBrowserTab = 'media' | 'effects' | 'transitions';
+export type StudioBottomBrowserTab = 'media' | 'audio' | 'effects' | 'transitions';
 
 export type StudioMediaFilterId =
   | 'all'
@@ -135,6 +154,27 @@ export interface StudioMediaBrowserPanelProps {
   customPresets: StudioColorPreset[];
   onApplyColorPreset: (preset: StudioColorPreset) => void;
   simStatus: 'idle' | 'loading' | 'playing' | 'paused' | 'ended';
+  // Multi-track Audio / 40 SFX Library
+  simTimeSec: number;
+  extraAudioTracks: StudioExtraAudioTrack[];
+  targetAudioTrackId: string | null;
+  onChangeTargetAudioTrackId: (id: string | null) => void;
+  onCreateNewAudioTrack: () => string;
+  onInsertSfxClip: (
+    trackId: string | null,
+    sfxId: StudioSfxId,
+    startSec: number,
+    durationSec?: number
+  ) => void;
+  onInsertAmbientClip: (
+    trackId: string | null,
+    presetId: AmbientSoundPresetId,
+    startSec: number,
+    durationSec?: number
+  ) => void;
+  onTriggerImportAudio: (trackId: string | null, startSec: number) => void;
+  extraAudioImportError?: string | null;
+  onClearExtraAudioImportError?: () => void;
 }
 
 export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = ({
@@ -190,15 +230,80 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   customPresets,
   onApplyColorPreset,
   simStatus,
+  simTimeSec,
+  extraAudioTracks,
+  targetAudioTrackId,
+  onChangeTargetAudioTrackId,
+  onCreateNewAudioTrack,
+  onInsertSfxClip,
+  onInsertAmbientClip,
+  onTriggerImportAudio,
+  extraAudioImportError,
+  onClearExtraAudioImportError,
 }) => {
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const toggleCategory = (id: string) =>
     setOpenCategory((prev) => (prev === id ? null : id));
 
+  const [sfxCategoryFilter, setSfxCategoryFilter] = useState<'all' | StudioSfxCategory>('all');
+  const [sfxSearchQuery, setSfxSearchQuery] = useState<string>('');
+  const [previewingSfxId, setPreviewingSfxId] = useState<StudioSfxId | null>(null);
+  const [insertStartSecInput, setInsertStartSecInput] = useState<string>('0');
+  const [syncInsertWithCursor, setSyncInsertWithCursor] = useState<boolean>(true);
+  const [customSfxDurationInput, setCustomSfxDurationInput] = useState<string>('');
+
+  useEffect(() => {
+    if (syncInsertWithCursor) {
+      setInsertStartSecInput(String(Number((simTimeSec || 0).toFixed(2))));
+    }
+  }, [simTimeSec, syncInsertWithCursor]);
+
   useEffect(() => {
     setOpenCategory(null);
   }, [browserTab, isQuizMode]);
+
+  useEffect(() => {
+    return () => {
+      stopPreviewSfxSound();
+    };
+  }, []);
+
+  const filteredSfxPresets = useMemo(() => {
+    const q = sfxSearchQuery.trim().toLowerCase();
+    return STUDIO_SFX_PRESETS.filter((item) => {
+      if (sfxCategoryFilter !== 'all' && item.category !== sfxCategoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.label.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q)
+      );
+    });
+  }, [sfxCategoryFilter, sfxSearchQuery]);
+
+  const sfxPeaksById = useMemo(() => {
+    const map = new Map<StudioSfxId, number[]>();
+    for (const item of STUDIO_SFX_PRESETS) {
+      map.set(item.id, generateSfxWaveformPeaks(item.id, 18));
+    }
+    return map;
+  }, []);
+
+  const resolvedInsertStartSec = useMemo(() => {
+    const n = Number(insertStartSecInput.replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(Math.max(0, totalDur - 0.15), Number(n.toFixed(2)));
+  }, [insertStartSecInput, totalDur]);
+
+  const resolvedCustomDurationSec = useMemo(() => {
+    const trimmed = customSfxDurationInput.trim();
+    if (!trimmed) return undefined;
+    const n = Number(trimmed.replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0.15) return undefined;
+    return Number(n.toFixed(2));
+  }, [customSfxDurationInput]);
 
   const allPresets = useMemo(
     () => [...STUDIO_COLOR_PRESETS, ...customPresets],
@@ -219,19 +324,20 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
 
   return (
     <div data-testid="studio-bg-section" className="space-y-3">
-      {/* Sub-Tabs Header: Médias / Animations / Transitions */}
-      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-full studio-well-inset text-[10.5px] font-bold">
+      {/* Sub-Tabs Header: Médias / Sons & SFX / Animations / Transitions */}
+      <div className="grid grid-cols-4 gap-1 p-0.5 rounded-full studio-well-inset text-[10px] font-bold">
         {[
           { id: 'media' as const, label: 'Médias' },
-          { id: 'effects' as const, label: 'Animations' },
-          { id: 'transitions' as const, label: 'Transitions' },
+          { id: 'audio' as const, label: 'Sons & SFX' },
+          { id: 'effects' as const, label: 'Anim.' },
+          { id: 'transitions' as const, label: 'Transit.' },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
             data-testid={`studio-bottom-tab-${t.id}`}
             onClick={() => onChangeBrowserTab(t.id)}
-            className={`h-7 px-2 rounded-full cursor-pointer transition-all truncate ${
+            className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
               browserTab === t.id
                 ? 'studio-pill-mint'
                 : 'text-[#4F5551] hover:text-[#1F2421]'
@@ -929,6 +1035,317 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
             </StudioCategoryBar>
           </div>
         ))}
+
+      {/* ==================== SUB-TAB: AUDIO / 40 SFX / DEVICE IMPORT ==================== */}
+      {browserTab === 'audio' && (
+        <div data-testid="studio-audio-browser-panel" className="space-y-3">
+          {/* Destination Track & Time Interval Placement Bar */}
+          <div className="rounded-2xl studio-input-inset p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Bell className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span className="text-[11px] font-bold text-[#1F2421] truncate">
+                  Placement sur la timeline
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="studio-audio-create-track-btn"
+                onClick={() => {
+                  const id = onCreateNewAudioTrack();
+                  onChangeTargetAudioTrackId(id);
+                }}
+                className="h-6 px-2 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>+ Piste</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              <label className="flex items-center justify-between gap-2 text-[10.5px]">
+                <span className="font-semibold text-[#4F5551] shrink-0">Piste cible</span>
+                <select
+                  data-testid="studio-audio-target-track-select"
+                  value={targetAudioTrackId || ''}
+                  onChange={(e) => onChangeTargetAudioTrackId(e.target.value || null)}
+                  className="flex-1 min-w-0 h-7 px-2 rounded-xl bg-white/90 ring-1 ring-[#C6C3BA] text-[10.5px] font-bold text-[#1F2421] cursor-pointer"
+                >
+                  <option value="">Nouvelle piste automatique</option>
+                  {extraAudioTracks.map((trk, idx) => (
+                    <option key={trk.id} value={trk.id}>
+                      A{idx + 2} • {trk.label} ({trk.clips.length} élém.)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
+                <label className="space-y-0.5 text-[10px]">
+                  <span className="font-semibold text-[#565C58] block">Début (s)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={Math.max(0, Number((totalDur - 0.15).toFixed(2)))}
+                    step={0.1}
+                    data-testid="studio-audio-insert-start-input"
+                    value={insertStartSecInput}
+                    onChange={(e) => {
+                      setSyncInsertWithCursor(false);
+                      setInsertStartSecInput(e.target.value);
+                    }}
+                    className="w-full h-7 px-2 rounded-xl bg-white/90 ring-1 ring-[#C6C3BA] text-[11px] font-mono font-bold tabular-nums text-[#1F2421]"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  data-testid="studio-audio-snap-cursor-btn"
+                  onClick={() => {
+                    setSyncInsertWithCursor(true);
+                    setInsertStartSecInput(String(Number((simTimeSec || 0).toFixed(2))));
+                  }}
+                  title="Caler sur la position actuelle de lecture"
+                  className={`h-7 px-2 rounded-xl text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer tabular-nums ${
+                    syncInsertWithCursor
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#3B82F6]/60'
+                      : 'studio-pill-raised text-[#4F5551]'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  <span>{formatTimeMMSS(simTimeSec)}</span>
+                </button>
+
+                <label className="space-y-0.5 text-[10px]">
+                  <span className="font-semibold text-[#565C58] block">Durée (s, opt.)</span>
+                  <input
+                    type="number"
+                    min={0.15}
+                    max={Math.max(1, Number(totalDur.toFixed(1)))}
+                    step={0.1}
+                    placeholder="Auto"
+                    data-testid="studio-audio-insert-dur-input"
+                    value={customSfxDurationInput}
+                    onChange={(e) => setCustomSfxDurationInput(e.target.value)}
+                    className="w-full h-7 px-2 rounded-xl bg-white/90 ring-1 ring-[#C6C3BA] text-[11px] font-mono font-bold tabular-nums text-[#1F2421] placeholder:text-[#888E89]"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="studio-audio-import-device-btn"
+              onClick={() => onTriggerImportAudio(targetAudioTrackId, resolvedInsertStartSec)}
+              className="w-full h-8 px-3 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Importer un son (PC / Téléphone : MP3, WAV, M4A, MP4…)</span>
+            </button>
+
+            {extraAudioImportError && (
+              <div className="rounded-xl bg-[#FEF2F2] border border-[#EF4444]/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px] text-[#991B1B]">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{extraAudioImportError}</span>
+                </span>
+                {onClearExtraAudioImportError && (
+                  <button
+                    type="button"
+                    onClick={onClearExtraAudioImportError}
+                    aria-label="Fermer l’erreur audio"
+                    className="w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 40 Attention-Grabbing Sound Effects */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-bold text-[#1F2421]">
+                40 bruits & sonnettes d’attention
+              </div>
+              <span className="text-[10px] font-mono font-bold text-[#1D4ED8] tabular-nums">
+                {filteredSfxPresets.length} / {STUDIO_SFX_PRESETS.length}
+              </span>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3 h-3 text-[#6D736E] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                data-testid="studio-sfx-search-input"
+                value={sfxSearchQuery}
+                onChange={(e) => setSfxSearchQuery(e.target.value)}
+                placeholder="Rechercher sonnette, alarme, cloche, ping, whoosh…"
+                className="w-full h-7 pl-7 pr-2.5 rounded-full studio-input-inset text-[11px] text-[#1F2421] placeholder:text-[#787E7A]"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {STUDIO_SFX_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  data-testid={`studio-sfx-cat-${cat.id}`}
+                  onClick={() => setSfxCategoryFilter(cat.id)}
+                  className={`h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-all ${
+                    sfxCategoryFilter === cat.id
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#3B82F6]/60'
+                      : 'bg-white/75 text-[#4F5551] ring-1 ring-[#D4D1C8] hover:bg-white'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              data-testid="studio-sfx-list"
+              className="space-y-1.5 max-h-[340px] overflow-y-auto no-scrollbar pr-0.5"
+            >
+              {filteredSfxPresets.length === 0 ? (
+                <div className="py-5 rounded-2xl studio-input-inset text-center text-[11px] text-[#565C58]">
+                  Aucun bruit trouvé pour cette recherche.
+                </div>
+              ) : (
+                filteredSfxPresets.map((sfx) => {
+                  const isPlayingPreview = previewingSfxId === sfx.id;
+                  const peaks = sfxPeaksById.get(sfx.id) || [];
+                  return (
+                    <div
+                      key={sfx.id}
+                      data-testid={`studio-sfx-item-${sfx.id}`}
+                      className={`rounded-xl p-2 flex items-center gap-2 transition-all ${
+                        isPlayingPreview
+                          ? 'bg-[#EFF6FF] ring-1 ring-[#3B82F6]'
+                          : 'bg-white/85 ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6]/60'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`studio-sfx-preview-${sfx.id}`}
+                        aria-label={isPlayingPreview ? `Arrêter ${sfx.label}` : `Écouter ${sfx.label}`}
+                        onClick={() => {
+                          if (isPlayingPreview) {
+                            stopPreviewSfxSound();
+                            setPreviewingSfxId(null);
+                            return;
+                          }
+                          setPreviewingSfxId(sfx.id);
+                          previewSfxSound(sfx.id, null, () => {
+                            setPreviewingSfxId((cur) => (cur === sfx.id ? null : cur));
+                          }).catch(() => setPreviewingSfxId(null));
+                        }}
+                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                          isPlayingPreview
+                            ? 'bg-[#2563EB] text-white'
+                            : 'studio-pill-raised text-[#1D4ED8]'
+                        }`}
+                      >
+                        {isPlayingPreview ? (
+                          <Square className="w-2.5 h-2.5 fill-current" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[11px] font-bold text-[#1F2421] truncate">
+                            {sfx.label}
+                          </span>
+                          <span className="text-[9.5px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
+                            {sfx.durationSec.toFixed(2)}s
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-[#565C58] truncate">
+                          {sfx.description}
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="mt-1 h-2.5 flex items-end gap-[2px] opacity-80"
+                        >
+                          {peaks.map((pk, idx) => (
+                            <span
+                              key={idx}
+                              className="flex-1 rounded-full bg-[#3B82F6]/70"
+                              style={{ height: `${Math.max(18, Math.round(pk * 100))}%` }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        data-testid={`studio-sfx-add-${sfx.id}`}
+                        onClick={() =>
+                          onInsertSfxClip(
+                            targetAudioTrackId,
+                            sfx.id,
+                            resolvedInsertStartSec,
+                            resolvedCustomDurationSec
+                          )
+                        }
+                        className="h-7 px-2.5 rounded-full studio-pill-mint text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Ajouter</span>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* 5 Ambient Continuous Soundscapes */}
+          <div className="space-y-1.5 pt-2 border-t border-[#D4D1C8]">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+              <Music className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <span>Ambiances continues ({AMBIENT_SOUND_PRESETS.length})</span>
+            </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {AMBIENT_SOUND_PRESETS.map((amb) => (
+                <div
+                  key={amb.id}
+                  data-testid={`studio-ambient-item-${amb.id}`}
+                  className="rounded-xl px-2.5 py-1.5 bg-white/80 ring-1 ring-[#D4D1C8] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-[#1F2421] truncate">
+                      {amb.label}
+                    </div>
+                    <div className="text-[9.5px] text-[#565C58] truncate">
+                      {amb.description}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`studio-ambient-add-${amb.id}`}
+                    onClick={() =>
+                      onInsertAmbientClip(
+                        targetAudioTrackId,
+                        amb.id,
+                        resolvedInsertStartSec,
+                        resolvedCustomDurationSec
+                      )
+                    }
+                    className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Ajouter</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== SUB-TAB: ANIMATIONS & QUICK LOOKS ==================== */}
       {browserTab === 'effects' && (

@@ -21,6 +21,7 @@ import {
   parseSubtitleFileContent,
   parseSubtitleTimestamp,
   refineSubtitleCuesWithVad,
+  renderSubtitleOverlayOnCanvas,
   resampleChannelArraysToMono16k,
   serializeSubtitlesToSrt,
   serializeSubtitlesToVtt,
@@ -472,3 +473,73 @@ test('Balanced subtitle splitting avoids 1-word orphans and balances multi-line 
   assert.ok(rows[0].length >= 2 && rows[1].length >= 2);
 });
 
+test('renderSubtitleOverlayOnCanvas burns visible cues onto dirty canvas contexts and honors default burnIntoExport', () => {
+  const drawnTexts: string[] = [];
+  let fillCalls = 0;
+  let saveDepth = 0;
+  const mockCtx = {
+    globalAlpha: 0.05,
+    globalCompositeOperation: 'multiply',
+    filter: 'blur(8px)',
+    shadowColor: '#ff0000',
+    shadowBlur: 20,
+    shadowOffsetX: 5,
+    shadowOffsetY: 5,
+    font: '',
+    textBaseline: 'alphabetic',
+    textAlign: 'start',
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    lineJoin: 'miter',
+    miterLimit: 10,
+    save() {
+      saveDepth++;
+    },
+    restore() {
+      saveDepth--;
+    },
+    beginPath() {},
+    rect() {},
+    roundRect() {},
+    fill() {
+      fillCalls++;
+    },
+    stroke() {},
+    clip() {},
+    translate() {},
+    scale() {},
+    setLineDash() {},
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+    measureText(txt: string) {
+      return { width: txt.length * 10 };
+    },
+    strokeText() {},
+    fillText(txt: string) {
+      drawnTexts.push(txt);
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  const partialStyle = normalizeSubtitleStyle({
+    enabled: true,
+    templateId: 'classic_cinema',
+  });
+  assert.equal(partialStyle.burnIntoExport, true);
+
+  renderSubtitleOverlayOnCanvas(
+    mockCtx,
+    [{ id: 'c1', startSec: 1.0, endSec: 3.5, text: 'Rappel précieux sur la patience' }],
+    1.8,
+    partialStyle,
+    1080,
+    1920
+  );
+
+  assert.equal(saveDepth, 0);
+  assert.ok(fillCalls >= 1);
+  assert.ok(drawnTexts.length >= 4);
+  assert.ok(drawnTexts.join(' ').includes('Rappel'));
+  assert.ok(drawnTexts.join(' ').includes('patience'));
+});

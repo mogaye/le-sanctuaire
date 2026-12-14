@@ -75,7 +75,9 @@ import {
 import {
   SubtitleCue,
   SubtitleStyleConfig,
+  normalizeSubtitleStyle,
   renderSubtitleOverlayOnCanvas,
+  sortAndNormalizeSubtitleCues,
 } from './subtitleUtils';
 import type { StudioColorGradingConfig } from './studioColorGrading';
 import type { SerializedExtraAudioTrack } from './studioAmbientAudio';
@@ -1278,11 +1280,16 @@ export async function startBackgroundVideoExport(
           }
         : undefined;
 
+    const normalizedSubtitleStyle = params.subtitleStyle
+      ? normalizeSubtitleStyle(params.subtitleStyle)
+      : null;
+    const normalizedSubtitleCues = Array.isArray(params.subtitleCues)
+      ? sortAndNormalizeSubtitleCues(params.subtitleCues)
+      : [];
     const shouldBurnSubtitles = Boolean(
-      params.subtitleCues &&
-        params.subtitleCues.length > 0 &&
-        params.subtitleStyle?.enabled &&
-        params.subtitleStyle?.burnIntoExport
+      normalizedSubtitleCues.length > 0 &&
+        normalizedSubtitleStyle?.enabled &&
+        normalizedSubtitleStyle?.burnIntoExport
     );
 
     const customRenderFrameFn = shouldBurnSubtitles
@@ -1298,9 +1305,9 @@ export async function startBackgroundVideoExport(
           }
           renderSubtitleOverlayOnCanvas(
             targetCtx,
-            params.subtitleCues!,
+            normalizedSubtitleCues,
             tSec,
-            params.subtitleStyle!,
+            normalizedSubtitleStyle!,
             effectiveOpts.width,
             effectiveOpts.height
           );

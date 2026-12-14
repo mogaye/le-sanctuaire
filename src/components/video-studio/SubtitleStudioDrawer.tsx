@@ -1367,12 +1367,13 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
               <button
                 type="button"
                 aria-pressed={style.burnIntoExport}
+                title="Active ou désactive l'incrustation des sous-titres dans le fichier MP4 téléchargé"
                 onClick={() => onChangeStyle({ burnIntoExport: !style.burnIntoExport })}
                 className={`h-6 px-2.5 rounded-full text-[10px] font-bold cursor-pointer transition-all ${
-                  style.burnIntoExport ? 'studio-pill-mint' : 'studio-pill-raised text-[#565C58]'
+                  style.burnIntoExport ? 'studio-pill-mint' : 'studio-pill-raised text-[#991B1B]'
                 }`}
               >
-                {style.burnIntoExport ? 'Inclus dans MP4' : 'Aperçu seul'}
+                {style.burnIntoExport ? 'Inclus dans MP4 ✓' : 'Exclus du MP4 (Aperçu seul)'}
               </button>
             </div>
 

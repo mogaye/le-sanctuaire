@@ -180,6 +180,7 @@ import {
   extract16kSlicesFromDecodedSequence,
   extractRecognizedWordsFromCues,
   normalizeSubtitleStyle,
+  sortAndNormalizeSubtitleCues,
 } from '../utils/subtitleUtils';
 import {
   WhisperQualityPreset,
@@ -201,16 +202,25 @@ import {
 import {
   AmbientSoundPresetId,
   ExtraAudioPlaybackController,
+  StudioAudioClip,
   StudioExtraAudioTrack,
+  computeExtraAudioSignature,
+  createClipFromAmbientPreset,
+  createClipFromCustomAudio,
+  createClipFromSfx,
   getAmbientPresetLabel,
+  normalizeClipTiming,
   scheduleExtraAudioTracks,
+  serializeExtraAudioTrack,
 } from '../utils/studioAmbientAudio';
+import { StudioSfxId, stopPreviewSfxSound } from '../utils/studioSoundEffects';
 import { StudioTopBar } from './video-studio/StudioTopBar';
 import {
   StudioLeftToolId,
   StudioLeftToolRail,
 } from './video-studio/StudioLeftToolRail';
 import {
+  SelectedAudioClipRef,
   StudioBottomTimelineDock,
   StudioOptionalTimelineTracks,
 } from './video-studio/StudioBottomTimelineDock';
@@ -414,7 +424,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && parsed.style) {
-          return { ...DEFAULT_SUBTITLE_STYLE, ...parsed.style };
+          return normalizeSubtitleStyle({
+            ...DEFAULT_SUBTITLE_STYLE,
+            ...parsed.style,
+            burnIntoExport: true,
+          });
         }
       }
     } catch {}
@@ -497,6 +511,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [audioVolumePct, setAudioVolumePct] = useState<number>(100);
   const [quranTimelinePeaks, setQuranTimelinePeaks] = useState<number[]>([]);
   const [extraAudioTracks, setExtraAudioTracks] = useState<StudioExtraAudioTrack[]>([]);
+  const [selectedAudioClip, setSelectedAudioClip] = useState<SelectedAudioClipRef | null>(null);
+  const [targetAudioTrackId, setTargetAudioTrackId] = useState<string | null>(null);
+  const [extraAudioImportError, setExtraAudioImportError] = useState<string | null>(null);
   const [optionalTimelineTracks, setOptionalTimelineTracks] =
     useState<StudioOptionalTimelineTracks>({
       textOverlay: false,
@@ -726,6 +743,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   extraAudioTracksRef.current = extraAudioTracks;
   const extraAudioFileInputRef = useRef<HTMLInputElement | null>(null);
   const extraAudioTargetTrackIdRef = useRef<string | null>(null);
+  const pendingAudioImportStartSecRef = useRef<number | null>(null);
   const decodedBuffersRef = useRef<DecodedVerseBuffer[]>([]);
   const decodedSimKeyRef = useRef<string>('');
   const playbackHandleRef = useRef<ScheduledPlaybackHandle | null>(null);
@@ -1811,6 +1829,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setActiveTab('style_bg');
         setRightTab('media');
         setBottomBrowserTab('media');
+      } else if (tool === 'audio') {
+        setActiveTab('style_bg');
+        setRightTab('media');
+        setBottomBrowserTab('audio');
       } else if (tool === 'layers') {
         setActiveTab('style_bg');
         setRightTab('layers');
@@ -2245,21 +2267,34 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         : activeVoiceAudio?.id || 'voice_default';
     }
     if (isQuizMode) return 'quiz';
-    if (activeCustomMedia?.kind === 'video') return `video_${activeCustomMedia.id}`;
     return 'quran';
   }, [
     isVoiceNoteMode,
     isVoiceNoteQuranSource,
     activeVoiceAudio?.id,
     isQuizMode,
+  ]);
+
+  const activeSubtitleCues = useMemo(() => {
+    const primary = subtitleCuesByKey[activeSubtitleTrackKey];
+    if (Array.isArray(primary) && primary.length > 0) {
+      return primary;
+    }
+    if (!isVoiceNoteMode && !isQuizMode && activeCustomMedia?.kind === 'video') {
+      const legacy = subtitleCuesByKey[`video_${activeCustomMedia.id}`];
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        return legacy;
+      }
+    }
+    return primary || [];
+  }, [
+    subtitleCuesByKey,
+    activeSubtitleTrackKey,
+    isVoiceNoteMode,
+    isQuizMode,
     activeCustomMedia?.id,
     activeCustomMedia?.kind,
   ]);
-
-  const activeSubtitleCues = useMemo(
-    () => subtitleCuesByKey[activeSubtitleTrackKey] || [],
-    [subtitleCuesByKey, activeSubtitleTrackKey]
-  );
 
   useEffect(() => {
     try {
@@ -2275,24 +2310,46 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const handleUpdateActiveSubtitleCues = useCallback(
     (nextCues: SubtitleCue[]) => {
+      const normalized = sortAndNormalizeSubtitleCues(nextCues);
       setSubtitleCuesByKey((prev) => ({
         ...prev,
-        [activeSubtitleTrackKey]: nextCues,
+        [activeSubtitleTrackKey]: normalized,
       }));
+      if (normalized.length > 0) {
+        setSubtitleStyle((prev) => {
+          if (prev.enabled && prev.burnIntoExport) return prev;
+          return normalizeSubtitleStyle({
+            ...prev,
+            enabled: true,
+            burnIntoExport: true,
+          });
+        });
+      }
     },
     [activeSubtitleTrackKey]
   );
 
   const handleUpdateSubtitleStyle = useCallback((patch: Partial<SubtitleStyleConfig>) => {
-    setSubtitleStyle((prev) => ({ ...prev, ...patch }));
+    setSubtitleStyle((prev) =>
+      normalizeSubtitleStyle({
+        ...prev,
+        ...patch,
+        burnIntoExport:
+          patch.burnIntoExport !== undefined
+            ? patch.burnIntoExport
+            : patch.enabled === true
+            ? true
+            : prev.burnIntoExport,
+      })
+    );
   }, []);
 
   const subtitleSignature = useMemo(() => {
-    if (!subtitleStyle.enabled || !subtitleStyle.burnIntoExport || activeSubtitleCues.length === 0) {
-      return 'sub0';
-    }
     const normSub = normalizeSubtitleStyle(subtitleStyle);
+    const cues = sortAndNormalizeSubtitleCues(activeSubtitleCues);
     return [
+      normSub.enabled ? 'en1' : 'en0',
+      normSub.burnIntoExport ? 'burn1' : 'burn0',
       normSub.templateId,
       normSub.fontFamily,
       normSub.animationStyle,
@@ -2304,7 +2361,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       normSub.fontSize,
       normSub.contrast,
       normSub.position,
-      ...activeSubtitleCues.map((c) => `${c.startSec}-${c.endSec}:${c.text}`),
+      `n${cues.length}`,
+      ...cues.map(
+        (c) =>
+          `${c.startSec}-${c.endSec}:${c.text}:${
+            Array.isArray(c.words) ? c.words.length : 0
+          }`
+      ),
     ].join('|');
   }, [subtitleStyle, activeSubtitleCues]);
 
@@ -3082,18 +3145,37 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   }, []);
 
   const handleAddExtraAudioTrack = useCallback(
-    (presetId: AmbientSoundPresetId = 'rain_soft') => {
+    (
+      presetId: AmbientSoundPresetId = 'rain_soft',
+      options?: { empty?: boolean }
+    ): string => {
       const id = `extra-audio-${Date.now().toString(36)}-${Math.random()
         .toString(36)
         .slice(2, 6)}`;
-      const newTrack: StudioExtraAudioTrack = {
-        id,
-        label: getAmbientPresetLabel(presetId),
-        presetId,
-        volumePct: 22,
-        muted: false,
-      };
-      setExtraAudioTracks((prev) => [...prev, newTrack]);
+      const tlDur = Math.max(4, simTimelineRef.current?.totalDurationSec || 12);
+      const initialClips: StudioAudioClip[] = options?.empty
+        ? []
+        : [createClipFromAmbientPreset(presetId, 0, tlDur, 35)];
+
+      setExtraAudioTracks((prev) => {
+        const trackNum = prev.length + 1;
+        const newTrack: StudioExtraAudioTrack = {
+          id,
+          label: options?.empty
+            ? `Piste ${trackNum}`
+            : getAmbientPresetLabel(presetId),
+          presetId,
+          volumePct: 100,
+          muted: false,
+          clips: initialClips,
+        };
+        return [...prev, newTrack];
+      });
+      setTargetAudioTrackId(id);
+      if (initialClips[0]) {
+        setSelectedAudioClip({ trackId: id, clipId: initialClips[0].id });
+      }
+      return id;
     },
     []
   );
@@ -3119,66 +3201,295 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const handleRemoveExtraAudioTrack = useCallback((trackId: string) => {
     extraAudioControllerRef.current?.updateTrackGain(trackId, 0, true);
     setExtraAudioTracks((prev) => prev.filter((t) => t.id !== trackId));
+    setSelectedAudioClip((sel) => (sel?.trackId === trackId ? null : sel));
+    setTargetAudioTrackId((cur) => (cur === trackId ? null : cur));
   }, []);
 
-  const handleImportAudioForTrack = useCallback((trackId: string) => {
-    extraAudioTargetTrackIdRef.current = trackId;
-    if (extraAudioFileInputRef.current) {
-      extraAudioFileInputRef.current.value = '';
-      extraAudioFileInputRef.current.click();
+  const appendClipToTrackOrNew = useCallback(
+    (trackId: string | null, clip: StudioAudioClip, preferredTrackLabel?: string) => {
+      const existingTracks = extraAudioTracksRef.current;
+      const targetExists = Boolean(trackId && existingTracks.some((t) => t.id === trackId));
+      const resolvedTrackId = targetExists && trackId
+        ? trackId
+        : `extra-audio-${Date.now().toString(36)}-${Math.random()
+            .toString(36)
+            .slice(2, 6)}`;
+
+      setExtraAudioTracks((prev) => {
+        if (prev.some((t) => t.id === resolvedTrackId)) {
+          return prev.map((t) =>
+            t.id === resolvedTrackId
+              ? {
+                  ...t,
+                  muted: false,
+                  clips: [...(t.clips || []), clip],
+                }
+              : t
+          );
+        }
+        const trackNum = prev.length + 1;
+        const newTrack: StudioExtraAudioTrack = {
+          id: resolvedTrackId,
+          label: preferredTrackLabel || `Piste ${trackNum}`,
+          presetId: clip.presetId || 'custom',
+          volumePct: 100,
+          muted: false,
+          clips: [clip],
+        };
+        return [...prev, newTrack];
+      });
+
+      setTargetAudioTrackId(resolvedTrackId);
+      setSelectedAudioClip({ trackId: resolvedTrackId, clipId: clip.id });
+    },
+    []
+  );
+
+  const handleInsertSfxClip = useCallback(
+    (
+      trackId: string | null,
+      sfxId: StudioSfxId,
+      startSec: number,
+      durationSec?: number
+    ) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      const baseClip = createClipFromSfx(sfxId, startSec, 85, tlDur);
+      const finalClip =
+        typeof durationSec === 'number' && durationSec >= 0.15
+          ? normalizeClipTiming({ ...baseClip, durationSec }, tlDur)
+          : baseClip;
+      appendClipToTrackOrNew(trackId, finalClip, `Bruits & SFX`);
+    },
+    [appendClipToTrackOrNew]
+  );
+
+  const handleInsertAmbientClip = useCallback(
+    (
+      trackId: string | null,
+      presetId: AmbientSoundPresetId,
+      startSec: number,
+      durationSec?: number
+    ) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      const defaultDur = Math.max(1.5, Math.min(12, Math.max(0.5, tlDur - startSec)));
+      const rawClip = createClipFromAmbientPreset(
+        presetId,
+        startSec,
+        typeof durationSec === 'number' && durationSec >= 0.15 ? durationSec : defaultDur,
+        35
+      );
+      const finalClip = normalizeClipTiming(rawClip, tlDur);
+      appendClipToTrackOrNew(trackId, finalClip, getAmbientPresetLabel(presetId));
+    },
+    [appendClipToTrackOrNew]
+  );
+
+  const handleUpdateAudioClip = useCallback(
+    (trackId: string, clipId: string, patch: Partial<StudioAudioClip>) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      setExtraAudioTracks((prev) =>
+        prev.map((t) => {
+          if (t.id !== trackId) return t;
+          return {
+            ...t,
+            clips: (t.clips || []).map((c) => {
+              if (c.id !== clipId) return c;
+              const merged = normalizeClipTiming({ ...c, ...patch }, tlDur);
+              extraAudioControllerRef.current?.updateClipGain(
+                clipId,
+                merged.volumePct,
+                merged.muted || t.muted
+              );
+              return merged;
+            }),
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const handleDuplicateAudioClip = useCallback((trackId: string, clipId: string) => {
+    const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+    let createdClipId: string | null = null;
+    setExtraAudioTracks((prev) =>
+      prev.map((t) => {
+        if (t.id !== trackId) return t;
+        const orig = (t.clips || []).find((c) => c.id === clipId);
+        if (!orig) return t;
+        const nextStart =
+          orig.startSec + orig.durationSec + 0.15 <= tlDur
+            ? orig.startSec + orig.durationSec
+            : Math.max(0, orig.startSec);
+        const dup = normalizeClipTiming(
+          {
+            ...orig,
+            id: `dup_${Date.now().toString(36)}_${Math.random()
+              .toString(36)
+              .slice(2, 6)}`,
+            startSec: nextStart,
+          },
+          tlDur
+        );
+        createdClipId = dup.id;
+        return {
+          ...t,
+          clips: [...(t.clips || []), dup],
+        };
+      })
+    );
+    if (createdClipId) {
+      setSelectedAudioClip({ trackId, clipId: createdClipId });
     }
   }, []);
 
-  const handleExtraTrackAudioFileSelected = useCallback(
-    async (ev: React.ChangeEvent<HTMLInputElement>) => {
-      const file = ev.target.files?.[0];
-      const targetId = extraAudioTargetTrackIdRef.current;
-      extraAudioTargetTrackIdRef.current = null;
-      if (!file || !targetId) return;
+  const handleRemoveAudioClip = useCallback((trackId: string, clipId: string) => {
+    extraAudioControllerRef.current?.updateClipGain(clipId, 0, true);
+    setExtraAudioTracks((prev) =>
+      prev.map((t) =>
+        t.id === trackId
+          ? { ...t, clips: (t.clips || []).filter((c) => c.id !== clipId) }
+          : t
+      )
+    );
+    setSelectedAudioClip((sel) =>
+      sel && sel.trackId === trackId && sel.clipId === clipId ? null : sel
+    );
+  }, []);
 
-      try {
-        const AudioContextCtor =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        if (!AudioContextCtor) return;
-        const ctx =
-          audioCtxRef.current && audioCtxRef.current.state !== 'closed'
-            ? audioCtxRef.current
-            : new AudioContextCtor();
-        const arrayBuf = await file.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-        const cloned = cloneAudioBufferChannels(decoded);
-        const peaks = extractWaveformPeaksFromAudioBuffer(decoded, 72);
-        const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 26) || 'Audio';
-
-        setExtraAudioTracks((prev) =>
-          prev.map((t) =>
-            t.id === targetId
-              ? {
-                  ...t,
-                  presetId: 'custom',
-                  label: cleanName,
-                  customAudioName: cleanName,
-                  customChannels: cloned.channels,
-                  customSampleRate: cloned.sampleRate,
-                  customPeaks: peaks,
-                  muted: false,
-                }
-              : t
-          )
-        );
-      } catch {
-        // Ignore invalid audio files quietly
+  const handleImportAudioForTrack = useCallback(
+    (trackId?: string, startSec?: number) => {
+      extraAudioTargetTrackIdRef.current = trackId || null;
+      pendingAudioImportStartSecRef.current =
+        typeof startSec === 'number' && Number.isFinite(startSec)
+          ? Math.max(0, startSec)
+          : null;
+      setExtraAudioImportError(null);
+      if (extraAudioFileInputRef.current) {
+        extraAudioFileInputRef.current.value = '';
+        extraAudioFileInputRef.current.click();
       }
     },
     []
+  );
+
+  const handleExtraTrackAudioFileSelected = useCallback(
+    async (ev: React.ChangeEvent<HTMLInputElement>) => {
+      const files: File[] = ev.target.files ? Array.from(ev.target.files) : [];
+      const targetId = extraAudioTargetTrackIdRef.current;
+      const requestedStart = pendingAudioImportStartSecRef.current;
+      extraAudioTargetTrackIdRef.current = null;
+      pendingAudioImportStartSecRef.current = null;
+      if (files.length === 0) return;
+
+      const AudioContextCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioContextCtor) {
+        setExtraAudioImportError('Décodeur audio indisponible sur ce navigateur.');
+        return;
+      }
+
+      const ctx =
+        audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+          ? audioCtxRef.current
+          : new AudioContextCtor();
+      const shouldCloseTempCtx = ctx !== audioCtxRef.current;
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      let cursorSec =
+        typeof requestedStart === 'number'
+          ? Math.min(Math.max(0, tlDur - 0.2), requestedStart)
+          : Math.min(Math.max(0, tlDur - 0.2), simTimeSec || 0);
+
+      let resolvedTrackId: string | null =
+        targetId && extraAudioTracksRef.current.some((t) => t.id === targetId)
+          ? targetId
+          : null;
+      const failedNames: string[] = [];
+
+      try {
+        for (const file of files) {
+          try {
+            const arrayBuf = await file.arrayBuffer();
+            const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+            const cloned = cloneAudioBufferChannels(decoded);
+            const peaks = extractWaveformPeaksFromAudioBuffer(decoded, 48);
+            const cleanName =
+              file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || 'Audio importé';
+            const newClip = createClipFromCustomAudio(
+              cleanName,
+              cloned.channels,
+              cloned.sampleRate,
+              peaks,
+              cursorSec,
+              tlDur,
+              90
+            );
+
+            if (!resolvedTrackId) {
+              resolvedTrackId = `extra-audio-${Date.now().toString(36)}-${Math.random()
+                .toString(36)
+                .slice(2, 6)}`;
+            }
+            const destId = resolvedTrackId;
+            setExtraAudioTracks((prev) => {
+              if (prev.some((t) => t.id === destId)) {
+                return prev.map((t) =>
+                  t.id === destId
+                    ? {
+                        ...t,
+                        muted: false,
+                        clips: [...(t.clips || []), newClip],
+                      }
+                    : t
+                );
+              }
+              const trackNum = prev.length + 1;
+              return [
+                ...prev,
+                {
+                  id: destId,
+                  label: cleanName || `Piste ${trackNum}`,
+                  presetId: 'custom',
+                  volumePct: 100,
+                  muted: false,
+                  clips: [newClip],
+                },
+              ];
+            });
+            setTargetAudioTrackId(destId);
+            setSelectedAudioClip({ trackId: destId, clipId: newClip.id });
+            cursorSec = Math.min(
+              Math.max(0, tlDur - 0.2),
+              newClip.startSec + newClip.durationSec
+            );
+          } catch {
+            failedNames.push(file.name);
+          }
+        }
+      } finally {
+        if (shouldCloseTempCtx) {
+          ctx.close().catch(() => {});
+        }
+      }
+
+      if (failedNames.length > 0) {
+        setExtraAudioImportError(
+          `Impossible de lire : ${failedNames.join(', ')}. Essayez MP3, WAV, M4A, AAC, OGG ou MP4.`
+        );
+      } else {
+        setExtraAudioImportError(null);
+      }
+    },
+    [simTimeSec]
   );
 
   // Stops ONLY inline preview simulation when closing/unmounting Studio;
   // background downloads intentionally keep running across site navigation.
   const stopAllMedia = useCallback(() => {
     stopSimulationPlayback();
+    stopPreviewSfxSound();
     stopNarrationPreviewAudio();
     setPreviewingNarrationId(null);
     if (audioCtxRef.current) {
@@ -3202,9 +3513,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     }
   }, [audioMuted, audioVolumePct]);
 
-  const extraAudioStructureKey = extraAudioTracks
-    .map((t) => `${t.id}:${t.presetId}:${t.customAudioName || ''}`)
+  const extraAudioScheduleKey = extraAudioTracks
+    .map((t) => {
+      const clipParts = (t.clips || [])
+        .map(
+          (c) =>
+            `${c.id}:${c.kind}:${c.presetId || c.sfxId || c.label}:${c.startSec.toFixed(2)}-${c.durationSec.toFixed(2)}@${c.trimStartSec.toFixed(2)}:${c.loop ? 1 : 0}`
+        )
+        .join(',');
+      return `${t.id}:${t.presetId}:${t.customAudioName || ''}[${clipParts}]`;
+    })
     .join('|');
+
+  const extraAudioSignature = useMemo(
+    () => computeExtraAudioSignature(extraAudioTracks),
+    [extraAudioTracks]
+  );
 
   useEffect(() => {
     if (simStatus !== 'playing') return;
@@ -3224,19 +3548,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     );
     extraAudioControllerRef.current = scheduleExtraAudioTracks(
       ctx,
-      extraAudioTracksRef.current.map((t) => ({
-        id: t.id,
-        presetId: t.presetId,
-        volumePct: t.volumePct,
-        muted: t.muted,
-        channels: t.customChannels,
-        sampleRate: t.customSampleRate,
-      })),
+      extraAudioTracksRef.current.map(serializeExtraAudioTrack),
       gain,
       tl.totalDurationSec,
       elapsed
     );
-  }, [extraAudioStructureKey, simStatus]);
+  }, [extraAudioScheduleKey, simStatus]);
 
   // Reset audio cache & simulation position when sequence/quiz or reciter changes
   useEffect(() => {
@@ -3383,9 +3700,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         customOverlayPosition,
         customOverlayDiscretion,
         subtitleSignature,
+        extraAudioSignature,
       ].join('|'),
     [
       currentSimKey,
+      contentMode,
+      voiceNoteSignature,
       videoFormatId,
       videoQualityId,
       bgId,
@@ -3427,15 +3747,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayPosition,
       customOverlayDiscretion,
       subtitleSignature,
+      extraAudioSignature,
     ]
   );
 
-  // Invalidate a previously completed export only when user modifies settings in-studio
+  // Invalidate any previously built download whenever any video setting changes
   useEffect(() => {
-    if (
-      prevConfigSignatureRef.current !== null &&
-      prevConfigSignatureRef.current !== configSignature
-    ) {
+    if (prevConfigSignatureRef.current !== configSignature) {
       invalidateReadyBackgroundExportIfMatches(configSignature);
     }
     prevConfigSignatureRef.current = configSignature;
@@ -3805,14 +4123,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       if (extraAudioTracksRef.current.length > 0) {
         extraAudioControllerRef.current = scheduleExtraAudioTracks(
           ctx,
-          extraAudioTracksRef.current.map((t) => ({
-            id: t.id,
-            presetId: t.presetId,
-            volumePct: t.volumePct,
-            muted: t.muted,
-            channels: t.customChannels,
-            sampleRate: t.customSampleRate,
-          })),
+          extraAudioTracksRef.current.map(serializeExtraAudioTrack),
           gainTarget,
           exactTimeline.totalDurationSec,
           offsetSec
@@ -4361,19 +4672,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       customOverlayMode: !isVoiceNoteMode && !isQuizMode ? customOverlayMode : undefined,
       customOverlayPosition: !isVoiceNoteMode && !isQuizMode ? customOverlayPosition : undefined,
       customOverlayDiscretion: !isVoiceNoteMode && !isQuizMode ? customOverlayDiscretion : undefined,
-      subtitleCues: activeSubtitleCues,
-      subtitleStyle,
+      subtitleCues: sortAndNormalizeSubtitleCues(activeSubtitleCues),
+      subtitleStyle: normalizeSubtitleStyle(subtitleStyle),
       extraAudioTracks: extraAudioTracks
-        .filter((t) => !t.muted && t.volumePct > 0)
-        .map((t) => ({
-          id: t.id,
-          label: t.label,
-          presetId: t.presetId,
-          volumePct: t.volumePct,
-          muted: t.muted,
-          channels: t.customChannels,
-          sampleRate: t.customSampleRate,
-        })),
+        .filter(
+          (t) =>
+            !t.muted &&
+            t.volumePct > 0 &&
+            (t.clips && t.clips.length > 0
+              ? t.clips.some((c) => !c.muted && c.volumePct > 0)
+              : true)
+        )
+        .map(serializeExtraAudioTrack),
     });
   };
 
@@ -4410,6 +4720,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         const k = ev.key.toLowerCase();
         if (k === 'v') handleSelectLeftTool('content');
         else if (k === 'm') handleSelectLeftTool('media');
+        else if (k === 'a') handleSelectLeftTool('audio');
         else if (k === 'l') handleSelectLeftTool('layers');
         else if (k === 'c') handleSelectLeftTool('color');
         else if (k === 'f' || k === 't') handleSelectLeftTool('effects');
@@ -4494,7 +4805,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       <input
         ref={extraAudioFileInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg"
+        multiple
+        accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,.webm,.mp4,.mov"
         data-testid="studio-extra-audio-file-input"
         onChange={handleExtraTrackAudioFileSelected}
         className="hidden"
@@ -4722,10 +5034,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             isQuizMode={isQuizMode}
             isVoiceNoteMode={isVoiceNoteMode}
             extraAudioTracks={extraAudioTracks}
+            selectedAudioClip={selectedAudioClip}
+            onSelectAudioClip={setSelectedAudioClip}
             onAddExtraAudioTrack={handleAddExtraAudioTrack}
             onUpdateExtraAudioTrack={handleUpdateExtraAudioTrack}
             onRemoveExtraAudioTrack={handleRemoveExtraAudioTrack}
             onImportAudioForTrack={handleImportAudioForTrack}
+            onUpdateAudioClip={handleUpdateAudioClip}
+            onDuplicateAudioClip={handleDuplicateAudioClip}
+            onRemoveAudioClip={handleRemoveAudioClip}
+            onOpenAudioLibrary={(trackId) => {
+              if (trackId) setTargetAudioTrackId(trackId);
+              setIsInspectorCollapsed(false);
+              setRightTab('media');
+              setBottomBrowserTab('audio');
+              setLeftTool('audio');
+            }}
             optionalTracks={optionalTimelineTracks}
             onToggleOptionalTrack={(key, visible) =>
               setOptionalTimelineTracks((prev) => ({
@@ -4779,6 +5103,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   ? 'transitions'
                   : bottomBrowserTab === 'effects'
                   ? 'animations'
+                  : bottomBrowserTab === 'audio'
+                  ? 'audio'
                   : 'media'
               );
             } else if (t === 'adjustments') {
@@ -5008,6 +5334,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             setBottomBrowserTab('media');
             setLeftTool('media');
           }}
+          onJumpToAudio={() => {
+            setIsInspectorCollapsed(false);
+            setRightTab('media');
+            setBottomBrowserTab('audio');
+            setLeftTool('audio');
+          }}
           mediaBrowserProps={{
             browserTab: bottomBrowserTab,
             onChangeBrowserTab: (bt) => {
@@ -5017,6 +5349,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   ? 'transitions'
                   : bt === 'effects'
                   ? 'animations'
+                  : bt === 'audio'
+                  ? 'audio'
                   : 'media'
               );
             },
@@ -5101,6 +5435,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             customPresets: customColorPresets,
             onApplyColorPreset: handleApplyColorPreset,
             simStatus,
+            simTimeSec,
+            extraAudioTracks,
+            targetAudioTrackId,
+            onChangeTargetAudioTrackId: setTargetAudioTrackId,
+            onCreateNewAudioTrack: () => handleAddExtraAudioTrack('rain_soft', { empty: true }),
+            onInsertSfxClip: handleInsertSfxClip,
+            onInsertAmbientClip: handleInsertAmbientClip,
+            onTriggerImportAudio: handleImportAudioForTrack,
+            extraAudioImportError,
+            onClearExtraAudioImportError: () => setExtraAudioImportError(null),
           }}
         />
       </div>

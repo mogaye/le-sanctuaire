@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import {
   AMBIENT_SOUND_PRESETS,
   clampTrackVolumePct,
+  computeClipSchedulePlan,
+  computeExtraAudioSignature,
+  createClipFromAmbientPreset,
+  createClipFromCustomAudio,
+  createClipFromSfx,
   generateAmbientLoopSamples,
   generateAmbientTrackWaveformPeaks,
   getAmbientPresetLabel,
+  normalizeClipTiming,
 } from './studioAmbientAudio';
 
 describe('studioAmbientAudio', () => {
@@ -44,5 +50,71 @@ describe('studioAmbientAudio', () => {
     for (const p of peaks) {
       assert.ok(p >= 0 && p <= 1);
     }
+  });
+
+  it('supports multi-clip interval timing, clamping, looping, and seek scheduling', () => {
+    const sfxClip = createClipFromSfx('sfx_vintage_alarm_bell', 3.5, 90, 20);
+    assert.equal(sfxClip.startSec, 3.5);
+    assert.equal(sfxClip.loop, false);
+    assert.equal(sfxClip.kind, 'sfx');
+
+    // Non-looping clip starting in the future
+    const futurePlan = computeClipSchedulePlan(sfxClip, 1.25, 20, 1.0);
+    assert.ok(futurePlan);
+    assert.equal(futurePlan!.delayFromNowSec, 2.5);
+    assert.equal(futurePlan!.bufferOffsetSec, 0);
+    assert.equal(futurePlan!.playDurationSec, 1.25);
+    assert.equal(futurePlan!.loop, false);
+
+    // Seeking into the middle of the clip
+    const midSeekPlan = computeClipSchedulePlan(sfxClip, 1.25, 20, 4.0);
+    assert.ok(midSeekPlan);
+    assert.equal(midSeekPlan!.delayFromNowSec, 0);
+    assert.equal(midSeekPlan!.bufferOffsetSec, 0.5);
+    assert.equal(midSeekPlan!.playDurationSec, 0.75);
+
+    // Seeking past the clip end skips scheduling
+    assert.equal(computeClipSchedulePlan(sfxClip, 1.25, 20, 5.0), null);
+
+    // Shortened non-looping clip respects user-configured clip length
+    const trimmed = normalizeClipTiming({ ...sfxClip, durationSec: 0.45 }, 20);
+    const trimmedPlan = computeClipSchedulePlan(trimmed, 1.25, 20, 0);
+    assert.ok(trimmedPlan);
+    assert.equal(trimmedPlan!.playDurationSec, 0.45);
+
+    // Looping ambient clip spans custom interval accurately
+    const ambClip = createClipFromAmbientPreset('rain_soft', 2.0, 10.0, 60);
+    const ambSeek = computeClipSchedulePlan(ambClip, 6.0, 20, 9.5);
+    assert.ok(ambSeek);
+    assert.equal(ambSeek!.loop, true);
+    assert.equal(ambSeek!.delayFromNowSec, 0);
+    assert.equal(ambSeek!.playDurationSec, 2.5);
+    assert.ok(Math.abs(ambSeek!.bufferOffsetSec - 1.5) < 1e-6);
+
+    // Custom audio clip creation & signature tracking
+    const customSamples = new Float32Array(16000 * 4);
+    const customClip = createClipFromCustomAudio(
+      'Mon Son',
+      [customSamples, customSamples],
+      16000,
+      [0.4, 0.8],
+      5.0,
+      20
+    );
+    assert.equal(customClip.startSec, 5.0);
+    assert.equal(customClip.durationSec, 4.0);
+
+    const sig = computeExtraAudioSignature([
+      {
+        id: 'trk_1',
+        label: 'Piste A2',
+        presetId: 'rain_soft',
+        volumePct: 80,
+        muted: false,
+        clips: [sfxClip, customClip],
+      },
+    ]);
+    assert.ok(sig.includes('sfx_vintage_alarm_bell'));
+    assert.ok(sig.includes('Mon Son'));
   });
 });

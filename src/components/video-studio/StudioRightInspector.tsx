@@ -376,6 +376,7 @@ interface StudioRightInspectorProps {
   onChangeSubtitleStyle: (patch: Partial<SubtitleStyleConfig>) => void;
   onOpenSubtitleDrawer: () => void;
   onJumpToMedia: () => void;
+  onJumpToAudio?: () => void;
   defaultVideoScriptText?: string;
   hasAudioForSubtitles?: boolean;
   autoSyncSubtitlesOnPaste?: boolean;
@@ -1156,6 +1157,16 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                     visible: true,
                     onToggleVisible: props.onJumpToMedia,
                     onFocus: props.onJumpToMedia,
+                  },
+                  {
+                    id: 'audio_sfx_layer',
+                    title: 'Pistes & Bruits (40 SFX)',
+                    subtitle: `${props.mediaBrowserProps.extraAudioTracks.length} piste(s) ajoutée(s)`,
+                    visible: props.mediaBrowserProps.extraAudioTracks.length > 0,
+                    onToggleVisible: () =>
+                      props.onJumpToAudio ? props.onJumpToAudio() : props.onJumpToMedia(),
+                    onFocus: () =>
+                      props.onJumpToAudio ? props.onJumpToAudio() : props.onJumpToMedia(),
                   },
                 ].map((layer) => (
                   <div

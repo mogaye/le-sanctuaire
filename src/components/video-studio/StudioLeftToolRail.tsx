@@ -5,6 +5,7 @@ import {
   Captions,
   Film,
   Layers,
+  Music,
   Palette,
   Play,
   Sliders,
@@ -14,6 +15,7 @@ import {
 export type StudioLeftToolId =
   | 'content'
   | 'media'
+  | 'audio'
   | 'layers'
   | 'presets_lut'
   | 'color'
@@ -62,6 +64,14 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
           badge: allMediaCount > 0 ? allMediaCount : undefined,
           testId: 'studio-rail-media',
           icon: Film,
+        },
+        {
+          id: 'audio',
+          label: 'Sons & SFX',
+          shortcut: 'A',
+          badge: 40,
+          testId: 'studio-rail-audio',
+          icon: Music,
         },
         {
           id: 'layers',
