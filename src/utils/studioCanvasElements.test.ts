@@ -90,8 +90,8 @@ function createTrackedCanvasContext() {
 }
 
 test('studioCanvasElements clamps offsets, normalizes transforms, detects modifications, and resets cleanly', () => {
-  assert.equal(clampCanvasOffsetPct(-90), -48);
-  assert.equal(clampCanvasOffsetPct(95), 48);
+  assert.equal(clampCanvasOffsetPct(-110), -92);
+  assert.equal(clampCanvasOffsetPct(115), 92);
   assert.equal(clampCanvasOffsetPct(12.36), 12.4);
   assert.equal(clampCanvasOffsetPct(NaN), 0);
 
@@ -100,8 +100,8 @@ test('studioCanvasElements clamps offsets, normalizes transforms, detects modifi
     main_text: { offsetY: 15 },
   });
   assert.equal(normalized.sound_bar.visible, false);
-  assert.equal(normalized.sound_bar.offsetX, 48);
-  assert.equal(normalized.sound_bar.offsetY, -48);
+  assert.equal(normalized.sound_bar.offsetX, 80);
+  assert.equal(normalized.sound_bar.offsetY, -60);
   assert.equal(normalized.main_text.visible, true);
   assert.equal(normalized.main_text.offsetY, 15);
   assert.equal(hasModifiedCanvasElements(normalized), true);
@@ -109,8 +109,8 @@ test('studioCanvasElements clamps offsets, normalizes transforms, detects modifi
 
   const px = resolveElementTranslationPx(normalized.sound_bar, 1080, 1920);
   assert.equal(px.visible, false);
-  assert.equal(px.dx, Math.round(0.48 * 1080));
-  assert.equal(px.dy, Math.round(-0.48 * 1920));
+  assert.equal(px.dx, Math.round(0.8 * 1080));
+  assert.equal(px.dy, Math.round(-0.6 * 1920));
 
   const reset = resetCanvasElementsConfig();
   assert.equal(hasModifiedCanvasElements(reset), false);
@@ -292,6 +292,20 @@ test('renderVoiceNoteCanvasFrame hides and translates sound_bar, main_text, head
   assert.ok(movedRun.fillTexts.some((t) => t.text.includes('Patience')));
   assert.ok(movedRun.translates.some((t) => t.dx === 216 && t.dy === -288));
   assert.ok(movedRun.translates.some((t) => t.dx === -108 && t.dy === 230));
+
+  // 3) Extreme cross-canvas repositioning of header and footer (up to ±92%)
+  const crossMovedRun = createTrackedCanvasContext();
+  renderVoiceNoteCanvasFrame(crossMovedRun.ctx, cfg, timeline, 5.0, {
+    ...baseOpts,
+    canvasElements: normalizeCanvasElementsConfig({
+      header: { offsetX: -35, offsetY: 65 },
+      footer: { offsetX: 35, offsetY: -65 },
+    }),
+  });
+  assert.ok(crossMovedRun.fillTexts.some((t) => t.text === 'RAPPEL DU SOIR'));
+  assert.ok(crossMovedRun.fillTexts.some((t) => t.text === '@moncompte'));
+  assert.ok(crossMovedRun.translates.some((t) => t.dx === -378 && t.dy === 1248));
+  assert.ok(crossMovedRun.translates.some((t) => t.dx === 378 && t.dy === -1248));
 });
 
 test('renderQuizCanvasFrame hides and translates quiz header, center main_text block, and watermark', () => {

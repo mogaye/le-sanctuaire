@@ -24,6 +24,7 @@ export type VoiceNoteThemeId =
   | 'royal_calligraphy';
 
 export type VoiceNoteCardStyle = 'none' | 'frosted' | 'soft_card';
+export type VoiceNotePlayerButtonStyle = 'glass_circle' | 'accent_orb' | 'minimal_pause';
 export type VoiceNoteWaveStyle =
   | 'bars'
   | 'dense_eq'
@@ -36,7 +37,13 @@ export type VoiceNoteWaveStyle =
   | 'neon_pulse'
   | 'heartbeat_ecg'
   | 'orbital_rings'
-  | 'minimal_thread';
+  | 'minimal_thread'
+  | 'crimson_spectrum'
+  | 'lunar_constellation'
+  | 'velvet_bars'
+  | 'sound_horizon'
+  | 'led_vu_meter'
+  | 'mystic_pendulum';
 export type VoiceNoteFontStyle = 'modern' | 'serif' | 'rounded';
 export type VoiceNoteLayoutStyle = 'classic' | 'centered_minimal' | 'compact_bottom' | 'editorial_hero';
 export type VoiceNoteAudioSource = 'phone' | 'quran';
@@ -368,6 +375,15 @@ export const VOICE_NOTE_CARD_STYLES: Array<{
   { id: 'soft_card', label: 'Carte unie' },
 ];
 
+export const VOICE_NOTE_PLAYER_BUTTON_STYLES: Array<{
+  id: VoiceNotePlayerButtonStyle;
+  label: string;
+}> = [
+  { id: 'glass_circle', label: 'Bouton Verre' },
+  { id: 'accent_orb', label: 'Bouton Plein' },
+  { id: 'minimal_pause', label: 'Icône seule' },
+];
+
 export const VOICE_NOTE_WAVE_STYLES: Array<{
   id: VoiceNoteWaveStyle;
   label: string;
@@ -375,11 +391,17 @@ export const VOICE_NOTE_WAVE_STYLES: Array<{
 }> = [
   { id: 'bars', label: 'Barres' },
   { id: 'dense_eq', label: 'Égaliseur' },
+  { id: 'velvet_bars', label: 'Velours', tag: 'Studio' },
+  { id: 'led_vu_meter', label: 'VU-Mètre', tag: 'Studio' },
   { id: 'dots', label: 'Perles' },
   { id: 'mirror_line', label: 'Miroir' },
   { id: 'blocks', label: 'Blocs' },
   { id: 'mystery_aura', label: 'Aura Mystère', tag: 'Mystérieux' },
   { id: 'ethereal_silk', label: 'Brume Éthérée', tag: 'Mystérieux' },
+  { id: 'crimson_spectrum', label: 'Spectre Vague', tag: 'Mystérieux' },
+  { id: 'sound_horizon', label: 'Horizon Ombre', tag: 'Mystérieux' },
+  { id: 'lunar_constellation', label: 'Constellation', tag: 'Mystérieux' },
+  { id: 'mystic_pendulum', label: 'Souffle Profond', tag: 'Mystérieux' },
   { id: 'sacred_peaks', label: 'Pics Sacrés', tag: 'Mystérieux' },
   { id: 'heartbeat_ecg', label: 'Battement', tag: 'Mystérieux' },
   { id: 'orbital_rings', label: 'Éclipse', tag: 'Mystérieux' },
@@ -444,6 +466,7 @@ export interface VoiceNoteConfig {
   showSpeedBadge: boolean;
   showTranscriptLabel: boolean;
   showPlayerChrome: boolean;
+  playerButtonStyle?: VoiceNotePlayerButtonStyle;
   voiceEffectId: VoiceEffectPresetId;
   voicePitchSemitones: number | null;
   voiceEffectSegments: VoiceEffectSegment[];
@@ -472,6 +495,7 @@ export const DEFAULT_VOICE_NOTE_CONFIG: VoiceNoteConfig = {
   showSpeedBadge: true,
   showTranscriptLabel: true,
   showPlayerChrome: true,
+  playerButtonStyle: 'glass_circle',
   voiceEffectId: 'original',
   voicePitchSemitones: null,
   voiceEffectSegments: [],
@@ -767,6 +791,11 @@ export function normalizeVoiceNoteConfig(
     fontStyle: validFont,
     layoutStyle: validLayout,
     showPlayerChrome: merged.showPlayerChrome !== false,
+    playerButtonStyle:
+      merged.playerButtonStyle === 'accent_orb' ||
+      merged.playerButtonStyle === 'minimal_pause'
+        ? merged.playerButtonStyle
+        : 'glass_circle',
     voiceEffectId: normalizeVoiceEffectPresetId(merged.voiceEffectId),
     voicePitchSemitones:
       typeof merged.voicePitchSemitones === 'number' &&

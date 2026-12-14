@@ -352,6 +352,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     | {
         kind: 'element';
         id: StudioCanvasElementId;
+        label: string;
         startClientX: number;
         startClientY: number;
         startOffsetX: number;
@@ -359,6 +360,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       }
     | {
         kind: 'subtitles';
+        label: string;
         startClientX: number;
         startClientY: number;
         startOffsetX: number;
@@ -366,6 +368,34 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       }
     | null
   >(null);
+  const pendingDirectDragRef = useRef<
+    | {
+        kind: 'element';
+        id: StudioCanvasElementId;
+        label: string;
+        startClientX: number;
+        startClientY: number;
+        startOffsetX: number;
+        startOffsetY: number;
+      }
+    | {
+        kind: 'subtitles';
+        label: string;
+        startClientX: number;
+        startClientY: number;
+        startOffsetX: number;
+        startCenterYPct: number;
+      }
+    | null
+  >(null);
+  const suppressCanvasClickRef = useRef<boolean>(false);
+  const [activeDragGuide, setActiveDragGuide] = useState<{
+    label: string;
+    offsetX: number;
+    offsetY: number;
+    snapX: boolean;
+    snapY: boolean;
+  } | null>(null);
   const [bgReadyTick, setBgReadyTick] = useState(0);
   const [slideshowReadyTick, setSlideshowReadyTick] = useState(0);
   const [logoReadyTick, setLogoReadyTick] = useState(0);
@@ -1082,8 +1112,30 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
 
   useEffect(() => {
     if (!onUpdateCanvasElement && !onUpdateSubtitleStyle) return;
+    const applySnapZero = (rawPct: number): { val: number; snapped: boolean } => {
+      if (Math.abs(rawPct) <= 0.9) return { val: 0, snapped: true };
+      return { val: Math.round(rawPct * 10) / 10, snapped: false };
+    };
+
     const onMove = (e: PointerEvent) => {
-      const drag = canvasElDragRef.current;
+      let drag = canvasElDragRef.current;
+      const pending = pendingDirectDragRef.current;
+      if (!drag && pending) {
+        const dist = Math.hypot(
+          e.clientX - pending.startClientX,
+          e.clientY - pending.startClientY
+        );
+        if (dist < 5) return;
+        suppressCanvasClickRef.current = true;
+        if (pending.kind === 'element') {
+          onSelectCanvasElement?.(pending.id);
+        } else {
+          onSelectCanvasElement?.('subtitles');
+        }
+        canvasElDragRef.current = pending;
+        pendingDirectDragRef.current = null;
+        drag = pending;
+      }
       const canvas = canvasRef.current;
       if (!drag || !canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -1092,26 +1144,53 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       const dyPct = ((e.clientY - drag.startClientY) / rect.height) * 100;
 
       if (drag.kind === 'element' && onUpdateCanvasElement) {
+        const rawX = Math.max(-92, Math.min(92, drag.startOffsetX + dxPct));
+        const rawY = Math.max(-92, Math.min(92, drag.startOffsetY + dyPct));
+        const sx = applySnapZero(rawX);
+        const sy = applySnapZero(rawY);
         onUpdateCanvasElement(drag.id, {
-          offsetX: Math.max(-48, Math.min(48, Math.round((drag.startOffsetX + dxPct) * 10) / 10)),
-          offsetY: Math.max(-48, Math.min(48, Math.round((drag.startOffsetY + dyPct) * 10) / 10)),
+          offsetX: sx.val,
+          offsetY: sy.val,
+        });
+        setActiveDragGuide({
+          label: drag.label,
+          offsetX: sx.val,
+          offsetY: sy.val,
+          snapX: sx.snapped,
+          snapY: sy.snapped,
         });
       } else if (drag.kind === 'subtitles' && onUpdateSubtitleStyle) {
-        const nextCenterY = Math.max(8, Math.min(92, drag.startCenterYPct + dyPct));
+        const nextCenterY = Math.max(5, Math.min(95, drag.startCenterYPct + dyPct));
         const nextPos = nextCenterY < 50 ? 'top' : 'bottom';
         const nextOffset =
           nextPos === 'top'
             ? Math.max(3, Math.min(46, Math.round(nextCenterY)))
             : Math.max(3, Math.min(46, Math.round(100 - nextCenterY)));
+        const rawX = Math.max(-45, Math.min(45, drag.startOffsetX + dxPct));
+        const sx = applySnapZero(rawX);
         onUpdateSubtitleStyle({
           position: nextPos,
           verticalOffsetPct: nextOffset,
-          offsetX: Math.max(-45, Math.min(45, Math.round((drag.startOffsetX + dxPct) * 10) / 10)),
+          offsetX: sx.val,
+        });
+        setActiveDragGuide({
+          label: drag.label,
+          offsetX: sx.val,
+          offsetY: Math.round((nextCenterY - 50) * 10) / 10,
+          snapX: sx.snapped,
+          snapY: false,
         });
       }
     };
     const onUp = () => {
       canvasElDragRef.current = null;
+      pendingDirectDragRef.current = null;
+      setActiveDragGuide(null);
+      if (suppressCanvasClickRef.current) {
+        setTimeout(() => {
+          suppressCanvasClickRef.current = false;
+        }, 60);
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1121,7 +1200,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [onUpdateCanvasElement, onUpdateSubtitleStyle]);
+  }, [onUpdateCanvasElement, onUpdateSubtitleStyle, onSelectCanvasElement]);
 
   const hiddenCanvasDescriptors = useMemo(
     () => canvasElementDescriptors.filter((d) => !normalizedCanvasEls[d.id].visible),
@@ -1136,6 +1215,108 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     [normalizedCanvasEls, subtitleStyle, subtitleCues.length]
   );
 
+  const handleDirectCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isCanvasEditMode || isPreparingDownload) return;
+    if (!onUpdateCanvasElement && !onUpdateSubtitleStyle) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+
+    type HitCandidate =
+      | {
+          kind: 'element';
+          id: StudioCanvasElementId;
+          label: string;
+          startOffsetX: number;
+          startOffsetY: number;
+          area: number;
+          normDist: number;
+        }
+      | {
+          kind: 'subtitles';
+          label: string;
+          startOffsetX: number;
+          startCenterYPct: number;
+          area: number;
+          normDist: number;
+        };
+
+    const hits: HitCandidate[] = [];
+
+    if (onUpdateCanvasElement) {
+      for (const desc of canvasElementDescriptors) {
+        const tr = normalizedCanvasEls[desc.id];
+        if (!tr.visible) continue;
+        const cx = Math.max(2, Math.min(98, desc.baseCenterXPct + tr.offsetX));
+        const cy = Math.max(2, Math.min(98, desc.baseCenterYPct + tr.offsetY));
+        const hw = Math.max(12, desc.boxWidthPct * 0.56);
+        const hh = Math.max(6, desc.boxHeightPct * 0.68);
+        const nx = Math.abs(xPct - cx) / hw;
+        const ny = Math.abs(yPct - cy) / hh;
+        if (nx <= 1 && ny <= 1) {
+          hits.push({
+            kind: 'element',
+            id: desc.id,
+            label: desc.label,
+            startOffsetX: tr.offsetX,
+            startOffsetY: tr.offsetY,
+            area: desc.boxWidthPct * desc.boxHeightPct,
+            normDist: nx * nx + ny * ny,
+          });
+        }
+      }
+    }
+
+    if (subtitleStyle?.enabled && subtitleCues.length > 0 && onUpdateSubtitleStyle) {
+      const subOffsetX = subtitleStyle.offsetX || 0;
+      const vPct = subtitleStyle.verticalOffsetPct ?? 10;
+      const subCenterY =
+        subtitleStyle.position === 'top' ? vPct + 4 : Math.max(10, 96 - vPct);
+      const subCenterX = Math.max(4, Math.min(96, 50 + subOffsetX));
+      const nx = Math.abs(xPct - subCenterX) / 42;
+      const ny = Math.abs(yPct - subCenterY) / 8;
+      if (nx <= 1 && ny <= 1) {
+        hits.push({
+          kind: 'subtitles',
+          label: 'Sous-titres (CC)',
+          startOffsetX: subOffsetX,
+          startCenterYPct: subCenterY,
+          area: 78 * 11,
+          normDist: nx * nx + ny * ny,
+        });
+      }
+    }
+
+    if (hits.length === 0) return;
+    hits.sort((a, b) => a.area - b.area || a.normDist - b.normDist);
+    const winner = hits[0];
+
+    if (winner.kind === 'element') {
+      pendingDirectDragRef.current = {
+        kind: 'element',
+        id: winner.id,
+        label: winner.label,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startOffsetX: winner.startOffsetX,
+        startOffsetY: winner.startOffsetY,
+      };
+    } else {
+      pendingDirectDragRef.current = {
+        kind: 'subtitles',
+        label: winner.label,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startOffsetX: winner.startOffsetX,
+        startCenterYPct: winner.startCenterYPct,
+      };
+    }
+  };
+
   const renderLiveCanvasElement = () => (
     <>
       <div
@@ -1147,8 +1328,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           data-testid="studio-monitor-canvas"
           width={format.previewWidth}
           height={format.previewHeight}
+          onPointerDown={handleDirectCanvasPointerDown}
           onClick={() => {
-            if (isCanvasEditMode) return;
+            if (isCanvasEditMode || suppressCanvasClickRef.current) return;
             if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
               onTogglePlay();
             }
@@ -1157,6 +1339,24 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             isCanvasEditMode ? 'cursor-default' : 'cursor-pointer'
           }`}
         />
+
+        {activeDragGuide && (
+          <div
+            data-testid="studio-canvas-live-drag-guides"
+            className="pointer-events-none absolute inset-0 z-40"
+          >
+            {activeDragGuide.snapX && (
+              <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#38BDF8]/90 shadow-[0_0_8px_rgba(56,189,248,0.85)]" />
+            )}
+            {activeDragGuide.snapY && (
+              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-[#38BDF8]/90 shadow-[0_0_8px_rgba(56,189,248,0.85)]" />
+            )}
+            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-slate-950/90 text-white text-[10px] font-bold shadow-lg border border-white/15 whitespace-nowrap tabular-nums">
+              {activeDragGuide.label} • X {activeDragGuide.offsetX > 0 ? `+${activeDragGuide.offsetX}` : activeDragGuide.offsetX}% • Y{' '}
+              {activeDragGuide.offsetY > 0 ? `+${activeDragGuide.offsetY}` : activeDragGuide.offsetY}%
+            </div>
+          </div>
+        )}
 
         {activeSelectedImageOverlay && onUpdateImageOverlay && !isPlaying && (
           <div
@@ -1199,8 +1399,8 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
               .map((desc) => {
                 const tr = normalizedCanvasEls[desc.id];
                 const isSelected = selectedCanvasElementId === desc.id;
-                const centerX = Math.max(6, Math.min(94, desc.baseCenterXPct + tr.offsetX));
-                const centerY = Math.max(5, Math.min(95, desc.baseCenterYPct + tr.offsetY));
+                const centerX = Math.max(2, Math.min(98, desc.baseCenterXPct + tr.offsetX));
+                const centerY = Math.max(2, Math.min(98, desc.baseCenterYPct + tr.offsetY));
                 const isMoved = tr.offsetX !== 0 || tr.offsetY !== 0;
 
                 return (
@@ -1213,6 +1413,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
                       canvasElDragRef.current = {
                         kind: 'element',
                         id: desc.id,
+                        label: desc.label,
                         startClientX: e.clientX,
                         startClientY: e.clientY,
                         startOffsetX: tr.offsetX,
@@ -1281,7 +1482,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
                 const vPct = subtitleStyle.verticalOffsetPct ?? 10;
                 const subCenterY =
                   subtitleStyle.position === 'top' ? vPct + 4 : Math.max(10, 96 - vPct);
-                const subCenterX = Math.max(8, Math.min(92, 50 + subOffsetX));
+                const subCenterX = Math.max(4, Math.min(96, 50 + subOffsetX));
                 const isSelected = selectedCanvasElementId === 'subtitles';
                 return (
                   <div
@@ -1291,6 +1492,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
                       onSelectCanvasElement?.('subtitles');
                       canvasElDragRef.current = {
                         kind: 'subtitles',
+                        label: 'Sous-titres (CC)',
                         startClientX: e.clientX,
                         startClientY: e.clientY,
                         startOffsetX: subOffsetX,
@@ -1968,16 +2170,44 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             })}
           </div>
 
-          <button
-            type="button"
-            data-testid="studio-fullscreen-close-btn"
-            onClick={() => setIsFullscreenSim(false)}
-            aria-label="Quitter le plein écran"
-            className="h-9 px-3.5 rounded-full studio-pill-raised text-xs font-semibold text-[#1F2421] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
-          >
-            <Minimize2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Réduire</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleCanvasEditMode && (
+              <button
+                type="button"
+                data-testid="studio-fullscreen-edit-elements-btn"
+                aria-pressed={isCanvasEditMode}
+                onClick={onToggleCanvasEditMode}
+                className={`h-9 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                  isCanvasEditMode
+                    ? 'studio-pill-mint'
+                    : 'studio-pill-raised text-[#1D4ED8]'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+                <span>{isCanvasEditMode ? 'Terminer' : 'Déplacer'}</span>
+              </button>
+            )}
+            {hasAnyCanvasLayoutModification && onResetCanvasElements && (
+              <button
+                type="button"
+                onClick={onResetCanvasElements}
+                title="Tout remettre au centre"
+                className="h-9 px-3 rounded-full studio-pill-raised text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1.5 cursor-pointer transition-all"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="studio-fullscreen-close-btn"
+              onClick={() => setIsFullscreenSim(false)}
+              aria-label="Quitter le plein écran"
+              className="h-9 px-3.5 rounded-full studio-pill-raised text-xs font-semibold text-[#1F2421] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+            >
+              <Minimize2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Réduire</span>
+            </button>
+          </div>
         </div>
       ) : (
         /* Screenshot 1 Canvas Micro-Toolbar */

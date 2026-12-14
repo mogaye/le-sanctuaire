@@ -134,6 +134,7 @@ export interface StudioBgPreferences {
     showSpeedBadge: boolean;
     showTranscriptLabel: boolean;
     showPlayerChrome?: boolean;
+    playerButtonStyle?: string;
     audioSource?: string;
     quranDisplayMode?: string;
     backdropMode?: string;

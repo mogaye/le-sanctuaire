@@ -2,9 +2,13 @@ import React, { useState } from 'react';
 import {
   AudioLines,
   Check,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   LayoutTemplate,
+  Move,
   Palette,
+  RotateCcw,
   Sparkles,
   Square,
   Type,
@@ -15,12 +19,21 @@ import {
   VOICE_NOTE_CARD_STYLES,
   VOICE_NOTE_FONT_STYLES,
   VOICE_NOTE_LAYOUT_STYLES,
+  VOICE_NOTE_PLAYER_BUTTON_STYLES,
   VOICE_NOTE_THEMES,
   VOICE_NOTE_WAVE_STYLES,
   VoiceNoteConfig,
   VoiceNoteThemeId,
   normalizeVoiceNoteConfig,
 } from '../../utils/voiceNoteUtils';
+import {
+  CanvasElementTransform,
+  StudioCanvasElementId,
+  StudioCanvasElementsConfig,
+  getStudioCanvasElementDescriptors,
+  hasModifiedCanvasElements,
+  normalizeCanvasElementsConfig,
+} from '../../utils/studioCanvasElements';
 import { StudioCategoryBar } from './StudioCategoryAccordion';
 
 interface VoiceNoteDesignPanelProps {
@@ -34,6 +47,16 @@ interface VoiceNoteDesignPanelProps {
   onToggleSoundBar?: () => void;
   openCategoryId?: string | null;
   onToggleCategory?: (id: string) => void;
+  canvasElements?: StudioCanvasElementsConfig;
+  isCanvasEditMode?: boolean;
+  onToggleCanvasEditMode?: () => void;
+  onUpdateCanvasElement?: (
+    id: StudioCanvasElementId,
+    patch: Partial<CanvasElementTransform>
+  ) => void;
+  onResetCanvasElements?: () => void;
+  selectedCanvasElementId?: StudioCanvasElementId | 'subtitles' | null;
+  onSelectCanvasElement?: (id: StudioCanvasElementId | 'subtitles' | null) => void;
 }
 
 export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
@@ -47,6 +70,13 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
   onToggleSoundBar,
   openCategoryId,
   onToggleCategory,
+  canvasElements,
+  isCanvasEditMode = false,
+  onToggleCanvasEditMode,
+  onUpdateCanvasElement,
+  onResetCanvasElements,
+  selectedCanvasElementId = null,
+  onSelectCanvasElement,
 }) => {
   const [localOpenId, setLocalOpenId] = useState<string | null>(null);
   const currentOpenId = openCategoryId !== undefined ? openCategoryId : localOpenId;
@@ -67,6 +97,17 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
     VOICE_NOTE_CARD_STYLES.find((c) => c.id === vn.cardStyle)?.label || vn.cardStyle;
   const activeLayoutLabel =
     VOICE_NOTE_LAYOUT_STYLES.find((l) => l.id === vn.layoutStyle)?.label || vn.layoutStyle;
+  const normCanvasEls = normalizeCanvasElementsConfig(canvasElements);
+  const hasMovedOrHidden = hasModifiedCanvasElements(normCanvasEls);
+  const elementDescriptors = getStudioCanvasElementDescriptors({
+    mode: 'voice_note',
+    voiceNoteLayoutStyle: vn.layoutStyle,
+    voiceNoteTextPosition: vn.textPosition,
+    hasVoiceHeader: Boolean(vn.headerLabel?.trim()),
+    hasVoiceFooter: Boolean(vn.footerLabel?.trim()),
+    hasVoiceMessage: Boolean(vn.messageText?.trim()) || vn.audioSource === 'quran',
+    hasWatermarkOrLogo: true,
+  });
 
   return (
     <div className="space-y-2.5" data-testid="voice-note-design-panel">
@@ -188,16 +229,25 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                   >
                     Rappel du vendredi
                   </div>
-                  <div className="flex items-center gap-1 w-full max-w-[82%]">
+                  <div className="flex items-center gap-1.5 w-full max-w-[84%]">
                     <span
-                      className="w-0.5 h-3.5 rounded-full shrink-0"
+                      className="w-3.5 h-3.5 rounded-full shrink-0 flex items-center justify-center gap-[1.5px]"
                       style={{
-                        backgroundColor: theme.defaultAccentColor,
+                        backgroundColor: `${theme.defaultAccentColor}26`,
                         boxShadow: theme.neonGlow
                           ? `0 0 6px ${theme.defaultAccentColor}`
                           : undefined,
                       }}
-                    />
+                    >
+                      <span
+                        className="w-[1.5px] h-1.5 rounded-full"
+                        style={{ backgroundColor: theme.defaultAccentColor }}
+                      />
+                      <span
+                        className="w-[1.5px] h-1.5 rounded-full"
+                        style={{ backgroundColor: theme.defaultAccentColor }}
+                      />
+                    </span>
                     <div className="flex items-center gap-[2px] flex-1 h-4">
                       {[0.45, 0.9, 0.65, 1, 0.55, 0.85, 0.45, 0.75, 0.5].map((h, i) => (
                         <span
@@ -325,6 +375,148 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
             ))}
           </div>
         </div>
+
+        {onUpdateCanvasElement && (
+          <div className="pt-2 border-t border-[#E4E1D8] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+                <Move className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>Positionnement libre (X / Y)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {onToggleCanvasEditMode && (
+                  <button
+                    type="button"
+                    data-testid="vn-design-toggle-drag-btn"
+                    aria-pressed={isCanvasEditMode}
+                    onClick={onToggleCanvasEditMode}
+                    className={`h-6 px-2.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                      isCanvasEditMode
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#1D4ED8]'
+                    }`}
+                  >
+                    <Move className="w-3 h-3" />
+                    <span>{isCanvasEditMode ? 'Terminer' : 'Glisser sur la vidéo'}</span>
+                  </button>
+                )}
+                {hasMovedOrHidden && onResetCanvasElements && (
+                  <button
+                    type="button"
+                    data-testid="vn-design-reset-pos-btn"
+                    onClick={onResetCanvasElements}
+                    className="h-6 px-2 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>Tout remettre</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {elementDescriptors.map((desc) => {
+                const tr = normCanvasEls[desc.id];
+                const isSelected = selectedCanvasElementId === desc.id;
+                const isMoved = tr.offsetX !== 0 || tr.offsetY !== 0;
+                return (
+                  <div
+                    key={desc.id}
+                    onClick={() => onSelectCanvasElement?.(desc.id)}
+                    className={`p-2 rounded-xl transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-white ring-1 ring-[#2563EB]'
+                        : 'bg-white/75 hover:bg-white ring-1 ring-[#DFDDD5]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#1F2421] truncate">
+                        {desc.label}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isMoved && (
+                          <button
+                            type="button"
+                            title={`Recentrer ${desc.label}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateCanvasElement(desc.id, { offsetX: 0, offsetY: 0 });
+                            }}
+                            className="w-5 h-5 rounded-full bg-[#F3F1EA] hover:bg-[#E2DFD5] text-[#4F5551] flex items-center justify-center cursor-pointer"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          title={tr.visible ? 'Masquer' : 'Afficher'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateCanvasElement(desc.id, { visible: !tr.visible });
+                          }}
+                          className={`w-5 h-5 rounded-full flex items-center justify-center cursor-pointer ${
+                            tr.visible
+                              ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                              : 'bg-[#FEE2E2] text-[#B91C1C]'
+                          }`}
+                        >
+                          {tr.visible ? <Eye className="w-2.5 h-2.5" /> : <EyeOff className="w-2.5 h-2.5" />}
+                        </button>
+                      </div>
+                    </div>
+                    {tr.visible && (
+                      <div
+                        className="mt-1.5 grid grid-cols-2 gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <label className="block space-y-0.5">
+                          <div className="flex justify-between text-[9.5px] font-semibold text-[#565C58]">
+                            <span>X</span>
+                            <span className="font-mono text-[#1F2421]">
+                              {tr.offsetX > 0 ? `+${tr.offsetX}%` : `${tr.offsetX}%`}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-92}
+                            max={92}
+                            step={0.5}
+                            value={tr.offsetX}
+                            aria-label={`Position X ${desc.label}`}
+                            onChange={(e) =>
+                              onUpdateCanvasElement(desc.id, { offsetX: Number(e.target.value) })
+                            }
+                            className="w-full studio-range-mint cursor-pointer"
+                          />
+                        </label>
+                        <label className="block space-y-0.5">
+                          <div className="flex justify-between text-[9.5px] font-semibold text-[#565C58]">
+                            <span>Y</span>
+                            <span className="font-mono text-[#1F2421]">
+                              {tr.offsetY > 0 ? `+${tr.offsetY}%` : `${tr.offsetY}%`}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-92}
+                            max={92}
+                            step={0.5}
+                            value={tr.offsetY}
+                            aria-label={`Position Y ${desc.label}`}
+                            onChange={(e) =>
+                              onUpdateCanvasElement(desc.id, { offsetY: Number(e.target.value) })
+                            }
+                            className="w-full studio-range-mint cursor-pointer"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </StudioCategoryBar>
 
       {/* 4. Waveform Style, Accent Color & Speed Badge */}
@@ -406,7 +598,7 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 data-testid="voice-note-toggle-chrome-btn"
                 aria-pressed={vn.showPlayerChrome}
                 onClick={() => onChangeConfig({ showPlayerChrome: !vn.showPlayerChrome })}
-                title="Afficher ou masquer || et le minuteur pour ne garder que la barre son"
+                title="Afficher ou masquer le bouton pause et le minuteur pour ne garder que la barre son"
                 className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
                   !vn.showPlayerChrome
                     ? 'studio-pill-mint'
@@ -429,6 +621,31 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
               </button>
             </div>
           </div>
+
+          {vn.showPlayerChrome && (
+            <div className="space-y-1">
+              <span className="text-[10.5px] font-semibold text-[#565C58]">
+                Style du bouton lecteur
+              </span>
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-full studio-well-inset text-[10.5px] font-semibold">
+                {VOICE_NOTE_PLAYER_BUTTON_STYLES.map((pb) => (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    data-testid={`voice-note-player-btn-${pb.id}`}
+                    onClick={() => onChangeConfig({ playerButtonStyle: pb.id })}
+                    className={`h-7 px-1.5 rounded-full cursor-pointer transition-all truncate ${
+                      vn.playerButtonStyle === pb.id
+                        ? 'studio-pill-mint'
+                        : 'text-[#4F5551] hover:text-[#1F2421]'
+                    }`}
+                  >
+                    {pb.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             {VOICE_NOTE_ACCENT_SWATCHES.map((sw) => {

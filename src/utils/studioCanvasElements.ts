@@ -8,9 +8,9 @@ export type StudioCanvasElementId =
 
 export interface CanvasElementTransform {
   visible: boolean;
-  /** Horizontal offset as percentage of canvas width (-48 to +48) */
+  /** Horizontal offset as percentage of canvas width (-92 to +92) */
   offsetX: number;
-  /** Vertical offset as percentage of canvas height (-48 to +48) */
+  /** Vertical offset as percentage of canvas height (-92 to +92) */
   offsetY: number;
 }
 
@@ -45,7 +45,7 @@ export const DEFAULT_STUDIO_CANVAS_ELEMENTS: StudioCanvasElementsConfig = {
 
 export function clampCanvasOffsetPct(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
-  const clamped = Math.max(-48, Math.min(48, value));
+  const clamped = Math.max(-92, Math.min(92, value));
   return Math.round(clamped * 10) / 10;
 }
 
@@ -135,52 +135,61 @@ export function getStudioCanvasElementDescriptors(params: {
   const list: StudioCanvasElementDescriptor[] = [];
 
   if (params.mode === 'voice_note') {
+    const isCompact = params.voiceNoteLayoutStyle === 'compact_bottom';
+    const isTopText = params.voiceNoteTextPosition === 'top';
+    const isBottomText = params.voiceNoteTextPosition === 'bottom';
+    const hasMsg = params.hasVoiceMessage !== false;
+
     if (params.hasVoiceHeader !== false) {
+      const headerY = isCompact
+        ? 54
+        : isTopText
+        ? 38
+        : isBottomText
+        ? 28
+        : hasMsg
+        ? 27
+        : 38;
       list.push({
         id: 'header',
         label: 'En-tête',
         description: 'Titre en haut du lecteur',
         baseCenterXPct: 50,
-        baseCenterYPct: params.voiceNoteLayoutStyle === 'compact_bottom' ? 54 : 25,
+        baseCenterYPct: headerY,
         boxWidthPct: 58,
         boxHeightPct: 8,
       });
     }
-    if (params.hasVoiceMessage !== false) {
-      const textY =
-        params.voiceNoteTextPosition === 'top'
-          ? 16
-          : params.voiceNoteTextPosition === 'bottom'
-          ? 79
-          : params.voiceNoteLayoutStyle === 'compact_bottom'
-          ? 64
-          : 41;
+    if (hasMsg) {
+      const textY = isTopText ? 16 : isBottomText ? 79 : isCompact ? 64 : 40;
       list.push({
         id: 'main_text',
-        label: 'Texte central',
-        description: 'Citation, message ou versets au centre',
+        label: 'Texte principal',
+        description: 'Citation, message ou versets à l’écran',
         baseCenterXPct: 50,
         baseCenterYPct: textY,
         boxWidthPct: 82,
-        boxHeightPct: 20,
+        boxHeightPct: 18,
       });
     }
+    const soundY = isCompact ? 76 : isTopText ? 58 : isBottomText ? 46 : 57;
     list.push({
       id: 'sound_bar',
       label: 'Barre son',
       description: 'Onde sonore & lecteur audio',
       baseCenterXPct: 50,
-      baseCenterYPct: params.voiceNoteLayoutStyle === 'compact_bottom' ? 76 : 58,
+      baseCenterYPct: soundY,
       boxWidthPct: 84,
-      boxHeightPct: 14,
+      boxHeightPct: 13,
     });
     if (params.hasVoiceFooter) {
+      const footerY = isCompact ? 86 : isTopText ? 70 : isBottomText ? 58 : 71;
       list.push({
         id: 'footer',
         label: 'Signature',
         description: 'Mention ou @compte sous la barre son',
         baseCenterXPct: 50,
-        baseCenterYPct: params.voiceNoteLayoutStyle === 'compact_bottom' ? 86 : 70,
+        baseCenterYPct: footerY,
         boxWidthPct: 58,
         boxHeightPct: 7,
       });

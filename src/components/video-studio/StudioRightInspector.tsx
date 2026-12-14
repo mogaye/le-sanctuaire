@@ -709,6 +709,11 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 subtitlesEnabled={subtitleStyle.enabled}
                 onOpenSubtitlesDrawer={onOpenSubtitleDrawer}
                 simTimeSec={props.simTimeSec}
+                canvasElements={props.canvasElements}
+                isCanvasEditMode={props.isCanvasEditMode}
+                onToggleCanvasEditMode={props.onToggleCanvasEditMode}
+                onUpdateCanvasElement={props.onUpdateCanvasElement}
+                onResetCanvasElements={props.onResetCanvasElements}
               />
             ) : isQuizMode ? (
               <QuizBuilderPanel
@@ -1222,9 +1227,9 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                               </div>
                               <input
                                 type="range"
-                                min={-48}
-                                max={48}
-                                step={1}
+                                min={-92}
+                                max={92}
+                                step={0.5}
                                 value={tr.offsetX}
                                 aria-label={`Position horizontale ${desc.label}`}
                                 onChange={(e) =>
@@ -1244,9 +1249,9 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                               </div>
                               <input
                                 type="range"
-                                min={-48}
-                                max={48}
-                                step={1}
+                                min={-92}
+                                max={92}
+                                step={0.5}
                                 value={tr.offsetY}
                                 aria-label={`Position verticale ${desc.label}`}
                                 onChange={(e) =>
@@ -2254,6 +2259,13 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 }
                 openCategoryId={openCategory}
                 onToggleCategory={toggleCategory}
+                canvasElements={props.canvasElements}
+                isCanvasEditMode={props.isCanvasEditMode}
+                onToggleCanvasEditMode={props.onToggleCanvasEditMode}
+                onUpdateCanvasElement={props.onUpdateCanvasElement}
+                onResetCanvasElements={props.onResetCanvasElements}
+                selectedCanvasElementId={props.selectedCanvasElementId}
+                onSelectCanvasElement={props.onSelectCanvasElement}
                 onChangeConfig={(patch) =>
                   props.onChangeVoiceNoteConfig((prev) => {
                     const next = { ...prev, ...patch };

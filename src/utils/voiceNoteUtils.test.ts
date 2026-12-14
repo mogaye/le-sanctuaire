@@ -5,6 +5,7 @@ import {
   VOICE_NOTE_CARD_STYLES,
   VOICE_NOTE_FONT_STYLES,
   VOICE_NOTE_LAYOUT_STYLES,
+  VOICE_NOTE_PLAYER_BUTTON_STYLES,
   VOICE_NOTE_THEMES,
   VOICE_NOTE_WAVE_STYLES,
   buildVoiceNoteExportFilename,
@@ -921,13 +922,28 @@ test('renderVoiceNoteCanvasFrame reacts live to raw sound envelope (bars surge d
   );
 });
 
-test('VOICE_NOTE_WAVE_STYLES exposes 12 models including 5 mysterious styles and renders cleanly across all aspect ratios', () => {
-  assert.equal(VOICE_NOTE_WAVE_STYLES.length, 12);
+test('VOICE_NOTE_WAVE_STYLES exposes 18 models (Studio & Mystérieux) and renders cleanly across all aspect ratios', () => {
+  assert.equal(VOICE_NOTE_WAVE_STYLES.length, 18);
   const mysteriousStyles = VOICE_NOTE_WAVE_STYLES.filter((s) => s.tag === 'Mystérieux');
-  assert.equal(mysteriousStyles.length, 5);
+  assert.equal(mysteriousStyles.length, 9);
   assert.deepEqual(
     mysteriousStyles.map((s) => s.id),
-    ['mystery_aura', 'ethereal_silk', 'sacred_peaks', 'heartbeat_ecg', 'orbital_rings']
+    [
+      'mystery_aura',
+      'ethereal_silk',
+      'crimson_spectrum',
+      'sound_horizon',
+      'lunar_constellation',
+      'mystic_pendulum',
+      'sacred_peaks',
+      'heartbeat_ecg',
+      'orbital_rings',
+    ]
+  );
+  const studioStyles = VOICE_NOTE_WAVE_STYLES.filter((s) => s.tag === 'Studio');
+  assert.deepEqual(
+    studioStyles.map((s) => s.id),
+    ['velvet_bars', 'led_vu_meter']
   );
 
   const timeline = buildVoiceNoteTimeline(20, 1);
@@ -1031,6 +1047,57 @@ test('showPlayerChrome=false ("Onde seule") hides pause icon, 1x badge, timer, a
   assert.equal(fillTexts.some((t) => t.text === '1x'), false);
   assert.equal(fillTexts.some((t) => t.text === 'Show transcript'), false);
   assert.ok(fillRects.length > 0, 'Waveform bars should still render in Onde seule mode');
+});
+
+test('VOICE_NOTE_PLAYER_BUTTON_STYLES normalizes and renders sleek zero-stroke circular controls', () => {
+  assert.equal(VOICE_NOTE_PLAYER_BUTTON_STYLES.length, 3);
+  assert.equal(normalizeVoiceNoteConfig({}).playerButtonStyle, 'glass_circle');
+  assert.equal(normalizeVoiceNoteConfig({ playerButtonStyle: 'accent_orb' }).playerButtonStyle, 'accent_orb');
+
+  const timeline = buildVoiceNoteTimeline(20, 1);
+  for (const pb of VOICE_NOTE_PLAYER_BUTTON_STYLES) {
+    const { ctx, getStrokeCount } = createMockVoiceNoteCanvasContext();
+    renderVoiceNoteCanvasFrame(
+      ctx,
+      {
+        voiceNote: {
+          ...DEFAULT_VOICE_NOTE_CONFIG,
+          cardStyle: 'none',
+          waveStyle: 'velvet_bars',
+          playerButtonStyle: pb.id,
+        },
+        peaks: [0.3, 0.7, 0.9, 0.5, 0.8, 0.4, 0.6, 0.75],
+        durationSec: 20,
+        paceMultiplier: 1,
+      },
+      timeline,
+      4.5,
+      {
+        width: 1080,
+        height: 1920,
+        surahName: 'Note Audio',
+        surahNumber: 1,
+        startAyah: 1,
+        endAyah: 1,
+        isLightSurface: false,
+        bgImage: null,
+        showArabic: false,
+        useTajweed: false,
+        showPhonetics: false,
+        showFrench: false,
+        showSurahHeader: false,
+        textScale: 'standard',
+        flowMode: 'teleprompter',
+        reciterName: '',
+        showWatermark: false,
+      }
+    );
+    assert.equal(
+      getStrokeCount(),
+      0,
+      `velvet_bars + playerButtonStyle=${pb.id} should not draw crude strokes`
+    );
+  }
 });
 
 

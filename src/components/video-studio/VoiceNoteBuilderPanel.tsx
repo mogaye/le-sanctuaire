@@ -10,6 +10,7 @@ import {
   Layers,
   Loader2,
   MessageSquareQuote,
+  Move,
   Plus,
   RotateCcw,
   Scissors,
@@ -22,6 +23,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import { StudioCategoryBar } from './StudioCategoryAccordion';
+import {
+  CanvasElementTransform,
+  StudioCanvasElementId,
+  StudioCanvasElementsConfig,
+  normalizeCanvasElementsConfig,
+} from '../../utils/studioCanvasElements';
 import { ALL_114_SURAHS } from '../../data/quranSurahs';
 import { RECITERS } from '../../data/islamicData';
 import { Reciter } from '../../types';
@@ -152,6 +159,14 @@ interface VoiceNoteBuilderPanelProps {
   subtitlesEnabled?: boolean;
   onOpenSubtitlesDrawer?: () => void;
   simTimeSec?: number;
+  canvasElements?: StudioCanvasElementsConfig;
+  isCanvasEditMode?: boolean;
+  onToggleCanvasEditMode?: () => void;
+  onUpdateCanvasElement?: (
+    id: StudioCanvasElementId,
+    patch: Partial<CanvasElementTransform>
+  ) => void;
+  onResetCanvasElements?: () => void;
 }
 
 export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
@@ -183,7 +198,13 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   subtitlesEnabled = true,
   onOpenSubtitlesDrawer,
   simTimeSec,
+  canvasElements,
+  isCanvasEditMode = false,
+  onToggleCanvasEditMode,
+  onUpdateCanvasElement,
+  onResetCanvasElements,
 }) => {
+  const normCanvasEls = normalizeCanvasElementsConfig(canvasElements);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [isPreviewingVoiceFx, setIsPreviewingVoiceFx] = useState<boolean>(false);
@@ -1516,6 +1537,86 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   </div>
                 </div>
               </div>
+
+              {onUpdateCanvasElement && (
+                <div className="pt-2 border-t border-[#DFDDD5] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#565C58]">
+                      Déplacer librement le texte (X / Y)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {onToggleCanvasEditMode && (
+                        <button
+                          type="button"
+                          onClick={onToggleCanvasEditMode}
+                          className={`h-6 px-2.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                            isCanvasEditMode ? 'studio-pill-mint' : 'studio-pill-raised text-[#1D4ED8]'
+                          }`}
+                        >
+                          <Move className="w-3 h-3" />
+                          <span>{isCanvasEditMode ? 'Terminer' : 'Glisser sur vidéo'}</span>
+                        </button>
+                      )}
+                      {(normCanvasEls.main_text.offsetX !== 0 || normCanvasEls.main_text.offsetY !== 0) && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateCanvasElement('main_text', { offsetX: 0, offsetY: 0 })}
+                          className="h-6 px-2 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                          <span>Centrer</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-0.5">
+                      <div className="flex justify-between text-[9.5px] font-semibold text-[#565C58]">
+                        <span>Horizontal X</span>
+                        <span className="font-mono text-[#1F2421]">
+                          {normCanvasEls.main_text.offsetX > 0
+                            ? `+${normCanvasEls.main_text.offsetX}%`
+                            : `${normCanvasEls.main_text.offsetX}%`}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-92}
+                        max={92}
+                        step={0.5}
+                        value={normCanvasEls.main_text.offsetX}
+                        aria-label="Position X du texte principal"
+                        onChange={(e) =>
+                          onUpdateCanvasElement('main_text', { offsetX: Number(e.target.value) })
+                        }
+                        className="w-full studio-range-mint cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-0.5">
+                      <div className="flex justify-between text-[9.5px] font-semibold text-[#565C58]">
+                        <span>Vertical Y</span>
+                        <span className="font-mono text-[#1F2421]">
+                          {normCanvasEls.main_text.offsetY > 0
+                            ? `+${normCanvasEls.main_text.offsetY}%`
+                            : `${normCanvasEls.main_text.offsetY}%`}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-92}
+                        max={92}
+                        step={0.5}
+                        value={normCanvasEls.main_text.offsetY}
+                        aria-label="Position Y du texte principal"
+                        onChange={(e) =>
+                          onUpdateCanvasElement('main_text', { offsetY: Number(e.target.value) })
+                        }
+                        className="w-full studio-range-mint cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         </StudioCategoryBar>
@@ -1614,6 +1715,79 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             />
           </div>
         </div>
+
+        {onUpdateCanvasElement && (
+          <div className="pt-2 border-t border-[#DFDDD5] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-[#1F2421]">
+                Position libre : En-tête, Barre son &amp; Signature
+              </span>
+              {onResetCanvasElements && (
+                <button
+                  type="button"
+                  onClick={onResetCanvasElements}
+                  className="h-6 px-2 rounded-full studio-pill-raised text-[10px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                  <span>Tout centrer</span>
+                </button>
+              )}
+            </div>
+            {(
+              [
+                { id: 'header' as StudioCanvasElementId, label: 'En-tête' },
+                { id: 'sound_bar' as StudioCanvasElementId, label: 'Barre son' },
+                { id: 'footer' as StudioCanvasElementId, label: 'Signature' },
+              ] as const
+            ).map((item) => {
+              const tr = normCanvasEls[item.id];
+              return (
+                <div key={item.id} className="grid grid-cols-2 gap-2 p-2 rounded-xl bg-white/75 ring-1 ring-[#DFDDD5]">
+                  <label className="block space-y-0.5">
+                    <div className="flex justify-between text-[9.5px] font-semibold text-[#565C58]">
+                      <span>{item.label} X</span>
+                      <span className="font-mono text-[#1F2421]">
+                        {tr.offsetX > 0 ? `+${tr.offsetX}%` : `${tr.offsetX}%`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-92}
+                      max={92}
+                      step={0.5}
+                      value={tr.offsetX}
+                      aria-label={`Position X ${item.label}`}
+                      onChange={(e) =>
+                        onUpdateCanvasElement(item.id, { offsetX: Number(e.target.value) })
+                      }
+                      className="w-full studio-range-mint cursor-pointer"
+                    />
+                  </label>
+                  <label className="block space-y-0.5">
+                    <div className="flex justify-between text-[9.5px] font-semibold text-[#565C58]">
+                      <span>{item.label} Y</span>
+                      <span className="font-mono text-[#1F2421]">
+                        {tr.offsetY > 0 ? `+${tr.offsetY}%` : `${tr.offsetY}%`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-92}
+                      max={92}
+                      step={0.5}
+                      value={tr.offsetY}
+                      aria-label={`Position Y ${item.label}`}
+                      onChange={(e) =>
+                        onUpdateCanvasElement(item.id, { offsetY: Number(e.target.value) })
+                      }
+                      className="w-full studio-range-mint cursor-pointer"
+                    />
+                  </label>
+                </div>
+              );
+            })}
+          </div>
+        )}
         </div>
       </StudioCategoryBar>
 

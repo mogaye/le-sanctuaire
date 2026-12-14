@@ -46,11 +46,17 @@ function estimateZeroCrossingFreqHz(samples: Float32Array, sampleRate: number): 
 }
 
 describe('studioVoiceEffects', () => {
-  it('provides 71 unique voice presets including mystery_grave, sound FX, echo, grand hall, mic, and gentle_deep models', () => {
-    assert.equal(VOICE_EFFECT_PRESETS.length, 71);
+  it('provides 77 unique voice presets including realistic HD presets, mystery_grave, sound FX, echo, grand hall, mic, and gentle_deep models', () => {
+    assert.equal(VOICE_EFFECT_PRESETS.length, 77);
     const uniqueIds = new Set(VOICE_EFFECT_PRESETS.map((p) => p.id));
-    assert.equal(uniqueIds.size, 71);
+    assert.equal(uniqueIds.size, 77);
     assert.equal(VOICE_EFFECT_PRESETS[0].id, 'original');
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'real_deep_human'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'real_cinematic_narrator'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'real_mystery_storyteller'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'real_studio_neumann'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'real_intimate_whisper'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'real_mosque_natural'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'deep_bass'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'ultra_deep'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mystery_grave'));
@@ -66,7 +72,7 @@ describe('studioVoiceEffects', () => {
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mic_megaphone'));
 
     const gentlePresets = VOICE_EFFECT_PRESETS.filter((p) => p.category === 'gentle_deep');
-    assert.equal(gentlePresets.length, 10);
+    assert.equal(gentlePresets.length, 11);
     for (const gp of gentlePresets) {
       assert.ok(
         gp.defaultPitchSemitones <= -0.5 && gp.defaultPitchSemitones >= -2.5,
@@ -219,5 +225,50 @@ describe('studioVoiceEffects', () => {
     const mysteryTail = measureTailRms(mysteryOut.channels[0], 0.4, 1.1);
     assert.equal(mysteryOut.channels[0].length, impulse.length);
     assert.ok(mysteryTail > 0.015, `expected mysterious dark reverb/echo tail, got ${mysteryTail}`);
+
+    const mosqueHdOut = applyVoiceEffectToChannels([impulse], sampleRate, 'real_mosque_natural');
+    const mosqueHdTail = measureTailRms(mosqueHdOut.channels[0], 0.35, 1.0);
+    assert.ok(mosqueHdTail > 0.012, `expected realistic mosque reverb tail, got ${mosqueHdTail}`);
+  });
+
+  it('keeps high-frequency sibilants clean without sub-octave rumble and lowers natural baritone pitch smoothly', () => {
+    const sampleRate = 24000;
+    const voiced = makeSyntheticSpeechLikeWave(sampleRate, 1.0, 175);
+    const sibilant = new Float32Array(voiced.length);
+    for (let i = 0; i < sibilant.length; i++) {
+      sibilant[i] = 0.22 * Math.sin((2 * Math.PI * 6200 * i) / sampleRate);
+    }
+
+    const baritoneOut = applyVoiceEffectToChannels([voiced], sampleRate, 'real_deep_human');
+    const origHz = estimateZeroCrossingFreqHz(voiced, sampleRate);
+    const baritoneHz = estimateZeroCrossingFreqHz(baritoneOut.channels[0], sampleRate);
+    assert.ok(
+      baritoneHz < origHz * 0.94,
+      `expected real_deep_human (${baritoneHz}) lower than original (${origHz})`
+    );
+
+    const sibMysteryOut = applyVoiceEffectToChannels([sibilant], sampleRate, 'real_mystery_storyteller');
+    const voicedMysteryOut = applyVoiceEffectToChannels([voiced], sampleRate, 'real_mystery_storyteller');
+
+    // Compute simple low-passed RMS (~<300Hz) to confirm sibilant does not trigger heavy sub-octave rumble
+    const lowRms = (arr: Float32Array) => {
+      let lp = 0;
+      let sum = 0;
+      const start = Math.floor(arr.length * 0.2);
+      const end = Math.floor(arr.length * 0.8);
+      for (let i = start; i < end; i++) {
+        lp = lp * 0.94 + arr[i] * 0.06;
+        sum += lp * lp;
+      }
+      return Math.sqrt(sum / Math.max(1, end - start));
+    };
+
+    const sibSubEnergy = lowRms(sibMysteryOut.channels[0]);
+    const voicedSubEnergy = lowRms(voicedMysteryOut.channels[0]);
+    assert.ok(
+      voicedSubEnergy > sibSubEnergy * 4,
+      `expected voiced sub-bass (${voicedSubEnergy}) >> sibilant sub-rumble (${sibSubEnergy})`
+    );
   });
 });
+

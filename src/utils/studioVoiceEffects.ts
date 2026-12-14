@@ -9,6 +9,7 @@ export type VoiceEffectCategoryId =
 
 export type VoiceEffectPresetId =
   | 'original'
+  | 'real_deep_human'
   | 'gentle_grave_1'
   | 'gentle_grave_2'
   | 'gentle_grave_3'
@@ -19,6 +20,7 @@ export type VoiceEffectPresetId =
   | 'gentle_grave_8'
   | 'gentle_grave_9'
   | 'gentle_grave_10'
+  | 'real_cinematic_narrator'
   | 'deep_bass'
   | 'deep_baritone'
   | 'deep_narrator'
@@ -27,6 +29,7 @@ export type VoiceEffectPresetId =
   | 'anonymous'
   | 'deep_abyss'
   | 'deep_shadow'
+  | 'real_mystery_storyteller'
   | 'mystery_grave'
   | 'mystery_dark_tale'
   | 'mystery_whisper_shadow'
@@ -41,6 +44,8 @@ export type VoiceEffectPresetId =
   | 'fx_radio_dispatch'
   | 'fx_underwater_dream'
   | 'fx_time_warp'
+  | 'real_studio_neumann'
+  | 'real_intimate_whisper'
   | 'warm_radio'
   | 'studio_clear'
   | 'radio_fm'
@@ -56,6 +61,7 @@ export type VoiceEffectPresetId =
   | 'mic_vintage'
   | 'mic_megaphone'
   | 'mic_pa_hall'
+  | 'real_mosque_natural'
   | 'echo_classic'
   | 'echo_slapback'
   | 'echo_double'
@@ -112,6 +118,7 @@ export interface VoiceEffectPreset {
   tremoloDepth?: number;
   metallicHz?: number;
   metallicMix?: number;
+  formantRealism?: number;
 }
 
 export const VOICE_EFFECT_CATEGORIES: Array<{
@@ -148,7 +155,31 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     reverbDecaySec: 0,
     compDrive: 0,
   },
-  // === GRAVE DOUX / MODÉRÉ (10 modèles — pas trop grave) ===
+  // === GRAVE DOUX / MODÉRÉ (11 modèles — pas trop grave) ===
+  {
+    id: 'real_deep_human',
+    category: 'gentle_deep',
+    label: 'Voix Grave Humaine HD',
+    shortLabel: 'Grave Humain',
+    description: 'Timbre grave masculin réaliste et naturel sans résonance synthétique',
+    defaultPitchSemitones: -1.7,
+    lowCutHz: 58,
+    lowShelfHz: 145,
+    lowShelfGainDb: 3.4,
+    midHz: 2450,
+    midGainDb: 1.8,
+    midQ: 0.9,
+    presenceHz: 4600,
+    presenceGainDb: 1.2,
+    presenceQ: 1.0,
+    highShelfHz: 8200,
+    highShelfGainDb: 0.6,
+    reverbMix: 0.03,
+    reverbDecaySec: 0.25,
+    compDrive: 0.32,
+    warmth: 0.14,
+    formantRealism: 0.9,
+  },
   {
     id: 'gentle_grave_2',
     category: 'gentle_deep',
@@ -348,7 +379,31 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     warmth: 0.12,
   },
 
-  // === GRAVE PROFOND & CINÉMA (8 modèles) ===
+  // === GRAVE PROFOND & CINÉMA (9 modèles) ===
+  {
+    id: 'real_cinematic_narrator',
+    category: 'deep_cinema',
+    label: 'Narrateur Studio Réaliste',
+    shortLabel: 'Narrateur HD',
+    description: 'Assise thoracique organique, chaleur analogique et diction studio soyeuse',
+    defaultPitchSemitones: -3.0,
+    lowCutHz: 48,
+    lowShelfHz: 132,
+    lowShelfGainDb: 4.5,
+    midHz: 2350,
+    midGainDb: 2.2,
+    midQ: 0.95,
+    presenceHz: 4900,
+    presenceGainDb: 1.5,
+    presenceQ: 1.0,
+    highShelfHz: 8500,
+    highShelfGainDb: 0.8,
+    reverbMix: 0.06,
+    reverbDecaySec: 0.42,
+    compDrive: 0.38,
+    warmth: 0.16,
+    formantRealism: 0.95,
+  },
   {
     id: 'deep_baritone',
     category: 'deep_cinema',
@@ -509,7 +564,35 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     warmth: 0.2,
   },
 
-  // === GRAVE MYSTÉRIEUX & EFFETS SOUND (14 modèles) ===
+  // === GRAVE MYSTÉRIEUX & EFFETS SOUND (15 modèles) ===
+  {
+    id: 'real_mystery_storyteller',
+    category: 'mystery_fx',
+    label: 'Conteur Mystérieux Réaliste',
+    shortLabel: 'Mystère HD',
+    description: 'Voix grave énigmatique réaliste, infra-basse vocale propre et salle sombre diffuse',
+    defaultPitchSemitones: -2.4,
+    lowCutHz: 46,
+    lowShelfHz: 138,
+    lowShelfGainDb: 4.2,
+    midHz: 2250,
+    midGainDb: 1.8,
+    midQ: 0.9,
+    presenceHz: 4400,
+    presenceGainDb: 0.9,
+    presenceQ: 1.0,
+    highShelfHz: 6200,
+    highShelfGainDb: -1.4,
+    reverbMix: 0.28,
+    reverbDecaySec: 1.35,
+    echoMix: 0.14,
+    echoDelayMs: 265,
+    echoFeedback: 0.28,
+    compDrive: 0.34,
+    warmth: 0.16,
+    subOctaveMix: 0.22,
+    formantRealism: 0.9,
+  },
   {
     id: 'mystery_grave',
     category: 'mystery_fx',
@@ -852,7 +935,54 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     tremoloDepth: 0.28,
   },
 
-  // === STUDIO, RADIO & NATUREL (8 autres + original = 9 modèles) ===
+  // === STUDIO, RADIO & NATUREL (18 modèles) ===
+  {
+    id: 'real_studio_neumann',
+    category: 'studio_radio',
+    label: 'Micro Studio U87 Réaliste',
+    shortLabel: 'Studio U87',
+    description: 'Couleur de grand micro à lampe studio : médiums soyeux, air pur et anti-sibilance',
+    defaultPitchSemitones: 0,
+    lowCutHz: 72,
+    lowShelfHz: 155,
+    lowShelfGainDb: 2.2,
+    midHz: 2950,
+    midGainDb: 2.4,
+    midQ: 0.95,
+    presenceHz: 5200,
+    presenceGainDb: 1.4,
+    presenceQ: 1.1,
+    highShelfHz: 9500,
+    highShelfGainDb: 2.2,
+    reverbMix: 0.03,
+    reverbDecaySec: 0.22,
+    compDrive: 0.36,
+    warmth: 0.14,
+  },
+  {
+    id: 'real_intimate_whisper',
+    category: 'studio_radio',
+    label: 'Proximité Souffle Réaliste',
+    shortLabel: 'Proximité',
+    description: 'Voix intime très proche du micro avec chaleur veloutée et respiration naturelle',
+    defaultPitchSemitones: -0.5,
+    lowCutHz: 56,
+    lowShelfHz: 145,
+    lowShelfGainDb: 3.4,
+    midHz: 2500,
+    midGainDb: 1.6,
+    midQ: 0.9,
+    presenceHz: 6200,
+    presenceGainDb: 1.4,
+    presenceQ: 0.95,
+    highShelfHz: 9600,
+    highShelfGainDb: 2.0,
+    reverbMix: 0.04,
+    reverbDecaySec: 0.25,
+    compDrive: 0.42,
+    warmth: 0.12,
+    formantRealism: 0.65,
+  },
   {
     id: 'podcast_intimate',
     category: 'studio_radio',
@@ -1160,7 +1290,31 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     compDrive: 0.4,
   },
 
-  // === ÉCHO, GRANDE SALLE & MOSQUÉE (16 modèles) ===
+  // === ÉCHO, GRANDE SALLE & MOSQUÉE (17 modèles) ===
+  {
+    id: 'real_mosque_natural',
+    category: 'acoustic_echo',
+    label: 'Mosquée Acoustique Réaliste',
+    shortLabel: 'Mosquée HD',
+    description: 'Réverbération naturelle de grande coupole avec pré-délai réaliste et air absorbé',
+    defaultPitchSemitones: -1.0,
+    lowCutHz: 62,
+    lowShelfHz: 148,
+    lowShelfGainDb: 3.0,
+    midHz: 2450,
+    midGainDb: 1.8,
+    midQ: 0.95,
+    presenceHz: 4700,
+    presenceGainDb: 0.9,
+    presenceQ: 1.0,
+    highShelfHz: 6600,
+    highShelfGainDb: -0.8,
+    reverbMix: 0.34,
+    reverbDecaySec: 1.45,
+    compDrive: 0.28,
+    warmth: 0.1,
+    formantRealism: 0.85,
+  },
   {
     id: 'echo_classic',
     category: 'acoustic_echo',
@@ -1772,8 +1926,9 @@ function applyBiquadInPlace(samples: Float32Array, c: BiquadCoeffs): void {
 
 /**
  * Duration-preserving WSOLA time-scale + cubic Hermite resampling pitch shifter.
- * Keeps output channel lengths strictly equal to input channel lengths so video,
- * timeline markers, and subtitles stay 100% synchronized.
+ * Uses a 46 ms Hann window with 75% overlap, zero-mean normalized cross-correlation
+ * + fine single-sample peak locking to avoid vocal flutter/grain while keeping
+ * output channel lengths strictly equal to input channel lengths.
  */
 function pitchShiftChannelsPreserveDuration(
   channels: Float32Array[],
@@ -1786,18 +1941,10 @@ function pitchShiftChannelsPreserveDuration(
   }
 
   const alpha = Math.pow(2, semitones / 12);
-  // Step 1: Time-scale N -> M = round(N * alpha) at original pitch via phase-coherent WSOLA
   const stretchedLen = Math.max(16, Math.round(n * alpha));
 
   if (n < 512) {
-    // Micro-clip fallback: simple direct resampling preserves length approximately cleanly
-    return channels.map((ch) => {
-      const out = new Float32Array(n);
-      for (let i = 0; i < n; i++) {
-        out[i] = ch[i];
-      }
-      return out;
-    });
+    return channels.map((ch) => new Float32Array(ch));
   }
 
   const mono = new Float32Array(n);
@@ -1808,9 +1955,9 @@ function pitchShiftChannelsPreserveDuration(
     }
   }
 
-  const winSize = Math.max(256, Math.min(2048, Math.round(sampleRate * 0.036)));
+  const winSize = Math.max(320, Math.min(2400, Math.round(sampleRate * 0.046)));
   const synthHop = Math.max(64, Math.floor(winSize / 4));
-  const searchRadius = Math.max(32, Math.floor(winSize * 0.22));
+  const searchRadius = Math.max(40, Math.floor(winSize * 0.24));
   const hann = new Float32Array(winSize);
   for (let i = 0; i < winSize; i++) {
     hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (winSize - 1)));
@@ -1819,7 +1966,6 @@ function pitchShiftChannelsPreserveDuration(
   const stretched: Float32Array[] = channels.map(() => new Float32Array(stretchedLen));
   const normBuf = new Float32Array(stretchedLen);
 
-  // Place first frame directly
   for (let i = 0; i < winSize && i < stretchedLen && i < n; i++) {
     const w = hann[i];
     normBuf[i] += w * w;
@@ -1829,11 +1975,42 @@ function pitchShiftChannelsPreserveDuration(
   }
 
   let prevAnalysisStart = 0;
-  const analysisStride = 4;
+  const coarseStride = 4;
+  const fineStride = 2;
+
+  const computeZeroMeanNCC = (
+    refStart: number,
+    candStart: number,
+    overlapLen: number,
+    stride: number
+  ): number => {
+    let sumA = 0;
+    let sumB = 0;
+    let count = 0;
+    for (let k = 0; k < overlapLen; k += stride) {
+      sumA += mono[refStart + k];
+      sumB += mono[candStart + k];
+      count++;
+    }
+    if (count === 0) return -1;
+    const meanA = sumA / count;
+    const meanB = sumB / count;
+    let dot = 0;
+    let energyA = 0;
+    let energyB = 0;
+    for (let k = 0; k < overlapLen; k += stride) {
+      const a = mono[refStart + k] - meanA;
+      const b = mono[candStart + k] - meanB;
+      dot += a * b;
+      energyA += a * a;
+      energyB += b * b;
+    }
+    const denom = Math.sqrt(energyA * energyB) + 1e-8;
+    return dot / denom;
+  };
 
   for (let outPos = synthHop; outPos < stretchedLen; outPos += synthHop) {
     const nominalInPos = Math.round((outPos / stretchedLen) * n);
-    // Natural continuity position from previous analysis window
     const naturalPos = prevAnalysisStart + synthHop;
 
     const minCand = Math.max(0, nominalInPos - searchRadius);
@@ -1842,24 +2019,25 @@ function pitchShiftChannelsPreserveDuration(
     let bestPos = Math.max(0, Math.min(Math.max(0, n - winSize), nominalInPos));
 
     if (maxCand > minCand && naturalPos + winSize <= n) {
-      let bestCorr = -Infinity;
       const overlapLen = Math.min(winSize - synthHop, n - naturalPos);
       if (overlapLen > 16) {
+        let bestCorr = -Infinity;
+        let coarsePos = bestPos;
         for (let cand = minCand; cand <= maxCand; cand += 2) {
-          let dot = 0;
-          let energyA = 0;
-          let energyB = 0;
-          for (let k = 0; k < overlapLen; k += analysisStride) {
-            const a = mono[naturalPos + k];
-            const b = mono[cand + k];
-            dot += a * b;
-            energyA += a * a;
-            energyB += b * b;
-          }
-          const denom = Math.sqrt(energyA * energyB) + 1e-8;
-          const score = dot / denom;
+          const score = computeZeroMeanNCC(naturalPos, cand, overlapLen, coarseStride);
           if (score > bestCorr) {
             bestCorr = score;
+            coarsePos = cand;
+          }
+        }
+        // Single-sample refinement around the coarse winner eliminates residual phase wobble
+        const fineStart = Math.max(minCand, coarsePos - 3);
+        const fineEnd = Math.min(maxCand, coarsePos + 3);
+        let fineBestCorr = -Infinity;
+        for (let cand = fineStart; cand <= fineEnd; cand++) {
+          const score = computeZeroMeanNCC(naturalPos, cand, overlapLen, fineStride);
+          if (score > fineBestCorr) {
+            fineBestCorr = score;
             bestPos = cand;
           }
         }
@@ -1886,7 +2064,6 @@ function pitchShiftChannelsPreserveDuration(
     }
   }
 
-  // Step 2: Cubic Hermite resample stretchedLen -> exact original length N
   return stretched.map((src) => {
     const out = new Float32Array(n);
     const ratio = (stretchedLen - 1) / Math.max(1, n - 1);
@@ -1907,6 +2084,101 @@ function pitchShiftChannelsPreserveDuration(
     }
     return out;
   });
+}
+
+/**
+ * Compensates vocal-tract formant drift after pitch shifting so lowered voices
+ * keep realistic human throat/consonant clarity (instead of sounding muffled/ogre-like)
+ * and raised voices preserve natural chest body without nasal thinness.
+ */
+function applyFormantRealismFilterInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  semitones: number,
+  strength = 0.72
+): void {
+  if (Math.abs(semitones) < 0.45 || strength <= 0.05) return;
+  const scale = Math.min(1, Math.abs(semitones) / 5.5) * Math.max(0.2, Math.min(1.1, strength));
+  for (const ch of channels) {
+    if (semitones < 0) {
+      // Trim throat mud caused by downward-shifted formants and restore natural chest/mouth articulation
+      applyBiquadInPlace(ch, makePeakingCoeffs(sampleRate, 315, -1.7 * scale, 0.85));
+      applyBiquadInPlace(ch, makePeakingCoeffs(sampleRate, 1950, 2.5 * scale, 0.78));
+      applyBiquadInPlace(ch, makePeakingCoeffs(sampleRate, 4350, 1.8 * scale, 0.9));
+    } else {
+      // Preserve natural chest weight and tame nasal edge when shifting higher
+      applyBiquadInPlace(ch, makePeakingCoeffs(sampleRate, 215, 2.1 * scale, 0.85));
+      applyBiquadInPlace(ch, makePeakingCoeffs(sampleRate, 3450, -1.6 * scale, 0.95));
+    }
+  }
+}
+
+/**
+ * Gentle downward room-noise expander + soft dynamic de-esser (5.5–8.5 kHz)
+ * so boosted studio presets stay clean, breath-natural, and never harsh on "s"/"sh".
+ */
+function applyDeEsserAndFloorGateInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  compDrive: number,
+  highShelfGainDb: number
+): void {
+  const n = channels[0]?.length || 0;
+  if (n < 128) return;
+
+  // 1. Subtle low-level room floor attenuation below ~ -48 dB when compression is active
+  if (compDrive >= 0.24) {
+    const floorThresh = 0.0038;
+    const attack = Math.exp(-1 / (sampleRate * 0.002));
+    const release = Math.exp(-1 / (sampleRate * 0.065));
+    let env = 0;
+    for (let i = 0; i < n; i++) {
+      let peak = 0;
+      for (let c = 0; c < channels.length; c++) {
+        const av = Math.abs(channels[c][i]);
+        if (av > peak) peak = av;
+      }
+      env = env * (peak > env ? attack : release) + peak * (1 - (peak > env ? attack : release));
+      if (env < floorThresh) {
+        const ratio = env / floorThresh;
+        const gateGain = 0.35 + 0.65 * ratio * ratio;
+        for (let c = 0; c < channels.length; c++) {
+          channels[c][i] *= gateGain;
+        }
+      }
+    }
+  }
+
+  // 2. Soft dynamic de-esser on bright/compressed vocals
+  if (compDrive >= 0.28 || highShelfGainDb >= 1.2) {
+    const sibHp = makeHighPassCoeffs(sampleRate, 5200, 0.7071);
+    const sibLp = makeLowPassCoeffs(sampleRate, 8800, 0.7071);
+    const envAttack = Math.exp(-1 / (sampleRate * 0.003));
+    const envRelease = Math.exp(-1 / (sampleRate * 0.045));
+    const sibThresh = 0.048;
+
+    for (let c = 0; c < channels.length; c++) {
+      const ch = channels[c];
+      const sibBand = new Float32Array(ch);
+      applyBiquadInPlace(sibBand, sibHp);
+      applyBiquadInPlace(sibBand, sibLp);
+
+      let sibEnv = 0;
+      let bodyEnv = 0;
+      for (let i = 0; i < n; i++) {
+        const sAbs = Math.abs(sibBand[i]);
+        const bAbs = Math.abs(ch[i] - sibBand[i]);
+        sibEnv = sibEnv * (sAbs > sibEnv ? envAttack : envRelease) + sAbs * (1 - (sAbs > sibEnv ? envAttack : envRelease));
+        bodyEnv = bodyEnv * (bAbs > bodyEnv ? envAttack : envRelease) + bAbs * (1 - (bAbs > bodyEnv ? envAttack : envRelease));
+
+        if (sibEnv > sibThresh && sibEnv > bodyEnv * 0.34) {
+          const excess = Math.min(1, (sibEnv - Math.max(sibThresh, bodyEnv * 0.34)) / 0.14);
+          const duck = excess * 0.42; // Up to ~ -4.5 dB soft sibilance tuck
+          ch[i] -= sibBand[i] * duck;
+        }
+      }
+    }
+  }
 }
 
 function applyEchoInPlace(
@@ -1930,16 +2202,18 @@ function applyEchoInPlace(
     const delaySamples = Math.max(16, Math.round((delayMs / 1000) * sampleRate) + stereoOffset);
     const echoBuf = new Float32Array(n);
 
-    // Gentle band-limiting inside the echo loop for natural repeat decay
-    let lp = 0;
+    // Progressive air-damping inside the echo loop so each repeat feels deeper in space
+    let lp1 = 0;
+    let lp2 = 0;
     let hpPrevIn = 0;
     let hpPrevOut = 0;
 
     for (let i = 0; i < n; i++) {
       const delayed = i >= delaySamples ? echoBuf[i - delaySamples] : 0;
-      lp = lp * 0.45 + delayed * 0.55;
-      const hp = 0.96 * (hpPrevOut + lp - hpPrevIn);
-      hpPrevIn = lp;
+      lp1 = lp1 * 0.42 + delayed * 0.58;
+      lp2 = lp2 * 0.28 + lp1 * 0.72;
+      const hp = 0.962 * (hpPrevOut + lp2 - hpPrevIn);
+      hpPrevIn = lp2;
       hpPrevOut = hp;
 
       const tapOut = ch[i] + hp * feedback;
@@ -1959,18 +2233,23 @@ function applyReverbInPlace(
   const n = channels[0]?.length || 0;
   if (n === 0) return;
 
-  const earlyMs = [17, 29, 43, 61, 83, 107, 149, 197];
+  // Natural room pre-delay keeps close speech articulate before wall reflections arrive
+  const preDelayMs = Math.min(28, 8 + decaySec * 9.5);
+  const preDelaySamples = Math.max(0, Math.round((preDelayMs / 1000) * sampleRate));
+
+  const earlyMs = [14, 23, 34, 47, 63, 83, 109, 141];
   const earlyDelays = earlyMs.map((ms) => Math.max(1, Math.round((ms / 1000) * sampleRate)));
   const earlyGains = earlyMs.map((ms, idx) => {
     const t = ms / 1000;
     const sign = idx % 2 === 0 ? 1 : -1;
-    return sign * Math.pow(0.18, t / Math.max(0.2, decaySec)) * 0.3;
+    return sign * Math.pow(0.18, t / Math.max(0.2, decaySec)) * 0.28;
   });
 
-  // 4 parallel damped Schroeder feedback combs for genuine hall/mosque/cathedral tail
-  const combMs = [29.7, 37.1, 43.7, 51.3];
+  // 6 prime-spaced damped Schroeder combs + 2 cascaded all-pass diffusers for silky non-metallic hall
+  const combMs = [29.7, 37.1, 43.7, 51.3, 59.9, 67.3];
+  const allpassMs = [5.1, 1.7];
   const wetRatio = Math.max(0, Math.min(0.65, mix));
-  const dryRatio = 1 - wetRatio * 0.36;
+  const dryRatio = 1 - wetRatio * 0.34;
 
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
@@ -1978,7 +2257,7 @@ function applyReverbInPlace(
     const channelShift = c % 2 === 1 ? Math.round(sampleRate * 0.0045) : 0;
 
     for (let t = 0; t < earlyDelays.length; t++) {
-      const d = earlyDelays[t] + channelShift;
+      const d = earlyDelays[t] + channelShift + Math.round(preDelaySamples * 0.4);
       const g = earlyGains[t];
       for (let i = d; i < n; i++) {
         wet[i] += ch[i - d] * g;
@@ -1996,22 +2275,40 @@ function applyReverbInPlace(
       const combBuf = new Float32Array(n);
       let damp = 0;
       for (let i = 0; i < n; i++) {
+        const srcIdx = i - preDelaySamples;
+        const inputSample = srcIdx >= 0 ? ch[srcIdx] : 0;
         const delayed = i >= delaySamples ? combBuf[i - delaySamples] : 0;
-        damp = damp * 0.32 + delayed * 0.68;
-        const val = ch[i] * 0.48 + damp * fbGain;
+        damp = damp * 0.36 + delayed * 0.64;
+        const val = inputSample * 0.36 + damp * fbGain;
         combBuf[i] = val;
         combMix[i] += damp;
       }
     }
 
-    // Gentle low-pass + high-pass sheen on reverb tail so speech stays clear
+    // Cascade 2 Schroeder all-pass filters to diffuse discrete echoes into smooth acoustic bloom
+    let diffused = combMix;
+    for (let a = 0; a < allpassMs.length; a++) {
+      const apDelay = Math.max(4, Math.round((allpassMs[a] / 1000) * sampleRate) + (c % 2) * 3);
+      const apBuf = new Float32Array(n);
+      const next = new Float32Array(n);
+      const g = 0.5;
+      for (let i = 0; i < n; i++) {
+        const bufOut = i >= apDelay ? apBuf[i - apDelay] : 0;
+        const inp = diffused[i];
+        apBuf[i] = inp + g * bufOut;
+        next[i] = bufOut - g * apBuf[i];
+      }
+      diffused = next;
+    }
+
+    // Air absorption low-pass + sub-rumble high-pass on reverb tail
     let lp = 0;
     let hpIn = 0;
     let hpOut = 0;
     for (let i = 0; i < n; i++) {
-      const combinedWet = wet[i] * 0.42 + combMix[i] * 0.38;
-      lp = lp * 0.45 + combinedWet * 0.55;
-      const hp = 0.96 * (hpOut + lp - hpIn);
+      const combinedWet = wet[i] * 0.42 + diffused[i] * 0.36;
+      lp = lp * 0.48 + combinedWet * 0.52;
+      const hp = 0.962 * (hpOut + lp - hpIn);
       hpIn = lp;
       hpOut = hp;
       ch[i] = ch[i] * dryRatio + hp * wetRatio;
@@ -2052,7 +2349,6 @@ function applyCompressorLimiterInPlace(
 
     for (let c = 0; c < channels.length; c++) {
       let s = channels[c][i] * gain;
-      // Smooth soft-knee saturation guard strictly below +/-0.97
       if (Math.abs(s) > 0.85) {
         const excess = Math.abs(s) - 0.85;
         s = Math.sign(s) * (0.85 + Math.tanh(excess * 3.2) * 0.11);
@@ -2101,13 +2397,22 @@ function applyChorusInPlace(
 function applyWarmthInPlace(channels: Float32Array[], warmth: number): void {
   if (!warmth || warmth <= 0.005) return;
   const w = Math.max(0, Math.min(0.45, warmth));
-  const drive = 1 + w * 2.2;
+  const drive = 1 + w * 2.1;
   const norm = Math.tanh(drive);
+  const evenBias = 0.11 * w;
   for (const ch of channels) {
+    let dcPrevIn = 0;
+    let dcPrevOut = 0;
     for (let i = 0; i < ch.length; i++) {
       const x = ch[i];
-      const sat = Math.tanh(x * drive) / norm;
-      ch[i] = x * (1 - w) + sat * w;
+      // Asymmetric tube triode curve adds natural 2nd harmonic richness + soft odd compression
+      const asym = x + evenBias * x * x;
+      const sat = Math.tanh(asym * drive) / norm;
+      const blended = x * (1 - w) + sat * w;
+      const dcBlocked = 0.996 * (dcPrevOut + blended - dcPrevIn);
+      dcPrevIn = blended;
+      dcPrevOut = dcBlocked;
+      ch[i] = dcBlocked;
     }
   }
 }
@@ -2122,14 +2427,36 @@ function applySubOctaveInPlace(
   if (n < 512) return;
   const wetMix = Math.max(0, Math.min(0.48, mix));
   const subChannels = pitchShiftChannelsPreserveDuration(channels, sampleRate, -12);
+  const envAtt = Math.exp(-1 / (sampleRate * 0.008));
+  const envRel = Math.exp(-1 / (sampleRate * 0.055));
+
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
     const sub = subChannels[c] || subChannels[0];
     if (!sub) continue;
-    applyBiquadInPlace(sub, makeLowPassCoeffs(sampleRate, 320, 0.7071));
-    const dryGain = 1 - wetMix * 0.22;
+
+    // Band-limit sub-octave strictly to clean vocal chest bass [48 Hz .. 230 Hz]
+    applyBiquadInPlace(sub, makeHighPassCoeffs(sampleRate, 48, 0.7071));
+    applyBiquadInPlace(sub, makeLowPassCoeffs(sampleRate, 230, 0.7071));
+
+    // Voiced-body vs unvoiced-sibilance detector so breaths/"s"/"sh" stay crisp without sub rumble
+    const lowBody = new Float32Array(ch);
+    const highSib = new Float32Array(ch);
+    applyBiquadInPlace(lowBody, makeLowPassCoeffs(sampleRate, 520, 0.7071));
+    applyBiquadInPlace(highSib, makeHighPassCoeffs(sampleRate, 2400, 0.7071));
+
+    let lowEnv = 0;
+    let highEnv = 0;
+    const dryGain = 1 - wetMix * 0.18;
     for (let i = 0; i < n; i++) {
-      ch[i] = ch[i] * dryGain + sub[i] * wetMix;
+      const lVal = Math.abs(lowBody[i]);
+      const hVal = Math.abs(highSib[i]);
+      lowEnv = lowEnv * (lVal > lowEnv ? envAtt : envRel) + lVal * (1 - (lVal > lowEnv ? envAtt : envRel));
+      highEnv = highEnv * (hVal > highEnv ? envAtt : envRel) + hVal * (1 - (hVal > highEnv ? envAtt : envRel));
+
+      const voicedRatio = lowEnv / (lowEnv + highEnv * 1.35 + 1e-5);
+      const voicedGate = Math.max(0.05, Math.min(1, (voicedRatio - 0.18) / 0.45));
+      ch[i] = ch[i] * dryGain + sub[i] * wetMix * voicedGate;
     }
   }
 }
@@ -2204,6 +2531,16 @@ export function applyVoiceEffectToChannels(
       ? pitchShiftChannelsPreserveDuration(sourceChannels, safeRate, effSemitones)
       : sourceChannels.map((ch) => new Float32Array(ch));
 
+  const allowFormantCompensation = !preset.highCutHz || preset.highCutHz >= 4200;
+  if (allowFormantCompensation && Math.abs(effSemitones) >= 0.45) {
+    applyFormantRealismFilterInPlace(
+      workChannels,
+      safeRate,
+      effSemitones,
+      preset.formantRealism ?? 0.68
+    );
+  }
+
   for (const ch of workChannels) {
     if (preset.lowCutHz > 10) {
       applyBiquadInPlace(ch, makeHighPassCoeffs(safeRate, preset.lowCutHz));
@@ -2256,6 +2593,15 @@ export function applyVoiceEffectToChannels(
 
   if (preset.warmth && preset.warmth > 0.005) {
     applyWarmthInPlace(workChannels, preset.warmth);
+  }
+
+  if (allowFormantCompensation) {
+    applyDeEsserAndFloorGateInPlace(
+      workChannels,
+      safeRate,
+      preset.compDrive,
+      preset.highShelfGainDb
+    );
   }
 
   if (preset.chorusMix && preset.chorusMix > 0.005) {

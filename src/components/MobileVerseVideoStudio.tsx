@@ -2354,6 +2354,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         voiceNoteConfig.showSpeedBadge ? '1' : '0',
         voiceNoteConfig.showTranscriptLabel ? '1' : '0',
         voiceNoteConfig.showPlayerChrome !== false ? '1' : '0',
+        voiceNoteConfig.playerButtonStyle || 'glass_circle',
         voiceNoteConfig.voiceEffectId || 'original',
         voiceNoteConfig.voicePitchSemitones === null ? '' : String(voiceNoteConfig.voicePitchSemitones),
         voiceNoteEffectSegmentsSig,
