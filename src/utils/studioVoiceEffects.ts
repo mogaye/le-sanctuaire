@@ -34,6 +34,23 @@ export type VoiceEffectPresetId =
   | 'asmr_close'
   | 'conference_crisp'
   | 'broadcast_warm'
+  | 'mic_podcast_pro'
+  | 'mic_studio_hd'
+  | 'mic_stage'
+  | 'mic_lavalier'
+  | 'mic_vintage'
+  | 'mic_megaphone'
+  | 'mic_pa_hall'
+  | 'echo_classic'
+  | 'echo_slapback'
+  | 'echo_double'
+  | 'echo_mountain'
+  | 'grand_hall'
+  | 'cathedral_hall'
+  | 'auditorium_hall'
+  | 'small_room'
+  | 'deep_grand_hall'
+  | 'deep_echo'
   | 'mosque_echo'
   | 'grand_mosque'
   | 'sacred_dome'
@@ -69,6 +86,9 @@ export interface VoiceEffectPreset {
   highCutHz?: number;
   reverbMix: number;
   reverbDecaySec: number;
+  echoMix?: number;
+  echoDelayMs?: number;
+  echoFeedback?: number;
   compDrive: number;
   warmth?: number;
   chorusMix?: number;
@@ -82,8 +102,8 @@ export const VOICE_EFFECT_CATEGORIES: Array<{
   { id: 'all', label: 'Tous', groupLabel: 'Tous' },
   { id: 'gentle_deep', label: 'Grave doux', groupLabel: 'Grave doux (pas trop grave)' },
   { id: 'deep_cinema', label: 'Grave profond', groupLabel: 'Grave profond & Cinéma' },
-  { id: 'studio_radio', label: 'Studio & Radio', groupLabel: 'Studio, Radio & Naturel' },
-  { id: 'acoustic_echo', label: 'Mosquée & Écho', groupLabel: 'Mosquée & Acoustique' },
+  { id: 'studio_radio', label: 'Micro & Studio', groupLabel: 'Micros, Studio & Radio' },
+  { id: 'acoustic_echo', label: 'Écho & Salles', groupLabel: 'Écho, Grande salle & Mosquée' },
   { id: 'bright_creative', label: 'Aiguë & Créatif', groupLabel: 'Aiguë & Effets créatifs' },
 ];
 
@@ -627,8 +647,363 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     reverbDecaySec: 0,
     compDrive: 0.38,
   },
+  {
+    id: 'mic_podcast_pro',
+    category: 'studio_radio',
+    label: 'Micro Podcast Pro',
+    shortLabel: 'Micro Pod',
+    description: 'Son chaud proche du micro (SM7B), graves ronds et voix posée',
+    defaultPitchSemitones: -0.8,
+    lowCutHz: 60,
+    lowShelfHz: 150,
+    lowShelfGainDb: 4.4,
+    midHz: 2800,
+    midGainDb: 2.8,
+    midQ: 1.0,
+    presenceHz: 4800,
+    presenceGainDb: 1.6,
+    presenceQ: 1.0,
+    highShelfHz: 8200,
+    highShelfGainDb: 1.8,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.44,
+    warmth: 0.14,
+  },
+  {
+    id: 'mic_studio_hd',
+    category: 'studio_radio',
+    label: 'Micro Studio HD',
+    shortLabel: 'Micro HD',
+    description: 'Prise micro studio haute définition et diction cristalline',
+    defaultPitchSemitones: 0,
+    lowCutHz: 82,
+    lowShelfHz: 165,
+    lowShelfGainDb: 1.6,
+    midHz: 3300,
+    midGainDb: 3.2,
+    midQ: 1.05,
+    highShelfHz: 9000,
+    highShelfGainDb: 3.2,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.34,
+  },
+  {
+    id: 'mic_stage',
+    category: 'studio_radio',
+    label: 'Micro Scène / Live',
+    shortLabel: 'Micro Scène',
+    description: 'Micro dynamique de scène avec légère réverbération de salle',
+    defaultPitchSemitones: -0.4,
+    lowCutHz: 95,
+    lowShelfHz: 175,
+    lowShelfGainDb: 2.4,
+    midHz: 2950,
+    midGainDb: 3.6,
+    midQ: 1.1,
+    highShelfHz: 7500,
+    highShelfGainDb: 1.8,
+    reverbMix: 0.16,
+    reverbDecaySec: 0.65,
+    compDrive: 0.42,
+    warmth: 0.1,
+  },
+  {
+    id: 'mic_lavalier',
+    category: 'studio_radio',
+    label: 'Micro Cravate / Vlog',
+    shortLabel: 'Micro Vlog',
+    description: 'Voix naturelle, nette et dégraissée pour vidéos et vlogs',
+    defaultPitchSemitones: 0,
+    lowCutHz: 115,
+    lowShelfHz: 195,
+    lowShelfGainDb: -1.8,
+    midHz: 3000,
+    midGainDb: 3.4,
+    midQ: 1.05,
+    highShelfHz: 7800,
+    highShelfGainDb: 2.2,
+    reverbMix: 0,
+    reverbDecaySec: 0,
+    compDrive: 0.36,
+  },
+  {
+    id: 'mic_vintage',
+    category: 'studio_radio',
+    label: 'Micro Vintage 1950',
+    shortLabel: 'Micro Rétro',
+    description: 'Grain chaud rétro type micro radio classique d’époque',
+    defaultPitchSemitones: -0.5,
+    lowCutHz: 190,
+    lowShelfHz: 240,
+    lowShelfGainDb: -3.2,
+    midHz: 1850,
+    midGainDb: 4.8,
+    midQ: 1.1,
+    highShelfHz: 4200,
+    highShelfGainDb: -4.2,
+    highCutHz: 4600,
+    reverbMix: 0.08,
+    reverbDecaySec: 0.35,
+    compDrive: 0.45,
+    warmth: 0.28,
+  },
+  {
+    id: 'mic_megaphone',
+    category: 'studio_radio',
+    label: 'Micro Mégaphone',
+    shortLabel: 'Mégaphone',
+    description: 'Effet haut-parleur / porte-voix percutant avec léger écho',
+    defaultPitchSemitones: 0,
+    lowCutHz: 380,
+    lowShelfHz: 420,
+    lowShelfGainDb: -5.5,
+    midHz: 1900,
+    midGainDb: 6.4,
+    midQ: 1.25,
+    highShelfHz: 3300,
+    highShelfGainDb: -4.8,
+    highCutHz: 3400,
+    reverbMix: 0.08,
+    reverbDecaySec: 0.4,
+    echoMix: 0.2,
+    echoDelayMs: 140,
+    echoFeedback: 0.22,
+    compDrive: 0.54,
+    warmth: 0.32,
+  },
+  {
+    id: 'mic_pa_hall',
+    category: 'studio_radio',
+    label: 'Micro Grande Salle',
+    shortLabel: 'Micro Salle',
+    description: 'Voix au micro projetée dans une grande salle avec léger écho',
+    defaultPitchSemitones: -0.6,
+    lowCutHz: 105,
+    lowShelfHz: 180,
+    lowShelfGainDb: 2.0,
+    midHz: 2700,
+    midGainDb: 3.8,
+    midQ: 1.1,
+    highShelfHz: 6800,
+    highShelfGainDb: 1.2,
+    reverbMix: 0.34,
+    reverbDecaySec: 1.35,
+    echoMix: 0.2,
+    echoDelayMs: 185,
+    echoFeedback: 0.24,
+    compDrive: 0.4,
+  },
 
-  // === MOSQUÉE & ACOUSTIQUE (6 modèles) ===
+  // === ÉCHO, GRANDE SALLE & MOSQUÉE (16 modèles) ===
+  {
+    id: 'echo_classic',
+    category: 'acoustic_echo',
+    label: 'Écho classique',
+    shortLabel: 'Écho',
+    description: 'Véritable écho net avec répétitions claires et espacées',
+    defaultPitchSemitones: 0,
+    lowCutHz: 75,
+    lowShelfHz: 165,
+    lowShelfGainDb: 1.0,
+    midHz: 2600,
+    midGainDb: 2.0,
+    midQ: 1.0,
+    highShelfHz: 6800,
+    highShelfGainDb: 0.6,
+    reverbMix: 0.1,
+    reverbDecaySec: 0.45,
+    echoMix: 0.36,
+    echoDelayMs: 260,
+    echoFeedback: 0.42,
+    compDrive: 0.26,
+  },
+  {
+    id: 'echo_slapback',
+    category: 'acoustic_echo',
+    label: 'Écho court (Slapback)',
+    shortLabel: 'Écho court',
+    description: 'Rebond rapide dynamique style studio et scène',
+    defaultPitchSemitones: 0,
+    lowCutHz: 75,
+    lowShelfHz: 165,
+    lowShelfGainDb: 1.4,
+    midHz: 2750,
+    midGainDb: 2.2,
+    midQ: 1.0,
+    highShelfHz: 7200,
+    highShelfGainDb: 1.0,
+    reverbMix: 0.08,
+    reverbDecaySec: 0.35,
+    echoMix: 0.34,
+    echoDelayMs: 120,
+    echoFeedback: 0.22,
+    compDrive: 0.28,
+  },
+  {
+    id: 'echo_double',
+    category: 'acoustic_echo',
+    label: 'Écho double stéréo',
+    shortLabel: 'Double écho',
+    description: 'Répétitions amples avec profondeur spatiale enveloppante',
+    defaultPitchSemitones: -0.5,
+    lowCutHz: 70,
+    lowShelfHz: 160,
+    lowShelfGainDb: 2.0,
+    midHz: 2500,
+    midGainDb: 1.8,
+    midQ: 0.95,
+    highShelfHz: 6500,
+    highShelfGainDb: 0,
+    reverbMix: 0.18,
+    reverbDecaySec: 0.9,
+    echoMix: 0.4,
+    echoDelayMs: 320,
+    echoFeedback: 0.46,
+    compDrive: 0.26,
+  },
+  {
+    id: 'echo_mountain',
+    category: 'acoustic_echo',
+    label: 'Écho Montagne / Vallée',
+    shortLabel: 'Montagne',
+    description: 'Longues répétitions lointaines en grand espace ouvert',
+    defaultPitchSemitones: 0,
+    lowCutHz: 80,
+    lowShelfHz: 170,
+    lowShelfGainDb: 1.2,
+    midHz: 2400,
+    midGainDb: 1.6,
+    midQ: 0.95,
+    highShelfHz: 6000,
+    highShelfGainDb: -0.8,
+    reverbMix: 0.22,
+    reverbDecaySec: 1.2,
+    echoMix: 0.46,
+    echoDelayMs: 420,
+    echoFeedback: 0.54,
+    compDrive: 0.26,
+  },
+  {
+    id: 'grand_hall',
+    category: 'acoustic_echo',
+    label: 'Grande salle',
+    shortLabel: 'Gr. salle',
+    description: 'Réverbération ample et majestueuse de très grande salle',
+    defaultPitchSemitones: 0,
+    lowCutHz: 70,
+    lowShelfHz: 160,
+    lowShelfGainDb: 2.2,
+    midHz: 2450,
+    midGainDb: 1.8,
+    midQ: 0.95,
+    highShelfHz: 6200,
+    highShelfGainDb: -0.8,
+    reverbMix: 0.42,
+    reverbDecaySec: 1.75,
+    compDrive: 0.24,
+  },
+  {
+    id: 'cathedral_hall',
+    category: 'acoustic_echo',
+    label: 'Cathédrale / Nef géante',
+    shortLabel: 'Cathédrale',
+    description: 'Très grande salle profonde à résonance longue et solennelle',
+    defaultPitchSemitones: -0.6,
+    lowCutHz: 65,
+    lowShelfHz: 155,
+    lowShelfGainDb: 2.6,
+    midHz: 2200,
+    midGainDb: 1.4,
+    midQ: 0.9,
+    highShelfHz: 5600,
+    highShelfGainDb: -1.4,
+    reverbMix: 0.52,
+    reverbDecaySec: 2.35,
+    compDrive: 0.24,
+  },
+  {
+    id: 'auditorium_hall',
+    category: 'acoustic_echo',
+    label: 'Auditorium / Conférence',
+    shortLabel: 'Auditorium',
+    description: 'Acoustique de grande salle claire, posée et équilibrée',
+    defaultPitchSemitones: 0,
+    lowCutHz: 85,
+    lowShelfHz: 170,
+    lowShelfGainDb: 1.2,
+    midHz: 2700,
+    midGainDb: 2.2,
+    midQ: 1.0,
+    highShelfHz: 6800,
+    highShelfGainDb: 0.4,
+    reverbMix: 0.28,
+    reverbDecaySec: 1.05,
+    compDrive: 0.26,
+  },
+  {
+    id: 'small_room',
+    category: 'acoustic_echo',
+    label: 'Petite pièce',
+    shortLabel: 'Pièce',
+    description: 'Réverbération courte et naturelle d’intérieur ou bureau',
+    defaultPitchSemitones: 0,
+    lowCutHz: 75,
+    lowShelfHz: 170,
+    lowShelfGainDb: 1.0,
+    midHz: 2550,
+    midGainDb: 1.4,
+    midQ: 1.0,
+    highShelfHz: 6600,
+    highShelfGainDb: 0.2,
+    reverbMix: 0.18,
+    reverbDecaySec: 0.45,
+    compDrive: 0.22,
+  },
+  {
+    id: 'deep_grand_hall',
+    category: 'acoustic_echo',
+    label: 'Grave doux + Grande salle',
+    shortLabel: 'Grave Salle',
+    description: 'Voix grave posée (-1,4 st) dans une grande salle ample',
+    defaultPitchSemitones: -1.4,
+    lowCutHz: 58,
+    lowShelfHz: 155,
+    lowShelfGainDb: 3.4,
+    midHz: 2450,
+    midGainDb: 2.0,
+    midQ: 0.95,
+    highShelfHz: 6200,
+    highShelfGainDb: -0.8,
+    reverbMix: 0.4,
+    reverbDecaySec: 1.7,
+    compDrive: 0.26,
+    warmth: 0.08,
+  },
+  {
+    id: 'deep_echo',
+    category: 'acoustic_echo',
+    label: 'Grave doux + Écho',
+    shortLabel: 'Grave Écho',
+    description: 'Voix grave posée (-1,4 st) avec écho spacieux et net',
+    defaultPitchSemitones: -1.4,
+    lowCutHz: 60,
+    lowShelfHz: 160,
+    lowShelfGainDb: 3.4,
+    midHz: 2550,
+    midGainDb: 2.2,
+    midQ: 0.95,
+    highShelfHz: 6500,
+    highShelfGainDb: 0,
+    reverbMix: 0.16,
+    reverbDecaySec: 0.75,
+    echoMix: 0.35,
+    echoDelayMs: 270,
+    echoFeedback: 0.38,
+    compDrive: 0.26,
+    warmth: 0.08,
+  },
   {
     id: 'mosque_echo',
     category: 'acoustic_echo',
@@ -644,8 +1019,8 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     midQ: 0.9,
     highShelfHz: 6000,
     highShelfGainDb: -1.2,
-    reverbMix: 0.28,
-    reverbDecaySec: 1.05,
+    reverbMix: 0.32,
+    reverbDecaySec: 1.2,
     compDrive: 0.24,
   },
   {
@@ -663,8 +1038,8 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     midQ: 0.9,
     highShelfHz: 5600,
     highShelfGainDb: -1.6,
-    reverbMix: 0.42,
-    reverbDecaySec: 1.45,
+    reverbMix: 0.44,
+    reverbDecaySec: 1.65,
     compDrive: 0.26,
   },
   {
@@ -683,7 +1058,7 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     highShelfHz: 6500,
     highShelfGainDb: -0.5,
     reverbMix: 0.34,
-    reverbDecaySec: 1.25,
+    reverbDecaySec: 1.35,
     compDrive: 0.22,
   },
   {
@@ -701,8 +1076,8 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     midQ: 0.95,
     highShelfHz: 5800,
     highShelfGainDb: -1.2,
-    reverbMix: 0.19,
-    reverbDecaySec: 0.65,
+    reverbMix: 0.22,
+    reverbDecaySec: 0.75,
     compDrive: 0.24,
     warmth: 0.08,
   },
@@ -721,8 +1096,8 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     midQ: 1.0,
     highShelfHz: 6800,
     highShelfGainDb: 0.6,
-    reverbMix: 0.16,
-    reverbDecaySec: 0.55,
+    reverbMix: 0.18,
+    reverbDecaySec: 0.65,
     compDrive: 0.22,
   },
   {
@@ -740,8 +1115,11 @@ export const VOICE_EFFECT_PRESETS: VoiceEffectPreset[] = [
     midQ: 0.85,
     highShelfHz: 5200,
     highShelfGainDb: -2.0,
-    reverbMix: 0.46,
-    reverbDecaySec: 1.55,
+    reverbMix: 0.36,
+    reverbDecaySec: 1.45,
+    echoMix: 0.34,
+    echoDelayMs: 360,
+    echoFeedback: 0.42,
     compDrive: 0.28,
   },
 
@@ -1167,6 +1545,46 @@ function pitchShiftChannelsPreserveDuration(
   });
 }
 
+function applyEchoInPlace(
+  channels: Float32Array[],
+  sampleRate: number,
+  mix: number,
+  delayMs: number,
+  feedbackParam: number
+): void {
+  if (!mix || mix <= 0.005 || !delayMs || delayMs <= 10) return;
+  const n = channels[0]?.length || 0;
+  if (n === 0) return;
+
+  const wetMix = Math.max(0, Math.min(0.65, mix));
+  const dryMix = 1 - wetMix * 0.22;
+  const feedback = Math.max(0, Math.min(0.72, feedbackParam || 0.35));
+
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    const stereoOffset = c % 2 === 1 ? Math.round(sampleRate * 0.011) : 0;
+    const delaySamples = Math.max(16, Math.round((delayMs / 1000) * sampleRate) + stereoOffset);
+    const echoBuf = new Float32Array(n);
+
+    // Gentle band-limiting inside the echo loop for natural repeat decay
+    let lp = 0;
+    let hpPrevIn = 0;
+    let hpPrevOut = 0;
+
+    for (let i = 0; i < n; i++) {
+      const delayed = i >= delaySamples ? echoBuf[i - delaySamples] : 0;
+      lp = lp * 0.45 + delayed * 0.55;
+      const hp = 0.96 * (hpPrevOut + lp - hpPrevIn);
+      hpPrevIn = lp;
+      hpPrevOut = hp;
+
+      const tapOut = ch[i] + hp * feedback;
+      echoBuf[i] = tapOut;
+      ch[i] = ch[i] * dryMix + hp * wetMix;
+    }
+  }
+}
+
 function applyReverbInPlace(
   channels: Float32Array[],
   sampleRate: number,
@@ -1177,35 +1595,62 @@ function applyReverbInPlace(
   const n = channels[0]?.length || 0;
   if (n === 0) return;
 
-  const tapMs = [31, 53, 79, 113, 157, 211, 277, 353];
-  const tapDelays = tapMs.map((ms) => Math.max(1, Math.round((ms / 1000) * sampleRate)));
-  const tapGains = tapMs.map((ms, idx) => {
+  const earlyMs = [17, 29, 43, 61, 83, 107, 149, 197];
+  const earlyDelays = earlyMs.map((ms) => Math.max(1, Math.round((ms / 1000) * sampleRate)));
+  const earlyGains = earlyMs.map((ms, idx) => {
     const t = ms / 1000;
     const sign = idx % 2 === 0 ? 1 : -1;
-    return sign * Math.pow(0.12, t / Math.max(0.15, decaySec)) * 0.34;
+    return sign * Math.pow(0.18, t / Math.max(0.2, decaySec)) * 0.3;
   });
 
-  const wetRatio = Math.max(0, Math.min(0.6, mix));
-  const dryRatio = 1 - wetRatio * 0.45;
+  // 4 parallel damped Schroeder feedback combs for genuine hall/mosque/cathedral tail
+  const combMs = [29.7, 37.1, 43.7, 51.3];
+  const wetRatio = Math.max(0, Math.min(0.65, mix));
+  const dryRatio = 1 - wetRatio * 0.36;
 
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
     const wet = new Float32Array(n);
-    const channelShift = c % 2 === 1 ? Math.round(sampleRate * 0.004) : 0;
+    const channelShift = c % 2 === 1 ? Math.round(sampleRate * 0.0045) : 0;
 
-    for (let t = 0; t < tapDelays.length; t++) {
-      const d = tapDelays[t] + channelShift;
-      const g = tapGains[t];
+    for (let t = 0; t < earlyDelays.length; t++) {
+      const d = earlyDelays[t] + channelShift;
+      const g = earlyGains[t];
       for (let i = d; i < n; i++) {
         wet[i] += ch[i - d] * g;
       }
     }
 
-    // Gentle high-frequency damping on the reverb tail
+    const combMix = new Float32Array(n);
+    for (let k = 0; k < combMs.length; k++) {
+      const delaySamples = Math.max(
+        16,
+        Math.round((combMs[k] / 1000) * sampleRate) + channelShift + k * 7
+      );
+      const delaySec = delaySamples / sampleRate;
+      const fbGain = Math.min(0.92, Math.pow(0.001, delaySec / Math.max(0.2, decaySec)));
+      const combBuf = new Float32Array(n);
+      let damp = 0;
+      for (let i = 0; i < n; i++) {
+        const delayed = i >= delaySamples ? combBuf[i - delaySamples] : 0;
+        damp = damp * 0.32 + delayed * 0.68;
+        const val = ch[i] * 0.48 + damp * fbGain;
+        combBuf[i] = val;
+        combMix[i] += damp;
+      }
+    }
+
+    // Gentle low-pass + high-pass sheen on reverb tail so speech stays clear
     let lp = 0;
+    let hpIn = 0;
+    let hpOut = 0;
     for (let i = 0; i < n; i++) {
-      lp = lp * 0.65 + wet[i] * 0.35;
-      ch[i] = ch[i] * dryRatio + lp * wetRatio;
+      const combinedWet = wet[i] * 0.42 + combMix[i] * 0.38;
+      lp = lp * 0.45 + combinedWet * 0.55;
+      const hp = 0.96 * (hpOut + lp - hpIn);
+      hpIn = lp;
+      hpOut = hp;
+      ch[i] = ch[i] * dryRatio + hp * wetRatio;
     }
   }
 }
@@ -1381,6 +1826,16 @@ export function applyVoiceEffectToChannels(
 
   if (preset.chorusMix && preset.chorusMix > 0.005) {
     applyChorusInPlace(workChannels, safeRate, preset.chorusMix);
+  }
+
+  if (preset.echoMix && preset.echoMix > 0.005 && preset.echoDelayMs) {
+    applyEchoInPlace(
+      workChannels,
+      safeRate,
+      preset.echoMix,
+      preset.echoDelayMs,
+      preset.echoFeedback ?? 0.35
+    );
   }
 
   if (preset.reverbMix > 0.005) {

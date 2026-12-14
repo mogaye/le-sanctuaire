@@ -46,14 +46,20 @@ function estimateZeroCrossingFreqHz(samples: Float32Array, sampleRate: number): 
 }
 
 describe('studioVoiceEffects', () => {
-  it('provides 40 unique voice presets including gentle_deep models for moderate deep voice', () => {
-    assert.equal(VOICE_EFFECT_PRESETS.length, 40);
+  it('provides 57 unique voice presets including echo, grand hall, mic, and gentle_deep models', () => {
+    assert.equal(VOICE_EFFECT_PRESETS.length, 57);
     const uniqueIds = new Set(VOICE_EFFECT_PRESETS.map((p) => p.id));
-    assert.equal(uniqueIds.size, 40);
+    assert.equal(uniqueIds.size, 57);
     assert.equal(VOICE_EFFECT_PRESETS[0].id, 'original');
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'deep_bass'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'ultra_deep'));
     assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mosque_echo'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'echo_classic'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'grand_hall'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'cathedral_hall'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mic_podcast_pro'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mic_stage'));
+    assert.ok(VOICE_EFFECT_PRESETS.some((p) => p.id === 'mic_megaphone'));
 
     const gentlePresets = VOICE_EFFECT_PRESETS.filter((p) => p.category === 'gentle_deep');
     assert.equal(gentlePresets.length, 10);
@@ -173,5 +179,36 @@ describe('studioVoiceEffects', () => {
     const origMidHz = estimateZeroCrossingFreqHz(midSliceOrig, sampleRate);
     const modMidHz = estimateZeroCrossingFreqHz(midSliceMod, sampleRate);
     assert.ok(modMidHz < origMidHz * 0.88, `expected lower Hz inside segment (${modMidHz} vs ${origMidHz})`);
+  });
+
+  it('produces audible echo repeats and grande salle reverb tail after a short vocal burst', () => {
+    const sampleRate = 24000;
+    const totalLen = Math.floor(sampleRate * 2.0);
+    const impulse = new Float32Array(totalLen);
+    // 180ms speech burst at start followed by silence
+    for (let i = 0; i < Math.floor(sampleRate * 0.18); i++) {
+      impulse[i] = 0.55 * Math.sin((2 * Math.PI * 240 * i) / sampleRate);
+    }
+
+    const measureTailRms = (samples: Float32Array, fromSec: number, toSec: number) => {
+      const a = Math.floor(fromSec * sampleRate);
+      const b = Math.floor(toSec * sampleRate);
+      let sum = 0;
+      for (let i = a; i < b; i++) sum += samples[i] * samples[i];
+      return Math.sqrt(sum / Math.max(1, b - a));
+    };
+
+    const echoOut = applyVoiceEffectToChannels([impulse], sampleRate, 'echo_classic');
+    const hallOut = applyVoiceEffectToChannels([impulse], sampleRate, 'grand_hall');
+    const dryOut = applyVoiceEffectToChannels([impulse], sampleRate, 'studio_clear');
+
+    // Echo & Grande salle should retain strong tail energy in [0.40s, 1.10s], unlike dry studio
+    const dryTail = measureTailRms(dryOut.channels[0], 0.4, 1.1);
+    const echoTail = measureTailRms(echoOut.channels[0], 0.4, 1.1);
+    const hallTail = measureTailRms(hallOut.channels[0], 0.4, 1.1);
+
+    assert.ok(dryTail < 0.005, `expected near-silent dry tail, got ${dryTail}`);
+    assert.ok(echoTail > 0.03, `expected clear echo repeat energy, got ${echoTail}`);
+    assert.ok(hallTail > 0.015 && hallTail > dryTail * 10, `expected rich grande salle reverb tail, got ${hallTail} (dry ${dryTail})`);
   });
 });
