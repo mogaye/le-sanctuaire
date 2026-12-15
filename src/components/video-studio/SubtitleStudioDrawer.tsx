@@ -664,7 +664,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
         mode === 'script' ? targetScript : '',
         speechSegments,
         effectiveDur,
-        58,
+        76,
         { energyValleysSec: energyValleys }
       );
 

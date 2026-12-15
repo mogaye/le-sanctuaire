@@ -2,6 +2,7 @@ import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@hugging
 import {
   detectSpeechSegmentsFromPcm,
   groupWhisperWordChunksIntoSubtitleCues,
+  mergeOrphanSubtitleCues,
   refineSubtitleCuesWithVad,
   sortAndNormalizeSubtitleCues,
   type SpeechSegmentRange,
@@ -199,10 +200,10 @@ self.onmessage = async (event: MessageEvent<TranscribeWorkerRequest>) => {
         offsetSec: win.offsetTimelineSec,
         paceMultiplier: safePace,
         maxEndSec: win.maxTimelineEndSec,
-        maxCharsPerCue: 46,
-        maxWordsPerCue: 8,
-        pauseSplitSec: 0.36,
-        maxCueDurationSec: 3.4,
+        maxCharsPerCue: 72,
+        maxWordsPerCue: 12,
+        pauseSplitSec: 0.55,
+        maxCueDurationSec: 4.8,
       });
 
       const rawSpeechSegs = detectSpeechSegmentsFromPcm(asrSamples, 16000, {
@@ -228,7 +229,11 @@ self.onmessage = async (event: MessageEvent<TranscribeWorkerRequest>) => {
         self.postMessage({
           type: 'partial',
           jobId,
-          cues: sortAndNormalizeSubtitleCues(collectedCues),
+          cues: mergeOrphanSubtitleCues(collectedCues, {
+            maxCharsPerCue: 84,
+            maxWordsPerCue: 14,
+            maxCueDurationSec: 5.5,
+          }),
         } satisfies TranscribeWorkerResponse);
       }
     }
@@ -244,7 +249,11 @@ self.onmessage = async (event: MessageEvent<TranscribeWorkerRequest>) => {
     self.postMessage({
       type: 'complete',
       jobId,
-      cues: sortAndNormalizeSubtitleCues(collectedCues),
+      cues: mergeOrphanSubtitleCues(collectedCues, {
+        maxCharsPerCue: 84,
+        maxWordsPerCue: 14,
+        maxCueDurationSec: 5.5,
+      }),
     } satisfies TranscribeWorkerResponse);
   } catch (err: unknown) {
     const errMsg =

@@ -23,12 +23,14 @@ import {
   refineSubtitleCuesWithVad,
   renderSubtitleOverlayOnCanvas,
   resampleChannelArraysToMono16k,
+  sanitizeSubtitleScriptText,
   serializeSubtitlesToSrt,
   serializeSubtitlesToVtt,
   splitScriptIntoReadableChunks,
   splitSubtitleCueAtMidpoint,
   splitWordStatesIntoBalancedCharLines,
   SUBTITLE_DESIGN_TEMPLATES,
+  wrapWordStatesToMeasuredLines,
 } from './subtitleUtils';
 
 test('SRT and VTT timestamp formatting & parsing roundtrip', () => {
@@ -651,4 +653,175 @@ test('Free subtitle fontSizePct, expanded font families, custom font sanitizatio
   const smallPx = Number(recordedFonts[0].match(/\b(\d+)px\b/)?.[1] || 0);
   const largePx = Number(recordedFonts[1].match(/\b(\d+)px\b/)?.[1] || 0);
   assert.ok(largePx >= smallPx * 2.5, `Expected ${largePx}px to scale proportionally vs ${smallPx}px`);
+});
+
+test('Pre-alignment script cleanup strips underscores, markdown, and artifacts while forbidding 1-word segments', () => {
+  const dirtyScript = `
+    # Chapitre_1
+    _Bonjour_ à **tous** --- voici __le_rappel__ du jour ! _
+    • Oui. Aujourd'hui nous méditons sur la patience et la gratitude envers notre Créateur.
+    [Musique]
+    ` + '`Écoutez` ! Chaque épreuve cache une sagesse profonde pour le cœur sincère. Fin.';
+
+  const cleaned = sanitizeSubtitleScriptText(dirtyScript);
+  assert.ok(!cleaned.includes('_'), `Underscores should be removed, got: ${cleaned}`);
+  assert.ok(!cleaned.includes('*'), `Asterisks should be removed, got: ${cleaned}`);
+  assert.ok(!cleaned.includes('`'), `Backticks should be removed, got: ${cleaned}`);
+  assert.ok(!cleaned.includes('#'), `Heading hashes should be removed, got: ${cleaned}`);
+  assert.ok(!cleaned.includes('•'), `Bullet symbols should be removed, got: ${cleaned}`);
+  assert.ok(!/\[Musique\]/i.test(cleaned));
+  assert.ok(cleaned.includes('Chapitre 1'));
+  assert.ok(cleaned.includes('le rappel'));
+
+  const chunks = splitScriptIntoReadableChunks(dirtyScript, 72);
+  assert.ok(chunks.length >= 2);
+  for (const ch of chunks) {
+    assert.ok(!ch.includes('_'));
+    const wc = ch.trim().split(/\s+/).filter(Boolean).length;
+    assert.ok(wc >= 2, `Expected >= 2 words in chunk "${ch}", got ${wc}`);
+  }
+
+  // Forced alignment & Whisper grouping also sanitize dirty tokens and eliminate 1-word cues
+  const aligned = alignScriptToRecognizedWords(
+    dirtyScript,
+    [
+      { text: '_Bonjour_', startSec: 0.2, endSec: 0.7 },
+      { text: '___', startSec: 0.7, endSec: 0.8 },
+      { text: 'à', startSec: 0.8, endSec: 0.95 },
+      { text: 'tous', startSec: 0.95, endSec: 1.4 },
+      { text: 'patience', startSec: 3.1, endSec: 3.8 },
+      { text: 'sagesse', startSec: 6.2, endSec: 6.9 },
+    ],
+    { totalDurationSec: 9.0 }
+  );
+  assert.ok(aligned.length >= 2);
+  for (const cue of aligned) {
+    assert.ok(!cue.text.includes('_'));
+    const wc = cue.text.trim().split(/\s+/).filter(Boolean).length;
+    assert.ok(wc >= 2, `Expected >= 2 words in aligned cue "${cue.text}"`);
+  }
+
+  const whisperNoisy = groupWhisperWordChunksIntoSubtitleCues([
+    { text: '_Oui.', timestamp: [0.2, 0.5] },
+    { text: '___', timestamp: [0.5, 0.6] },
+    { text: 'Gardez', timestamp: [1.3, 1.7] },
+    { text: 'espoir', timestamp: [1.7, 2.1] },
+    { text: 'dans', timestamp: [2.1, 2.35] },
+    { text: 'votre', timestamp: [2.35, 2.65] },
+    { text: 'cœur', timestamp: [2.65, 3.0] },
+    { text: 'chaque', timestamp: [3.0, 3.35] },
+    { text: 'jour.', timestamp: [3.35, 3.8] },
+  ]);
+  assert.ok(whisperNoisy.length >= 1);
+  for (const cue of whisperNoisy) {
+    assert.ok(!cue.text.includes('_'));
+    const wc = cue.text.trim().split(/\s+/).filter(Boolean).length;
+    assert.ok(wc >= 2, `Expected >= 2 words in Whisper cue "${cue.text}"`);
+  }
+});
+
+test('Responsive aspect-ratio wrapping: Landscape uses 1 line unless overflow, Portrait and Square wrap cleanly', () => {
+  const sampleText = 'Gardez toujours espoir car la lumière finit par éclairer chaque chemin';
+  const style = normalizeSubtitleStyle({
+    enabled: true,
+    templateId: 'classic_cinema',
+    fontSizePct: 100,
+  });
+
+  const renderAndCollectLineYs = (width: number, height: number): number[] => {
+    const ys = new Set<number>();
+    const mockCtx = {
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      filter: 'none',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      font: '',
+      textBaseline: 'alphabetic',
+      textAlign: 'start',
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineJoin: 'miter',
+      miterLimit: 10,
+      save() {},
+      restore() {},
+      beginPath() {},
+      rect() {},
+      roundRect() {},
+      fill() {},
+      stroke() {},
+      clip() {},
+      translate() {},
+      scale() {},
+      setLineDash() {},
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+      measureText(txt: string) {
+        // Approximate 20px per character at ~40px font size
+        return { width: txt.length * 20 };
+      },
+      strokeText() {},
+      fillText(_txt: string, _x: number, y: number) {
+        ys.add(Math.round(y));
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    renderSubtitleOverlayOnCanvas(
+      mockCtx,
+      [{ id: 'resp_1', startSec: 0, endSec: 4, text: sampleText }],
+      1.5,
+      style,
+      width,
+      height
+    );
+    return Array.from(ys);
+  };
+
+  // 16:9 Landscape (1920x1080): 70 chars * 20px = 1400px < ~1710px available -> 1 single line!
+  const landscapeLines = renderAndCollectLineYs(1920, 1080);
+  assert.equal(
+    landscapeLines.length,
+    1,
+    `Expected landscape 1920x1080 to keep cue on 1 line, got lines at y=${JSON.stringify(landscapeLines)}`
+  );
+
+  // 9:16 Portrait (1080x1920): 1400px > ~920px available -> wraps cleanly onto 2 lines!
+  const portraitLines = renderAndCollectLineYs(1080, 1920);
+  assert.ok(
+    portraitLines.length >= 2,
+    `Expected portrait 1080x1920 to wrap onto >= 2 lines, got ${portraitLines.length}`
+  );
+
+  // 1:1 Square (1080x1080): 1400px > ~920px available -> wraps cleanly onto 2 lines!
+  const squareLines = renderAndCollectLineYs(1080, 1080);
+  assert.ok(
+    squareLines.length >= 2,
+    `Expected square 1080x1080 to wrap onto >= 2 lines, got ${squareLines.length}`
+  );
+
+  // When landscape text genuinely exceeds 92% width, wrapWordStatesToMeasuredLines wraps without 1-word orphan lines
+  const words = getSubtitleCueWordStates(
+    {
+      id: 'resp_2',
+      startSec: 0,
+      endSec: 5,
+      text: 'Cette très longue phrase inspirante dépasse largement la largeur disponible et doit revenir proprement à la ligne',
+    },
+    1.5
+  );
+  const wrappedOverflow = wrapWordStatesToMeasuredLines(
+    words,
+    (t) => t.length * 20,
+    20,
+    1680,
+    false
+  );
+  assert.ok(wrappedOverflow.length >= 2);
+  for (const line of wrappedOverflow) {
+    assert.ok(line.words.length >= 2, `Expected >= 2 words per wrapped line`);
+  }
 });

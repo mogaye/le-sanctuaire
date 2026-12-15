@@ -179,6 +179,7 @@ import {
   VadAnalysisOptions,
   alignScriptToRecognizedWords,
   alignScriptToSpeechSegments,
+  sanitizeSubtitleScriptText,
   decodeAudioBufferFromMediaUrl,
   detectEnergyValleysFromAudioBuffer,
   detectEnergyValleysFromDecodedSequence,
@@ -3081,7 +3082,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         whisperQuality?: WhisperQualityPreset;
       }
     ) => {
-      const cleanScript = (rawScript || '').trim();
+      const cleanScript = sanitizeSubtitleScriptText(rawScript || '');
       if (!cleanScript) {
         setScriptSyncStatus({
           phase: 'error',
@@ -3096,6 +3097,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         });
         return;
       }
+
+      const targetCueChars =
+        activeFormat.aspectLabel === '16:9' ? 84 : activeFormat.aspectLabel === '1:1' ? 76 : 72;
 
       const vadOpts: VadAnalysisOptions = opts?.vadOptions || {
         threshold: 0.028,
@@ -3130,7 +3134,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           const aligned = alignScriptToRecognizedWords(cleanScript, cachedWords, {
             speechSegments,
             totalDurationSec: effectiveDur,
-            maxCharsPerCue: 58,
+            maxCharsPerCue: targetCueChars,
             energyValleysSec: energyValleys,
           });
           handleUpdateActiveSubtitleCues(aligned);
@@ -3149,7 +3153,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           cleanScript,
           speechSegments,
           effectiveDur,
-          58,
+          targetCueChars,
           { energyValleysSec: energyValleys }
         );
         handleUpdateActiveSubtitleCues(vadCues);
@@ -3216,7 +3220,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           const aligned = alignScriptToRecognizedWords(cleanScript, recWords, {
             speechSegments,
             totalDurationSec: effectiveDur,
-            maxCharsPerCue: 58,
+            maxCharsPerCue: targetCueChars,
             energyValleysSec: energyValleys,
           });
           handleUpdateActiveSubtitleCues(aligned);
@@ -3254,6 +3258,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       subtitleVadAudioSource,
       currentAudioWordsCacheKey,
       activeTimeline.totalDurationSec,
+      activeFormat.aspectLabel,
       subtitleStyle.language,
       handleUpdateActiveSubtitleCues,
       handleUpdateSubtitleStyle,

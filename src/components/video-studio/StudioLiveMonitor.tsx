@@ -1643,6 +1643,8 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           style={subtitleStyle}
           liveInterimText={liveSubtitleInterimText}
           compactStage={!isFullscreenSim}
+          videoWidth={format.width}
+          videoHeight={format.height}
         />
       )}
     </>

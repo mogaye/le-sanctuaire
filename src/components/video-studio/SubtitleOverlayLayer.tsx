@@ -11,6 +11,7 @@ import {
   resolveSubtitleFontWeight,
   serializeSubtitlesToVtt,
   splitWordStatesIntoBalancedCharLines,
+  wrapWordStatesToMeasuredLines,
 } from '../../utils/subtitleUtils';
 
 interface SubtitleOverlayLayerProps {
@@ -19,6 +20,8 @@ interface SubtitleOverlayLayerProps {
   style: SubtitleStyleConfig;
   liveInterimText?: string;
   compactStage?: boolean;
+  videoWidth?: number;
+  videoHeight?: number;
 }
 
 export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
@@ -27,14 +30,18 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
   style: rawStyle,
   liveInterimText,
   compactStage = false,
+  videoWidth,
+  videoHeight,
 }) => {
   const style = useMemo(() => normalizeSubtitleStyle(rawStyle), [rawStyle]);
   const tpl = style.template;
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const measureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [stageDims, setStageDims] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
   });
+  const [fontReadyTick, setFontReadyTick] = useState(0);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -57,7 +64,17 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
   );
 
   useEffect(() => {
-    void ensureSubtitleFontLoaded(style.fontFamily, style.customFontName, resolvedFontWeight);
+    let cancelled = false;
+    void ensureSubtitleFontLoaded(style.fontFamily, style.customFontName, resolvedFontWeight).then(
+      () => {
+        if (!cancelled) {
+          setFontReadyTick((v) => v + 1);
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [style.fontFamily, style.customFontName, resolvedFontWeight]);
 
   const activeCues = useMemo(
@@ -111,23 +128,22 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
   }, [interimText, activeCues, currentTimeSec]);
 
   const sizeScale = style.fontSizePct / 100;
-
-  const balancedLines = useMemo(() => {
-    const baseChars = Math.max(10, Math.min(56, Math.round(34 / Math.pow(sizeScale, 0.72))));
-    const maxCharsPerLine = compactStage ? Math.max(10, Math.round(baseChars * 0.9)) : baseChars;
-    return splitWordStatesIntoBalancedCharLines(wordStates, maxCharsPerLine, style.uppercase);
-  }, [wordStates, sizeScale, style.uppercase, compactStage]);
-
   const isOutlineOnly = style.contrast === 'outline' || tpl.bgColor === 'transparent';
   const isKaraokeMode =
     style.animationStyle === 'karaoke_highlight' ||
     style.animationStyle === 'karaoke_fill' ||
     style.animationStyle === 'pop';
 
+  const hasMeasuredStage = stageDims.width > 0 && stageDims.height > 0;
+  const refWidth = hasMeasuredStage ? stageDims.width : videoWidth || 1080;
+  const refHeight = hasMeasuredStage ? stageDims.height : videoHeight || 1920;
+  const aspectRatio = refHeight > 0 ? refWidth / refHeight : 1;
+  const isLandscapeStage = aspectRatio > 1.08;
+  const isPortraitStage = aspectRatio < 0.92;
+  const maxBoxWidthPct = isLandscapeStage ? 94 : 90;
+
   const liveFontSizePx = useMemo(() => {
-    const hasMeasured = stageDims.width > 0 && stageDims.height > 0;
-    const isPortraitStage = hasMeasured ? stageDims.height > stageDims.width : true;
-    const minDim = hasMeasured
+    const minDim = hasMeasuredStage
       ? Math.min(stageDims.width, stageDims.height)
       : compactStage
       ? 320
@@ -137,18 +153,76 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
       (isPortraitStage ? 25 : 27) * (minDim / 720) * 1.02
     );
     return Math.max(7, Math.round(baseStagePx * sizeScale * 10) / 10);
-  }, [stageDims, compactStage, sizeScale]);
+  }, [hasMeasuredStage, stageDims, compactStage, sizeScale, isPortraitStage]);
 
   const padScale = Math.max(0.7, Math.min(1.45, sizeScale));
-  const padStyle: React.CSSProperties = isOutlineOnly
-    ? { padding: `${Math.round(3 * padScale)}px ${Math.round(8 * padScale)}px` }
-    : {
-        padding: `${Math.round((compactStage ? 4 : 6) * padScale)}px ${Math.round(
-          (compactStage ? 9 : 14) * padScale
-        )}px ${Math.round((compactStage ? 4 : 6) * padScale)}px ${Math.round(
-          (tpl.leftStripeColor ? (compactStage ? 12 : 18) : compactStage ? 9 : 14) * padScale
-        )}px`,
-      };
+  const padLeftPx = isOutlineOnly
+    ? Math.round(8 * padScale)
+    : Math.round((tpl.leftStripeColor ? (compactStage ? 12 : 18) : compactStage ? 9 : 14) * padScale);
+  const padRightPx = isOutlineOnly
+    ? Math.round(8 * padScale)
+    : Math.round((compactStage ? 9 : 14) * padScale);
+  const padVertPx = isOutlineOnly
+    ? Math.round(3 * padScale)
+    : Math.round((compactStage ? 4 : 6) * padScale);
+  const padStyle: React.CSSProperties = {
+    padding: `${padVertPx}px ${padRightPx}px ${padVertPx}px ${padLeftPx}px`,
+  };
+
+  const balancedLines = useMemo(() => {
+    if (wordStates.length === 0) return [];
+
+    // Measure actual pixel widths when stage dimensions are known so landscape stays on 1 line
+    // whenever it fits and only wraps when strictly necessary, while portrait & square wrap responsively.
+    if (stageDims.width > 0 && typeof document !== 'undefined') {
+      if (!measureCanvasRef.current) {
+        measureCanvasRef.current = document.createElement('canvas');
+      }
+      const ctx = measureCanvasRef.current.getContext('2d');
+      if (ctx) {
+        ctx.font = `${resolvedFontWeight} ${liveFontSizePx}px ${resolvedCssFontFamily}`;
+        const spaceW = Math.max(ctx.measureText(' ').width, liveFontSizePx * 0.3);
+        const safetyMargin = isKaraokeMode ? liveFontSizePx * 0.75 : liveFontSizePx * 0.3;
+        const availableTextW = Math.max(
+          72,
+          stageDims.width * (maxBoxWidthPct / 100) - (padLeftPx + padRightPx) - safetyMargin
+        );
+        const trackingMult = style.uppercase ? 1.06 : 1.02;
+        const wrapped = wrapWordStatesToMeasuredLines(
+          wordStates,
+          (txt) => ctx.measureText(txt).width * trackingMult,
+          spaceW,
+          availableTextW,
+          style.uppercase
+        );
+        return wrapped.map((line) => line.words);
+      }
+    }
+
+    const orientationBaseChars = isLandscapeStage ? 78 : isPortraitStage ? 34 : 40;
+    const baseChars = Math.max(
+      14,
+      Math.min(110, Math.round(orientationBaseChars / Math.pow(sizeScale, 0.72)))
+    );
+    const maxCharsPerLine = compactStage ? Math.max(14, Math.round(baseChars * 0.92)) : baseChars;
+    return splitWordStatesIntoBalancedCharLines(wordStates, maxCharsPerLine, style.uppercase);
+  }, [
+    wordStates,
+    stageDims.width,
+    resolvedFontWeight,
+    liveFontSizePx,
+    resolvedCssFontFamily,
+    isKaraokeMode,
+    maxBoxWidthPct,
+    padLeftPx,
+    padRightPx,
+    style.uppercase,
+    isLandscapeStage,
+    isPortraitStage,
+    sizeScale,
+    compactStage,
+    fontReadyTick,
+  ]);
 
   const outlineShadowWidth = Math.max(0.8, Math.round(liveFontSizePx * 0.075 * 10) / 10);
   const outlineShadowStr = `0 2px 4px rgba(0,0,0,0.98), 0 0 8px rgba(0,0,0,0.95), -${outlineShadowWidth}px -${outlineShadowWidth}px 0 #000, ${outlineShadowWidth}px -${outlineShadowWidth}px 0 #000, -${outlineShadowWidth}px ${outlineShadowWidth}px 0 #000, ${outlineShadowWidth}px ${outlineShadowWidth}px 0 #000`;
@@ -222,12 +296,13 @@ export const SubtitleOverlayLayer: React.FC<SubtitleOverlayLayerProps> = ({
             ...bgStyle,
             ...padStyle,
             left: `${horizontalPct}%`,
+            maxWidth: `${maxBoxWidthPct}%`,
             fontFamily: resolvedCssFontFamily,
             fontWeight: resolvedFontWeight,
             fontSize: `${liveFontSizePx}px`,
             lineHeight: 1.32,
           }}
-          className={`absolute -translate-x-1/2 w-max max-w-[92%] text-center break-words overflow-hidden transition-all duration-150 ${
+          className={`absolute -translate-x-1/2 w-max text-center break-words overflow-hidden transition-all duration-150 ${
             style.uppercase ? 'uppercase tracking-wide' : ''
           }`}
         >
