@@ -1126,20 +1126,57 @@ export function extractWaveformPeaksFromAudioBuffer(
   buffer: AudioBuffer,
   barCount: number = 160
 ): number[] {
+  const safeCount = Math.max(8, Math.min(240, Math.round(barCount) || 160));
   if (!buffer || buffer.length === 0) {
-    return Array.from({ length: barCount }, () => 0.25);
+    return Array.from({ length: safeCount }, () => 0.25);
   }
   const ch0 = buffer.getChannelData(0);
   if (buffer.numberOfChannels <= 1) {
-    return extractWaveformPeaksFromChannelData(ch0, barCount);
+    return extractWaveformPeaksFromChannelData(ch0, safeCount);
   }
   const ch1 = buffer.getChannelData(1);
   const len = ch0.length;
-  const mixed = new Float32Array(len);
-  for (let i = 0; i < len; i++) {
-    mixed[i] = (Math.abs(ch0[i]) + Math.abs(ch1[i])) * 0.5;
+  const rawRms: number[] = new Array(safeCount).fill(0);
+  const blockSize = Math.max(1, len / safeCount);
+  let maxVal = 0.0001;
+
+  for (let i = 0; i < safeCount; i++) {
+    const start = Math.floor(i * blockSize);
+    const end = Math.min(len, Math.max(start + 1, Math.floor((i + 1) * blockSize)));
+    const span = end - start;
+    const step = Math.max(1, Math.floor(span / 160));
+    let sumSq = 0;
+    let peak = 0;
+    let samples = 0;
+
+    for (let j = start; j < end; j += step) {
+      const s = (Math.abs(ch0[j] || 0) + Math.abs(ch1[j] || 0)) * 0.5;
+      sumSq += s * s;
+      if (s > peak) peak = s;
+      samples++;
+    }
+
+    const rms = samples > 0 ? Math.sqrt(sumSq / samples) : 0;
+    const energy = rms * 0.72 + peak * 0.28;
+    rawRms[i] = energy;
+    if (energy > maxVal) maxVal = energy;
   }
-  return extractWaveformPeaksFromChannelData(mixed, barCount);
+
+  const sorted = [...rawRms].sort((a, b) => a - b);
+  const lowIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.08));
+  const highIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.97));
+  const pLow = sorted[lowIdx] ?? 0;
+  const pHigh = Math.max(sorted[highIdx] ?? maxVal, maxVal * 0.92);
+
+  const hasRealRange = pHigh - pLow > maxVal * 0.14;
+  const floorVal = hasRealRange ? pLow * 0.85 : 0;
+  const ceilVal = Math.max(floorVal + 0.0001, hasRealRange ? pHigh : maxVal);
+
+  return rawRms.map((val) => {
+    const rel = Math.max(0, Math.min(1, (val - floorVal) / (ceilVal - floorVal)));
+    const curved = Math.pow(rel, 1.42);
+    return Number((0.14 + curved * 0.86).toFixed(3));
+  });
 }
 
 /**
@@ -1285,9 +1322,15 @@ export function extractLiveAudioEnvelopeFromVerseBuffers(
   paceMultiplier: number = 1,
   fps: number = 40
 ): VoiceNoteLiveAudioEnvelope {
-  const safeFps = Math.max(20, Math.min(60, Math.round(fps) || 40));
+  const requestedFps = Math.max(20, Math.min(60, Math.round(fps) || 40));
   const totalDurationSec = Math.max(0.2, timeline?.totalDurationSec || 12);
-  const frameCount = Math.max(4, Math.min(24000, Math.ceil(totalDurationSec * safeFps) + 1));
+  const maxFrames = 12000;
+  const rawFrameCount = Math.ceil(totalDurationSec * requestedFps) + 1;
+  const frameCount = Math.max(4, Math.min(maxFrames, rawFrameCount));
+  const safeFps =
+    rawFrameCount > maxFrames
+      ? (frameCount - 1) / totalDurationSec
+      : requestedFps;
   const safePace = Math.max(0.5, Math.min(2.0, paceMultiplier || 1));
 
   const rawEnergy = new Float32Array(frameCount);
@@ -1594,7 +1637,7 @@ async function decodeArrayBufferWithWebAudio(
       : ((localCtx = new AudioContextCtor()), localCtx);
 
   try {
-    return await ctx.decodeAudioData(arr.slice(0));
+    return await ctx.decodeAudioData(arr);
   } finally {
     if (localCtx) {
       localCtx.close().catch(() => {});
@@ -1609,8 +1652,25 @@ export async function importAndSaveVoiceAudioFile(
   if (!file || file.size === 0) {
     throw new Error('Fichier audio vide.');
   }
-  const arr = await file.arrayBuffer();
-  const buffer = await decodeArrayBufferWithWebAudio(arr, audioCtx);
+  let arr: ArrayBuffer;
+  try {
+    arr = await file.arrayBuffer();
+  } catch {
+    throw new Error('Mémoire insuffisante pour lire ce fichier volumineux sur cet appareil.');
+  }
+  let buffer: AudioBuffer;
+  try {
+    buffer = await decodeArrayBufferWithWebAudio(arr, audioCtx);
+  } catch (err: unknown) {
+    if (err instanceof RangeError) {
+      throw new Error('Fichier trop lourd pour la mémoire audio du navigateur.');
+    }
+    throw new Error(
+      err instanceof Error && err.message
+        ? err.message
+        : 'Impossible de décoder la piste sonore de ce fichier sur cet appareil.'
+    );
+  }
   const peaks = extractWaveformPeaksFromAudioBuffer(buffer, 160);
   const id = `va_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const item: ImportedVoiceAudioItem = {
@@ -1624,29 +1684,32 @@ export async function importAndSaveVoiceAudioFile(
     buffer,
   };
 
-  const db = await openAudioDb();
-  if (db) {
-    await new Promise<void>((resolve) => {
-      try {
-        const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
-        const store = tx.objectStore(AUDIO_STORE_NAME);
-        const rec: StoredVoiceAudioRecord = {
-          id: item.id,
-          name: item.name,
-          mimeType: item.mimeType,
-          sizeBytes: item.sizeBytes,
-          durationSec: item.durationSec,
-          createdAt: item.createdAt,
-          peaks: item.peaks,
-          blob: file,
-        };
-        store.put(rec);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
+  // Skip heavy IndexedDB writes above 80 MB so browser storage doesn't stall or hit quota
+  if (file.size <= 80 * 1024 * 1024) {
+    const db = await openAudioDb();
+    if (db) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+          const store = tx.objectStore(AUDIO_STORE_NAME);
+          const rec: StoredVoiceAudioRecord = {
+            id: item.id,
+            name: item.name,
+            mimeType: item.mimeType,
+            sizeBytes: item.sizeBytes,
+            durationSec: item.durationSec,
+            createdAt: item.createdAt,
+            peaks: item.peaks,
+            blob: file,
+          };
+          store.put(rec);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
   }
 
   return item;
@@ -1671,11 +1734,17 @@ export async function loadSavedVoiceAudioLibrary(
 
   records.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const out: ImportedVoiceAudioItem[] = [];
+  let decodedBytes = 0;
 
-  for (const rec of records.slice(0, 8)) {
+  for (const rec of records.slice(0, 5)) {
+    const recSize = rec.sizeBytes || rec.blob?.size || 0;
+    if (decodedBytes > 0 && decodedBytes + recSize > 60 * 1024 * 1024) {
+      break;
+    }
     try {
       const arr = await rec.blob.arrayBuffer();
       const buffer = await decodeArrayBufferWithWebAudio(arr, audioCtx);
+      decodedBytes += recSize;
       out.push({
         id: rec.id,
         name: rec.name,
@@ -1689,6 +1758,7 @@ export async function loadSavedVoiceAudioLibrary(
             : extractWaveformPeaksFromAudioBuffer(buffer, 160),
         buffer,
       });
+      await new Promise<void>((r) => setTimeout(r, 0));
     } catch {
       // skip corrupted cached audio
     }

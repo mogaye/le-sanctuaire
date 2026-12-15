@@ -680,16 +680,17 @@ export async function saveStudioMediaFile(
   // 1. Persist immediately into IndexedDB so it stays on this site forever
   await putLocalMediaRecord(record);
 
-  // 2. Sync to server vault so it's also stored remotely on the site (best-effort up to 1 GB)
-  let syncedToServer = false;
-  if (record.sizeBytes <= 1024 * 1024 * 1024) {
-    const serverUrl = await uploadMediaBlobToServer(record, ownerKey);
-    if (serverUrl) {
-      syncedToServer = true;
-      record.syncedToServer = true;
-      record.serverUrl = serverUrl;
-      await putLocalMediaRecord(record);
-    }
+  // 2. Sync to server vault asynchronously in background (never block UI on heavy files)
+  if (record.sizeBytes <= 200 * 1024 * 1024) {
+    uploadMediaBlobToServer(record, ownerKey)
+      .then((serverUrl) => {
+        if (serverUrl) {
+          record.syncedToServer = true;
+          record.serverUrl = serverUrl;
+          putLocalMediaRecord(record).catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 
   return {
@@ -702,7 +703,7 @@ export async function saveStudioMediaFile(
     createdAt: record.createdAt,
     url: URL.createObjectURL(finalBlob),
     thumbUrl: thumbBlob ? URL.createObjectURL(thumbBlob) : undefined,
-    syncedToServer,
+    syncedToServer: false,
   };
 }
 

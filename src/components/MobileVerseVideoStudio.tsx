@@ -224,7 +224,7 @@ import {
 import { StudioSfxId, stopPreviewSfxSound } from '../utils/studioSoundEffects';
 import {
   VoiceEffectPresetId,
-  applyVoiceEffectTimelineToAudioBuffer,
+  applyVoiceEffectTimelineToAudioBufferAsync,
   isVoiceEffectNeutral,
   normalizeVoiceEffectSegments,
   serializeVoiceEffectSegments,
@@ -2035,6 +2035,113 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [voiceNoteConfig.voiceEffectSegments]
   );
 
+  const targetVoiceFxKey = useMemo(() => {
+    if (!activeVoiceAudio) return '';
+    return `${activeVoiceAudio.id}__${voiceNoteConfig.voiceEffectId || 'original'}__${voiceNoteConfig.voicePitchSemitones ?? ''}__${voiceNoteEffectSegmentsSig}`;
+  }, [
+    activeVoiceAudio,
+    voiceNoteConfig.voiceEffectId,
+    voiceNoteConfig.voicePitchSemitones,
+    voiceNoteEffectSegmentsSig,
+  ]);
+
+  const [modulatedVoiceState, setModulatedVoiceState] = useState<{
+    key: string;
+    audio: ImportedVoiceAudioItem;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!activeVoiceAudio) {
+      setModulatedVoiceState(null);
+      return;
+    }
+    const activeSegments = normalizeVoiceEffectSegments(
+      voiceNoteConfig.voiceEffectSegments
+    );
+    if (
+      activeSegments.length === 0 &&
+      isVoiceEffectNeutral(
+        voiceNoteConfig.voiceEffectId,
+        voiceNoteConfig.voicePitchSemitones
+      )
+    ) {
+      setModulatedVoiceState(null);
+      return;
+    }
+
+    const ctrl = new AbortController();
+    let cancelled = false;
+
+    const runModulation = async () => {
+      try {
+        const srcBuf = activeVoiceAudio.buffer;
+        let ctx: BaseAudioContext | null =
+          audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+            ? audioCtxRef.current
+            : null;
+        if (!ctx && typeof OfflineAudioContext !== 'undefined') {
+          ctx = new OfflineAudioContext(
+            Math.max(1, srcBuf.numberOfChannels),
+            1,
+            Math.max(8000, srcBuf.sampleRate)
+          );
+        }
+        if (!ctx) {
+          const AudioContextCtor =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext })
+              .webkitAudioContext;
+          if (AudioContextCtor) {
+            audioCtxRef.current = new AudioContextCtor();
+            ctx = audioCtxRef.current;
+          }
+        }
+        if (!ctx) return;
+
+        const modulatedBuffer = await applyVoiceEffectTimelineToAudioBufferAsync(
+          ctx,
+          srcBuf,
+          voiceNoteConfig.voiceEffectId,
+          voiceNoteConfig.voicePitchSemitones,
+          activeSegments,
+          ctrl.signal
+        );
+        if (cancelled || ctrl.signal.aborted) return;
+
+        const peaks = extractWaveformPeaksFromAudioBuffer(
+          modulatedBuffer,
+          activeVoiceAudio.peaks?.length || 160
+        );
+        if (cancelled || ctrl.signal.aborted) return;
+
+        setModulatedVoiceState({
+          key: targetVoiceFxKey,
+          audio: {
+            ...activeVoiceAudio,
+            buffer: modulatedBuffer,
+            peaks,
+          },
+        });
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        // Fallback silently to dry audio on decode/memory errors
+      }
+    };
+
+    void runModulation();
+
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+    };
+  }, [
+    activeVoiceAudio,
+    targetVoiceFxKey,
+    voiceNoteConfig.voiceEffectId,
+    voiceNoteConfig.voicePitchSemitones,
+    voiceNoteConfig.voiceEffectSegments,
+  ]);
+
   const effectiveActiveVoiceAudio = useMemo(() => {
     if (!activeVoiceAudio) return null;
     const activeSegments = normalizeVoiceEffectSegments(
@@ -2049,53 +2156,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     ) {
       return activeVoiceAudio;
     }
-    try {
-      const srcBuf = activeVoiceAudio.buffer;
-      let ctx: BaseAudioContext | null =
-        audioCtxRef.current && audioCtxRef.current.state !== 'closed'
-          ? audioCtxRef.current
-          : null;
-      if (!ctx && typeof OfflineAudioContext !== 'undefined') {
-        ctx = new OfflineAudioContext(
-          Math.max(1, srcBuf.numberOfChannels),
-          1,
-          Math.max(8000, srcBuf.sampleRate)
-        );
-      }
-      if (!ctx) {
-        const AudioContextCtor =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        if (AudioContextCtor) {
-          audioCtxRef.current = new AudioContextCtor();
-          ctx = audioCtxRef.current;
-        }
-      }
-      if (!ctx) return activeVoiceAudio;
-      const modulatedBuffer = applyVoiceEffectTimelineToAudioBuffer(
-        ctx,
-        srcBuf,
-        voiceNoteConfig.voiceEffectId,
-        voiceNoteConfig.voicePitchSemitones,
-        activeSegments
-      );
-      return {
-        ...activeVoiceAudio,
-        buffer: modulatedBuffer,
-        peaks: extractWaveformPeaksFromAudioBuffer(
-          modulatedBuffer,
-          activeVoiceAudio.peaks?.length || 160
-        ),
-      };
-    } catch {
-      return activeVoiceAudio;
+    if (modulatedVoiceState && modulatedVoiceState.key === targetVoiceFxKey) {
+      return modulatedVoiceState.audio;
     }
+    return activeVoiceAudio;
   }, [
     activeVoiceAudio,
     voiceNoteConfig.voiceEffectId,
     voiceNoteConfig.voicePitchSemitones,
-    voiceNoteEffectSegmentsSig,
+    voiceNoteConfig.voiceEffectSegments,
+    modulatedVoiceState,
+    targetVoiceFxKey,
   ]);
 
   const activeVoiceIntervalKey = isVoiceNoteQuranSource
@@ -2149,7 +2220,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         return {
           decodedItems: baseDecoded,
           timeline: fullTl,
-          ayahs: [{ num: 1, ar: '', tr: '', fr: voiceNoteConfig.messageText }],
+          ayahs: [{ num: 1, ar: '', tr: '', fr: '' }],
           peaks: targetVoice.peaks,
           liveEnvelope: extractLiveAudioEnvelopeFromAudioBuffer(
             targetVoice.buffer,
@@ -2226,7 +2297,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     effectiveActiveVoiceAudio,
     activeVoiceIntervals,
     paceMultiplier,
-    voiceNoteConfig.messageText,
     sequenceSignature,
     reciterId,
     baseVideoSequence,
@@ -3800,7 +3870,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         for (const file of files) {
           try {
             const arrayBuf = await file.arrayBuffer();
-            const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+            const decoded = await ctx.decodeAudioData(arrayBuf);
             const cloned = cloneAudioBufferChannels(decoded);
             const peaks = extractWaveformPeaksFromAudioBuffer(decoded, 48);
             const cleanName =
@@ -3856,6 +3926,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               Math.max(0, tlDur - 0.2),
               newClip.startSec + newClip.durationSec
             );
+            await new Promise<void>((r) => setTimeout(r, 0));
           } catch {
             failedNames.push(file.name);
           }
@@ -4017,7 +4088,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceNoteConfig.voiceEffectId, voiceNoteConfig.voicePitchSemitones, voiceNoteEffectSegmentsSig]);
+  }, [voiceNoteConfig.voiceEffectId, voiceNoteConfig.voicePitchSemitones, voiceNoteEffectSegmentsSig, modulatedVoiceState?.key]);
 
   // Clear Quran voice-note decoded buffer cache and intervals when Surah selection or reciter changes
   useEffect(() => {
@@ -5052,7 +5123,50 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     }
 
     const activeQualityPreset = VIDEO_QUALITY_PRESETS.find((q) => q.id === videoQualityId);
-    const exportVoiceAudio = effectiveActiveVoiceAudio || activeVoiceAudio;
+    let exportVoiceAudio = effectiveActiveVoiceAudio || activeVoiceAudio;
+    if (
+      isVoiceNoteMode &&
+      !isVoiceNoteQuranSource &&
+      activeVoiceAudio &&
+      (!modulatedVoiceState || modulatedVoiceState.key !== targetVoiceFxKey)
+    ) {
+      const activeSegments = normalizeVoiceEffectSegments(voiceNoteConfig.voiceEffectSegments);
+      const needsFx =
+        activeSegments.length > 0 ||
+        !isVoiceEffectNeutral(
+          voiceNoteConfig.voiceEffectId,
+          voiceNoteConfig.voicePitchSemitones
+        );
+      if (needsFx) {
+        try {
+          const ctx =
+            audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+              ? audioCtxRef.current
+              : typeof OfflineAudioContext !== 'undefined'
+              ? new OfflineAudioContext(
+                  Math.max(1, activeVoiceAudio.buffer.numberOfChannels),
+                  1,
+                  Math.max(8000, activeVoiceAudio.buffer.sampleRate)
+                )
+              : null;
+          if (ctx) {
+            const modulatedBuffer = await applyVoiceEffectTimelineToAudioBufferAsync(
+              ctx,
+              activeVoiceAudio.buffer,
+              voiceNoteConfig.voiceEffectId,
+              voiceNoteConfig.voicePitchSemitones,
+              activeSegments
+            );
+            exportVoiceAudio = {
+              ...activeVoiceAudio,
+              buffer: modulatedBuffer,
+            };
+          }
+        } catch {
+          // Keep fallback dry buffer if worker fails
+        }
+      }
+    }
     const voiceAudioPayload =
       isVoiceNoteMode && !isVoiceNoteQuranSource && exportVoiceAudio
         ? {

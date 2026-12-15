@@ -1947,11 +1947,53 @@ function pitchShiftChannelsPreserveDuration(
     return channels.map((ch) => new Float32Array(ch));
   }
 
-  const mono = new Float32Array(n);
-  for (let c = 0; c < channels.length; c++) {
-    const ch = channels[c];
-    for (let i = 0; i < n; i++) {
-      mono[i] += ch[i] / channels.length;
+  // For long audio (> 45s), process in 30s padded chunks to keep RAM tiny (~15 MB instead of GBs)
+  const maxDirectSamples = sampleRate * 45;
+  if (n > maxDirectSamples) {
+    const chunkLen = sampleRate * 30;
+    const pad = Math.round(sampleRate * 0.25);
+    const fade = Math.min(Math.round(sampleRate * 0.04), Math.floor(pad / 2));
+    const outChannels = channels.map(() => new Float32Array(n));
+
+    for (let start = 0; start < n; start += chunkLen) {
+      const end = Math.min(n, start + chunkLen);
+      const padStart = Math.max(0, start - pad);
+      const padEnd = Math.min(n, end + pad);
+      const sub = channels.map((ch) => ch.subarray(padStart, padEnd));
+      const shifted = pitchShiftChannelsPreserveDuration(sub, sampleRate, semitones);
+      const offset = start - padStart;
+      const writeEnd = Math.min(n, end + (end < n ? fade : 0));
+      const writeCount = writeEnd - start;
+
+      for (let c = 0; c < outChannels.length; c++) {
+        const dst = outChannels[c];
+        const src = shifted[c] || shifted[0];
+        for (let k = 0; k < writeCount; k++) {
+          const srcIdx = Math.min(src.length - 1, offset + k);
+          if (start > 0 && k < fade && fade > 1) {
+            const w = 0.5 - 0.5 * Math.cos((Math.PI * k) / fade);
+            dst[start + k] = dst[start + k] * (1 - w) + src[srcIdx] * w;
+          } else {
+            dst[start + k] = src[srcIdx];
+          }
+        }
+      }
+    }
+    return outChannels;
+  }
+
+  // Avoid extra mono allocation when input is already mono
+  let mono: Float32Array;
+  if (channels.length === 1) {
+    mono = channels[0];
+  } else {
+    mono = new Float32Array(n);
+    const invCh = 1 / channels.length;
+    for (let c = 0; c < channels.length; c++) {
+      const ch = channels[c];
+      for (let i = 0; i < n; i++) {
+        mono[i] += ch[i] * invCh;
+      }
     }
   }
 
@@ -1975,39 +2017,12 @@ function pitchShiftChannelsPreserveDuration(
   }
 
   let prevAnalysisStart = 0;
-  const coarseStride = 4;
-  const fineStride = 2;
-
-  const computeZeroMeanNCC = (
-    refStart: number,
-    candStart: number,
-    overlapLen: number,
-    stride: number
-  ): number => {
-    let sumA = 0;
-    let sumB = 0;
-    let count = 0;
-    for (let k = 0; k < overlapLen; k += stride) {
-      sumA += mono[refStart + k];
-      sumB += mono[candStart + k];
-      count++;
-    }
-    if (count === 0) return -1;
-    const meanA = sumA / count;
-    const meanB = sumB / count;
-    let dot = 0;
-    let energyA = 0;
-    let energyB = 0;
-    for (let k = 0; k < overlapLen; k += stride) {
-      const a = mono[refStart + k] - meanA;
-      const b = mono[candStart + k] - meanB;
-      dot += a * b;
-      energyA += a * a;
-      energyB += b * b;
-    }
-    const denom = Math.sqrt(energyA * energyB) + 1e-8;
-    return dot / denom;
-  };
+  const isLongAudio = n > sampleRate * 8;
+  const coarseStride = isLongAudio ? 6 : 4;
+  const fineStride = isLongAudio ? 3 : 2;
+  const maxOverlap = winSize - synthHop;
+  const refCenteredCoarse = new Float32Array(Math.ceil(maxOverlap / coarseStride) + 4);
+  const refCenteredFine = new Float32Array(Math.ceil(maxOverlap / fineStride) + 4);
 
   for (let outPos = synthHop; outPos < stretchedLen; outPos += synthHop) {
     const nominalInPos = Math.round((outPos / stretchedLen) * n);
@@ -2019,23 +2034,75 @@ function pitchShiftChannelsPreserveDuration(
     let bestPos = Math.max(0, Math.min(Math.max(0, n - winSize), nominalInPos));
 
     if (maxCand > minCand && naturalPos + winSize <= n) {
-      const overlapLen = Math.min(winSize - synthHop, n - naturalPos);
+      const overlapLen = Math.min(maxOverlap, n - naturalPos);
       if (overlapLen > 16) {
+        // Precompute reference window mean & centered samples once per hop
+        let sumA = 0;
+        let mCoarse = 0;
+        for (let k = 0; k < overlapLen; k += coarseStride) {
+          sumA += mono[naturalPos + k];
+          mCoarse++;
+        }
+        const meanA = sumA / Math.max(1, mCoarse);
+        let energyA = 0;
+        for (let idx = 0, k = 0; k < overlapLen; k += coarseStride, idx++) {
+          const a = mono[naturalPos + k] - meanA;
+          refCenteredCoarse[idx] = a;
+          energyA += a * a;
+        }
+        const invMCoarse = 1 / Math.max(1, mCoarse);
+
         let bestCorr = -Infinity;
         let coarsePos = bestPos;
-        for (let cand = minCand; cand <= maxCand; cand += 2) {
-          const score = computeZeroMeanNCC(naturalPos, cand, overlapLen, coarseStride);
+        for (let cand = minCand; cand <= maxCand; cand += 4) {
+          let sumB = 0;
+          let sumSqB = 0;
+          let dot = 0;
+          for (let idx = 0, k = 0; k < overlapLen; k += coarseStride, idx++) {
+            const b = mono[cand + k];
+            sumB += b;
+            sumSqB += b * b;
+            dot += refCenteredCoarse[idx] * b;
+          }
+          const energyB = Math.max(0, sumSqB - sumB * sumB * invMCoarse);
+          const score = dot / (Math.sqrt(energyA * energyB) + 1e-8);
           if (score > bestCorr) {
             bestCorr = score;
             coarsePos = cand;
           }
         }
+
         // Single-sample refinement around the coarse winner eliminates residual phase wobble
-        const fineStart = Math.max(minCand, coarsePos - 3);
-        const fineEnd = Math.min(maxCand, coarsePos + 3);
+        let sumAF = 0;
+        let mFine = 0;
+        for (let k = 0; k < overlapLen; k += fineStride) {
+          sumAF += mono[naturalPos + k];
+          mFine++;
+        }
+        const meanAF = sumAF / Math.max(1, mFine);
+        let energyAF = 0;
+        for (let idx = 0, k = 0; k < overlapLen; k += fineStride, idx++) {
+          const a = mono[naturalPos + k] - meanAF;
+          refCenteredFine[idx] = a;
+          energyAF += a * a;
+        }
+        const invMFine = 1 / Math.max(1, mFine);
+
+        const fineStart = Math.max(minCand, coarsePos - 4);
+        const fineEnd = Math.min(maxCand, coarsePos + 4);
         let fineBestCorr = -Infinity;
         for (let cand = fineStart; cand <= fineEnd; cand++) {
-          const score = computeZeroMeanNCC(naturalPos, cand, overlapLen, fineStride);
+          let sumB = 0;
+          let sumSqB = 0;
+          let dot = 0;
+          for (let idx = 0, k = 0; k < overlapLen; k += fineStride, idx++) {
+            const b = mono[cand + k];
+            sumB += b;
+            sumSqB += b * b;
+            dot += refCenteredFine[idx] * b;
+          }
+          const energyB = Math.max(0, sumSqB - sumB * sumB * invMFine);
+          const score = dot / (Math.sqrt(energyAF * energyB) + 1e-8);
           if (score > fineBestCorr) {
             fineBestCorr = score;
             bestPos = cand;
@@ -2058,8 +2125,9 @@ function pitchShiftChannelsPreserveDuration(
   for (let i = 0; i < stretchedLen; i++) {
     const d = normBuf[i];
     if (d > 1e-6) {
+      const invD = 1 / d;
       for (let c = 0; c < stretched.length; c++) {
-        stretched[c][i] /= d;
+        stretched[c][i] *= invD;
       }
     }
   }
@@ -2071,10 +2139,10 @@ function pitchShiftChannelsPreserveDuration(
       const pos = i * ratio;
       const idx = Math.floor(pos);
       const frac = pos - idx;
-      const ym1 = src[Math.max(0, idx - 1)];
-      const y0 = src[Math.min(stretchedLen - 1, idx)];
-      const y1 = src[Math.min(stretchedLen - 1, idx + 1)];
-      const y2 = src[Math.min(stretchedLen - 1, idx + 2)];
+      const ym1 = src[idx > 0 ? idx - 1 : 0];
+      const y0 = src[idx < stretchedLen ? idx : stretchedLen - 1];
+      const y1 = src[idx + 1 < stretchedLen ? idx + 1 : stretchedLen - 1];
+      const y2 = src[idx + 2 < stretchedLen ? idx + 2 : stretchedLen - 1];
 
       const c0 = y0;
       const c1 = 0.5 * (y1 - ym1);
@@ -2159,22 +2227,35 @@ function applyDeEsserAndFloorGateInPlace(
 
     for (let c = 0; c < channels.length; c++) {
       const ch = channels[c];
-      const sibBand = new Float32Array(ch);
-      applyBiquadInPlace(sibBand, sibHp);
-      applyBiquadInPlace(sibBand, sibLp);
-
+      let hpX1 = 0, hpX2 = 0, hpY1 = 0, hpY2 = 0;
+      let lpX1 = 0, lpX2 = 0, lpY1 = 0, lpY2 = 0;
       let sibEnv = 0;
       let bodyEnv = 0;
+
       for (let i = 0; i < n; i++) {
-        const sAbs = Math.abs(sibBand[i]);
-        const bAbs = Math.abs(ch[i] - sibBand[i]);
+        const x = ch[i];
+        const hpY0 = sibHp.b0 * x + sibHp.b1 * hpX1 + sibHp.b2 * hpX2 - sibHp.a1 * hpY1 - sibHp.a2 * hpY2;
+        hpX2 = hpX1;
+        hpX1 = x;
+        hpY2 = hpY1;
+        hpY1 = Number.isFinite(hpY0) ? hpY0 : 0;
+
+        const lpY0 = sibLp.b0 * hpY1 + sibLp.b1 * lpX1 + sibLp.b2 * lpX2 - sibLp.a1 * lpY1 - sibLp.a2 * lpY2;
+        lpX2 = lpX1;
+        lpX1 = hpY1;
+        lpY2 = lpY1;
+        lpY1 = Number.isFinite(lpY0) ? lpY0 : 0;
+
+        const sibVal = lpY1;
+        const sAbs = Math.abs(sibVal);
+        const bAbs = Math.abs(x - sibVal);
         sibEnv = sibEnv * (sAbs > sibEnv ? envAttack : envRelease) + sAbs * (1 - (sAbs > sibEnv ? envAttack : envRelease));
         bodyEnv = bodyEnv * (bAbs > bodyEnv ? envAttack : envRelease) + bAbs * (1 - (bAbs > bodyEnv ? envAttack : envRelease));
 
         if (sibEnv > sibThresh && sibEnv > bodyEnv * 0.34) {
           const excess = Math.min(1, (sibEnv - Math.max(sibThresh, bodyEnv * 0.34)) / 0.14);
           const duck = excess * 0.42; // Up to ~ -4.5 dB soft sibilance tuck
-          ch[i] -= sibBand[i] * duck;
+          ch[i] = x - sibVal * duck;
         }
       }
     }
@@ -2200,7 +2281,9 @@ function applyEchoInPlace(
     const ch = channels[c];
     const stereoOffset = c % 2 === 1 ? Math.round(sampleRate * 0.011) : 0;
     const delaySamples = Math.max(16, Math.round((delayMs / 1000) * sampleRate) + stereoOffset);
-    const echoBuf = new Float32Array(n);
+    // Tiny fixed-size ring buffer instead of a full-length O(n) buffer
+    const echoRing = new Float32Array(delaySamples);
+    let ringIdx = 0;
 
     // Progressive air-damping inside the echo loop so each repeat feels deeper in space
     let lp1 = 0;
@@ -2209,16 +2292,17 @@ function applyEchoInPlace(
     let hpPrevOut = 0;
 
     for (let i = 0; i < n; i++) {
-      const delayed = i >= delaySamples ? echoBuf[i - delaySamples] : 0;
+      const delayed = echoRing[ringIdx];
       lp1 = lp1 * 0.42 + delayed * 0.58;
       lp2 = lp2 * 0.28 + lp1 * 0.72;
       const hp = 0.962 * (hpPrevOut + lp2 - hpPrevIn);
       hpPrevIn = lp2;
       hpPrevOut = hp;
 
-      const tapOut = ch[i] + hp * feedback;
-      echoBuf[i] = tapOut;
-      ch[i] = ch[i] * dryMix + hp * wetMix;
+      const dryIn = ch[i];
+      echoRing[ringIdx] = dryIn + hp * feedback;
+      ringIdx = ringIdx + 1 === delaySamples ? 0 : ringIdx + 1;
+      ch[i] = dryIn * dryMix + hp * wetMix;
     }
   }
 }
@@ -2253,65 +2337,98 @@ function applyReverbInPlace(
 
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
-    const wet = new Float32Array(n);
     const channelShift = c % 2 === 1 ? Math.round(sampleRate * 0.0045) : 0;
 
-    for (let t = 0; t < earlyDelays.length; t++) {
-      const d = earlyDelays[t] + channelShift + Math.round(preDelaySamples * 0.4);
-      const g = earlyGains[t];
-      for (let i = d; i < n; i++) {
-        wet[i] += ch[i - d] * g;
-      }
-    }
+    const earlyOffsets = earlyDelays.map(
+      (d) => d + channelShift + Math.round(preDelaySamples * 0.4)
+    );
+    const maxInputDelay = Math.max(preDelaySamples, ...earlyOffsets);
+    const inputRingLen = maxInputDelay + 1;
+    const inputRing = new Float32Array(inputRingLen);
+    let inputRingIdx = 0;
 
-    const combMix = new Float32Array(n);
-    for (let k = 0; k < combMs.length; k++) {
+    const combCount = combMs.length;
+    const combDelays = new Int32Array(combCount);
+    const combFbGains = new Float64Array(combCount);
+    const combRings: Float32Array[] = [];
+    const combIdxs = new Int32Array(combCount);
+    const combDamps = new Float64Array(combCount);
+
+    for (let k = 0; k < combCount; k++) {
       const delaySamples = Math.max(
         16,
         Math.round((combMs[k] / 1000) * sampleRate) + channelShift + k * 7
       );
+      combDelays[k] = delaySamples;
       const delaySec = delaySamples / sampleRate;
-      const fbGain = Math.min(0.92, Math.pow(0.001, delaySec / Math.max(0.2, decaySec)));
-      const combBuf = new Float32Array(n);
-      let damp = 0;
-      for (let i = 0; i < n; i++) {
-        const srcIdx = i - preDelaySamples;
-        const inputSample = srcIdx >= 0 ? ch[srcIdx] : 0;
-        const delayed = i >= delaySamples ? combBuf[i - delaySamples] : 0;
-        damp = damp * 0.36 + delayed * 0.64;
-        const val = inputSample * 0.36 + damp * fbGain;
-        combBuf[i] = val;
-        combMix[i] += damp;
-      }
+      combFbGains[k] = Math.min(0.92, Math.pow(0.001, delaySec / Math.max(0.2, decaySec)));
+      combRings.push(new Float32Array(delaySamples));
     }
 
-    // Cascade 2 Schroeder all-pass filters to diffuse discrete echoes into smooth acoustic bloom
-    let diffused = combMix;
-    for (let a = 0; a < allpassMs.length; a++) {
+    const apCount = allpassMs.length;
+    const apDelays = new Int32Array(apCount);
+    const apRings: Float32Array[] = [];
+    const apIdxs = new Int32Array(apCount);
+    for (let a = 0; a < apCount; a++) {
       const apDelay = Math.max(4, Math.round((allpassMs[a] / 1000) * sampleRate) + (c % 2) * 3);
-      const apBuf = new Float32Array(n);
-      const next = new Float32Array(n);
-      const g = 0.5;
-      for (let i = 0; i < n; i++) {
-        const bufOut = i >= apDelay ? apBuf[i - apDelay] : 0;
-        const inp = diffused[i];
-        apBuf[i] = inp + g * bufOut;
-        next[i] = bufOut - g * apBuf[i];
-      }
-      diffused = next;
+      apDelays[a] = apDelay;
+      apRings.push(new Float32Array(apDelay));
     }
 
     // Air absorption low-pass + sub-rumble high-pass on reverb tail
     let lp = 0;
     let hpIn = 0;
     let hpOut = 0;
+    const apG = 0.5;
+
     for (let i = 0; i < n; i++) {
-      const combinedWet = wet[i] * 0.42 + diffused[i] * 0.36;
+      const dryIn = ch[i];
+      inputRing[inputRingIdx] = dryIn;
+
+      let earlyWet = 0;
+      for (let t = 0; t < earlyOffsets.length; t++) {
+        const d = earlyOffsets[t];
+        let readIdx = inputRingIdx - d;
+        if (readIdx < 0) readIdx += inputRingLen;
+        earlyWet += inputRing[readIdx] * earlyGains[t];
+      }
+
+      let preIdx = inputRingIdx - preDelaySamples;
+      if (preIdx < 0) preIdx += inputRingLen;
+      const preDelayedSample = inputRing[preIdx];
+
+      inputRingIdx = inputRingIdx + 1 === inputRingLen ? 0 : inputRingIdx + 1;
+
+      let combSum = 0;
+      for (let k = 0; k < combCount; k++) {
+        const ring = combRings[k];
+        const idx = combIdxs[k];
+        const delayed = ring[idx];
+        const damp = combDamps[k] * 0.36 + delayed * 0.64;
+        combDamps[k] = damp;
+        ring[idx] = preDelayedSample * 0.36 + damp * combFbGains[k];
+        combIdxs[k] = idx + 1 === combDelays[k] ? 0 : idx + 1;
+        combSum += damp;
+      }
+
+      // Cascade 2 Schroeder all-pass filters to diffuse discrete echoes into smooth acoustic bloom
+      let diffused = combSum;
+      for (let a = 0; a < apCount; a++) {
+        const ring = apRings[a];
+        const idx = apIdxs[a];
+        const bufOut = ring[idx];
+        const apWrite = diffused + apG * bufOut;
+        ring[idx] = apWrite;
+        apIdxs[a] = idx + 1 === apDelays[a] ? 0 : idx + 1;
+        diffused = bufOut - apG * apWrite;
+      }
+
+      const combinedWet = earlyWet * 0.42 + diffused * 0.36;
       lp = lp * 0.48 + combinedWet * 0.52;
       const hp = 0.962 * (hpOut + lp - hpIn);
       hpIn = lp;
       hpOut = hp;
-      ch[i] = ch[i] * dryRatio + hp * wetRatio;
+      ch[i] = dryIn * dryRatio + hp * wetRatio;
     }
   }
 }
@@ -2372,24 +2489,36 @@ function applyChorusInPlace(
   const baseDelaySamples = sampleRate * 0.014;
   const depthSamples = sampleRate * 0.0045;
   const lfoHz = 0.65;
+  const ringLen = Math.ceil(baseDelaySamples + depthSamples) + 8;
 
   for (let c = 0; c < channels.length; c++) {
     const src = channels[c];
-    const copy = new Float32Array(src);
+    const ring = new Float32Array(ringLen);
+    let writeIdx = 0;
     const phaseOffset = c % 2 === 1 ? Math.PI * 0.5 : 0;
+    const omega = (2 * Math.PI * lfoHz) / sampleRate;
     for (let i = 0; i < n; i++) {
-      const mod = Math.sin((2 * Math.PI * lfoHz * i) / sampleRate + phaseOffset);
+      const dryIn = src[i];
+      ring[writeIdx] = dryIn;
+      const mod = Math.sin(omega * i + phaseOffset);
       const delay = baseDelaySamples + depthSamples * mod;
       const readPos = i - delay;
       let delayed = 0;
       if (readPos >= 0) {
         const idx = Math.floor(readPos);
         const frac = readPos - idx;
-        const a = copy[idx];
-        const b = idx + 1 < n ? copy[idx + 1] : a;
+        const ageA = i - idx;
+        const ageB = ageA > 0 ? ageA - 1 : 0;
+        let ringA = writeIdx - ageA;
+        if (ringA < 0) ringA += ringLen;
+        let ringB = writeIdx - ageB;
+        if (ringB < 0) ringB += ringLen;
+        const a = ring[ringA];
+        const b = idx + 1 < n ? ring[ringB] : a;
         delayed = a + (b - a) * frac;
       }
-      src[i] = copy[i] * dryMix + delayed * wetMix;
+      writeIdx = writeIdx + 1 === ringLen ? 0 : writeIdx + 1;
+      src[i] = dryIn * dryMix + delayed * wetMix;
     }
   }
 }
@@ -2429,6 +2558,8 @@ function applySubOctaveInPlace(
   const subChannels = pitchShiftChannelsPreserveDuration(channels, sampleRate, -12);
   const envAtt = Math.exp(-1 / (sampleRate * 0.008));
   const envRel = Math.exp(-1 / (sampleRate * 0.055));
+  const lowC = makeLowPassCoeffs(sampleRate, 520, 0.7071);
+  const highC = makeHighPassCoeffs(sampleRate, 2400, 0.7071);
 
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
@@ -2439,24 +2570,28 @@ function applySubOctaveInPlace(
     applyBiquadInPlace(sub, makeHighPassCoeffs(sampleRate, 48, 0.7071));
     applyBiquadInPlace(sub, makeLowPassCoeffs(sampleRate, 230, 0.7071));
 
-    // Voiced-body vs unvoiced-sibilance detector so breaths/"s"/"sh" stay crisp without sub rumble
-    const lowBody = new Float32Array(ch);
-    const highSib = new Float32Array(ch);
-    applyBiquadInPlace(lowBody, makeLowPassCoeffs(sampleRate, 520, 0.7071));
-    applyBiquadInPlace(highSib, makeHighPassCoeffs(sampleRate, 2400, 0.7071));
-
+    // Inline voiced-body vs unvoiced-sibilance detector (no extra full-length buffers)
+    let lowX1 = 0, lowX2 = 0, lowY1 = 0, lowY2 = 0;
+    let highX1 = 0, highX2 = 0, highY1 = 0, highY2 = 0;
     let lowEnv = 0;
     let highEnv = 0;
     const dryGain = 1 - wetMix * 0.18;
     for (let i = 0; i < n; i++) {
-      const lVal = Math.abs(lowBody[i]);
-      const hVal = Math.abs(highSib[i]);
+      const x = ch[i];
+      const ly0 = lowC.b0 * x + lowC.b1 * lowX1 + lowC.b2 * lowX2 - lowC.a1 * lowY1 - lowC.a2 * lowY2;
+      lowX2 = lowX1; lowX1 = x; lowY2 = lowY1; lowY1 = Number.isFinite(ly0) ? ly0 : 0;
+
+      const hy0 = highC.b0 * x + highC.b1 * highX1 + highC.b2 * highX2 - highC.a1 * highY1 - highC.a2 * highY2;
+      highX2 = highX1; highX1 = x; highY2 = highY1; highY1 = Number.isFinite(hy0) ? hy0 : 0;
+
+      const lVal = Math.abs(lowY1);
+      const hVal = Math.abs(highY1);
       lowEnv = lowEnv * (lVal > lowEnv ? envAtt : envRel) + lVal * (1 - (lVal > lowEnv ? envAtt : envRel));
       highEnv = highEnv * (hVal > highEnv ? envAtt : envRel) + hVal * (1 - (hVal > highEnv ? envAtt : envRel));
 
       const voicedRatio = lowEnv / (lowEnv + highEnv * 1.35 + 1e-5);
       const voicedGate = Math.max(0.05, Math.min(1, (voicedRatio - 0.18) / 0.45));
-      ch[i] = ch[i] * dryGain + sub[i] * wetMix * voicedGate;
+      ch[i] = x * dryGain + sub[i] * wetMix * voicedGate;
     }
   }
 }
@@ -2862,6 +2997,190 @@ export function applyVoiceEffectTimelineToAudioBuffer(
     defaultPitchSemitones,
     activeSegments
   );
+  const out = ctx.createBuffer(
+    processed.channels.length,
+    processed.channels[0]?.length || buffer.length,
+    processed.sampleRate
+  );
+  for (let c = 0; c < processed.channels.length; c++) {
+    out.getChannelData(c).set(processed.channels[c]);
+  }
+  return out;
+}
+
+let activeVoiceFxWorker: Worker | null = null;
+let activeVoiceFxWorkerJobReject: ((reason?: unknown) => void) | null = null;
+let voiceFxWorkerJobCounter = 0;
+
+function resetVoiceEffectWorker(cancelMessage?: string): void {
+  if (activeVoiceFxWorker) {
+    try {
+      activeVoiceFxWorker.terminate();
+    } catch {}
+    activeVoiceFxWorker = null;
+  }
+  if (activeVoiceFxWorkerJobReject) {
+    const reject = activeVoiceFxWorkerJobReject;
+    activeVoiceFxWorkerJobReject = null;
+    reject(new DOMException(cancelMessage || 'Voice effect processing cancelled', 'AbortError'));
+  }
+}
+
+/**
+ * Off-thread Web Worker version of `applyVoiceEffectTimelineToAudioBuffer` so heavy
+ * or long audio files never block the browser UI thread ("Page unresponsive").
+ */
+export async function applyVoiceEffectTimelineToAudioBufferAsync(
+  ctx: BaseAudioContext,
+  buffer: AudioBuffer,
+  defaultPresetId?: string | null,
+  defaultPitchSemitones?: number | null,
+  segments?: VoiceEffectSegment[] | null,
+  signal?: AbortSignal
+): Promise<AudioBuffer> {
+  if (signal?.aborted) {
+    throw new DOMException('Voice effect processing aborted', 'AbortError');
+  }
+
+  const activeSegments = normalizeVoiceEffectSegments(segments, buffer.duration);
+  const baseNeutral = isVoiceEffectNeutral(defaultPresetId, defaultPitchSemitones);
+  const allSegmentsNeutral =
+    activeSegments.length === 0 ||
+    activeSegments.every((seg) =>
+      isVoiceEffectNeutral(seg.voiceEffectId, seg.voicePitchSemitones)
+    );
+  if (baseNeutral && allSegmentsNeutral) {
+    return buffer;
+  }
+
+  if (typeof Worker === 'undefined') {
+    return applyVoiceEffectTimelineToAudioBuffer(
+      ctx,
+      buffer,
+      defaultPresetId,
+      defaultPitchSemitones,
+      activeSegments
+    );
+  }
+
+  // Cancel any superseded in-flight worker job immediately to prevent CPU pile-up
+  if (activeVoiceFxWorkerJobReject) {
+    resetVoiceEffectWorker('Superseded by newer voice effect request');
+  }
+
+  const sourceChannels: Float32Array[] = [];
+  const transferList: Transferable[] = [];
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const copy = new Float32Array(buffer.getChannelData(c));
+    sourceChannels.push(copy);
+    transferList.push(copy.buffer);
+  }
+
+  const jobId = `vfx_job_${++voiceFxWorkerJobCounter}`;
+
+  const processed = await new Promise<{ channels: Float32Array[]; sampleRate: number }>(
+    (resolve, reject) => {
+      let worker: Worker;
+      try {
+        worker =
+          activeVoiceFxWorker ||
+          new Worker(new URL('../workers/voiceEffectsWorker.ts', import.meta.url), {
+            type: 'module',
+          });
+        activeVoiceFxWorker = worker;
+      } catch {
+        // Fallback synchronously if worker bundling is unavailable in the environment
+        try {
+          resolve(
+            applyVoiceEffectTimelineToChannels(
+              sourceChannels,
+              buffer.sampleRate,
+              defaultPresetId,
+              defaultPitchSemitones,
+              activeSegments
+            )
+          );
+        } catch (err) {
+          reject(err);
+        }
+        return;
+      }
+
+      let settled = false;
+      const cleanup = () => {
+        worker.removeEventListener('message', onMessage);
+        worker.removeEventListener('error', onError);
+        signal?.removeEventListener('abort', onAbort);
+        if (activeVoiceFxWorkerJobReject === rejectOnce) {
+          activeVoiceFxWorkerJobReject = null;
+        }
+      };
+
+      const rejectOnce = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        resetVoiceEffectWorker('Aborted');
+      };
+
+      const onMessage = (ev: MessageEvent<{
+        jobId: string;
+        ok: boolean;
+        channels?: Float32Array[];
+        sampleRate?: number;
+        error?: string;
+      }>) => {
+        const data = ev.data;
+        if (!data || data.jobId !== jobId || settled) return;
+        settled = true;
+        cleanup();
+        if (data.ok && data.channels) {
+          resolve({
+            channels: data.channels,
+            sampleRate: data.sampleRate || buffer.sampleRate,
+          });
+        } else {
+          reject(new Error(data.error || 'Voice effect worker failed'));
+        }
+      };
+
+      const onError = (ev: ErrorEvent) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          worker.terminate();
+        } catch {}
+        if (activeVoiceFxWorker === worker) {
+          activeVoiceFxWorker = null;
+        }
+        reject(new Error(ev?.message || 'Voice effect worker crashed'));
+      };
+
+      activeVoiceFxWorkerJobReject = rejectOnce;
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      worker.postMessage(
+        {
+          jobId,
+          channels: sourceChannels,
+          sampleRate: buffer.sampleRate,
+          defaultPresetId,
+          defaultPitchSemitones,
+          segments: activeSegments,
+        },
+        transferList
+      );
+    }
+  );
+
   const out = ctx.createBuffer(
     processed.channels.length,
     processed.channels[0]?.length || buffer.length,
