@@ -1645,6 +1645,52 @@ async function decodeArrayBufferWithWebAudio(
   }
 }
 
+function compactHeavyVoiceAudioBuffer(
+  buffer: AudioBuffer,
+  audioCtx?: AudioContext | null
+): AudioBuffer {
+  const chCount = Math.max(1, buffer.numberOfChannels || 1);
+  const needsDecimate = buffer.duration > 90 && buffer.sampleRate > 28000;
+  const needsChannelClamp = chCount > 2;
+  if (!needsDecimate && !needsChannelClamp) {
+    return buffer;
+  }
+
+  const targetCh = Math.min(2, chCount);
+  const targetRate = needsDecimate
+    ? Math.max(12000, Math.round(buffer.sampleRate / 2))
+    : Math.max(8000, Math.min(96000, buffer.sampleRate));
+  const targetLen = needsDecimate
+    ? Math.max(1, Math.floor(buffer.length / 2))
+    : Math.max(1, buffer.length);
+
+  try {
+    let out: AudioBuffer | null = null;
+    if (audioCtx && audioCtx.state !== 'closed') {
+      out = audioCtx.createBuffer(targetCh, targetLen, targetRate);
+    } else if (typeof OfflineAudioContext !== 'undefined') {
+      const tmp = new OfflineAudioContext(targetCh, 1, targetRate);
+      out = tmp.createBuffer(targetCh, targetLen, targetRate);
+    }
+    if (!out) return buffer;
+
+    for (let c = 0; c < targetCh; c++) {
+      const src = buffer.getChannelData(c);
+      const dst = out.getChannelData(c);
+      if (needsDecimate) {
+        for (let i = 0; i < targetLen; i++) {
+          dst[i] = (src[i * 2] + src[i * 2 + 1]) * 0.5;
+        }
+      } else {
+        dst.set(src);
+      }
+    }
+    return out;
+  } catch {
+    return buffer;
+  }
+}
+
 export async function importAndSaveVoiceAudioFile(
   file: File,
   audioCtx?: AudioContext | null
@@ -1660,7 +1706,8 @@ export async function importAndSaveVoiceAudioFile(
   }
   let buffer: AudioBuffer;
   try {
-    buffer = await decodeArrayBufferWithWebAudio(arr, audioCtx);
+    const decoded = await decodeArrayBufferWithWebAudio(arr, audioCtx);
+    buffer = compactHeavyVoiceAudioBuffer(decoded, audioCtx);
   } catch (err: unknown) {
     if (err instanceof RangeError) {
       throw new Error('Fichier trop lourd pour la mémoire audio du navigateur.');
@@ -1672,6 +1719,7 @@ export async function importAndSaveVoiceAudioFile(
     );
   }
   const peaks = extractWaveformPeaksFromAudioBuffer(buffer, 160);
+  await new Promise<void>((r) => setTimeout(r, 0));
   const id = `va_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const item: ImportedVoiceAudioItem = {
     id,

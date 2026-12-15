@@ -149,6 +149,10 @@ interface VoiceNoteBuilderPanelProps {
   playlistSummaryLabel: string;
   isLoadingVerses: boolean;
   isDecodingQuranPeaks: boolean;
+  isApplyingVoiceEffect?: boolean;
+  voiceEffectProgress?: number;
+  voiceEffectError?: string | null;
+  onClearVoiceEffectError?: () => void;
   reciterId: string;
   selectedReciter: Reciter;
   onOpenSurahPicker: () => void;
@@ -188,6 +192,10 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   playlistSummaryLabel,
   isLoadingVerses,
   isDecodingQuranPeaks,
+  isApplyingVoiceEffect = false,
+  voiceEffectProgress = 0,
+  voiceEffectError = null,
+  onClearVoiceEffectError,
   reciterId,
   selectedReciter,
   onOpenSurahPicker,
@@ -738,7 +746,13 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                       return;
                     }
                     setIsPreviewingVoiceFx(true);
-                    const startSec = normalizedIntervals[0]?.startSec || 0;
+                    const startSec =
+                      typeof simTimeSec === 'number' &&
+                      Number.isFinite(simTimeSec) &&
+                      simTimeSec > 0.25 &&
+                      simTimeSec < Math.max(0, activeAudioTotalSec - 0.5)
+                        ? simTimeSec
+                        : normalizedIntervals[0]?.startSec || 0;
                     previewVoiceEffectSnippet(
                       activeVoiceItem.buffer,
                       vn.voiceEffectId,
@@ -770,6 +784,49 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             ) : (
               <div className="rounded-xl studio-input-inset px-3 py-2 text-[11px] text-[#565C58]">
                 Importez un audio ci-dessus pour écouter et appliquer le rendu sur votre voix.
+              </div>
+            )}
+
+            {isApplyingVoiceEffect && (
+              <div
+                data-testid="voice-note-voice-fx-progress"
+                className="rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#1D4ED8]">
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    <span className="truncate">
+                      Application de « {activeVoicePreset.label} »…
+                    </span>
+                  </span>
+                  <span className="font-mono font-bold tabular-nums shrink-0">
+                    {Math.max(0, Math.min(100, Math.round(voiceEffectProgress)))}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[#DBEAFE] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB] transition-all duration-200"
+                    style={{ width: `${Math.max(4, Math.min(100, voiceEffectProgress))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {voiceEffectError && (
+              <div
+                data-testid="voice-note-voice-fx-error"
+                className="rounded-xl bg-[#FEE2E2] border border-[#FECACA] px-2.5 py-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#991B1B]"
+              >
+                <span className="leading-snug">{voiceEffectError}</span>
+                {onClearVoiceEffectError && (
+                  <button
+                    type="button"
+                    onClick={onClearVoiceEffectError}
+                    className="text-[10px] underline shrink-0 cursor-pointer"
+                  >
+                    Fermer
+                  </button>
+                )}
               </div>
             )}
 

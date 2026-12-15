@@ -225,6 +225,7 @@ import { StudioSfxId, stopPreviewSfxSound } from '../utils/studioSoundEffects';
 import {
   VoiceEffectPresetId,
   applyVoiceEffectTimelineToAudioBufferAsync,
+  getVoiceEffectPreset,
   isVoiceEffectNeutral,
   normalizeVoiceEffectSegments,
   serializeVoiceEffectSegments,
@@ -2049,10 +2050,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     key: string;
     audio: ImportedVoiceAudioItem;
   } | null>(null);
+  const [isApplyingVoiceEffect, setIsApplyingVoiceEffect] = useState<boolean>(false);
+  const [voiceEffectProgress, setVoiceEffectProgress] = useState<number>(0);
+  const [voiceEffectError, setVoiceEffectError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeVoiceAudio) {
       setModulatedVoiceState(null);
+      setIsApplyingVoiceEffect(false);
+      setVoiceEffectProgress(0);
+      setVoiceEffectError(null);
       return;
     }
     const activeSegments = normalizeVoiceEffectSegments(
@@ -2066,11 +2073,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       )
     ) {
       setModulatedVoiceState(null);
+      setIsApplyingVoiceEffect(false);
+      setVoiceEffectProgress(0);
+      setVoiceEffectError(null);
       return;
     }
 
     const ctrl = new AbortController();
     let cancelled = false;
+    setIsApplyingVoiceEffect(true);
+    setVoiceEffectProgress(2);
+    setVoiceEffectError(null);
 
     const runModulation = async () => {
       try {
@@ -2081,9 +2094,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             : null;
         if (!ctx && typeof OfflineAudioContext !== 'undefined') {
           ctx = new OfflineAudioContext(
-            Math.max(1, srcBuf.numberOfChannels),
+            Math.min(2, Math.max(1, srcBuf.numberOfChannels)),
             1,
-            Math.max(8000, srcBuf.sampleRate)
+            Math.max(8000, Math.min(96000, srcBuf.sampleRate))
           );
         }
         if (!ctx) {
@@ -2096,7 +2109,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             ctx = audioCtxRef.current;
           }
         }
-        if (!ctx) return;
+        if (!ctx) {
+          if (!cancelled && !ctrl.signal.aborted) {
+            setIsApplyingVoiceEffect(false);
+            setVoiceEffectError('Contexte audio indisponible sur cet appareil.');
+          }
+          return;
+        }
 
         const modulatedBuffer = await applyVoiceEffectTimelineToAudioBufferAsync(
           ctx,
@@ -2104,7 +2123,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           voiceNoteConfig.voiceEffectId,
           voiceNoteConfig.voicePitchSemitones,
           activeSegments,
-          ctrl.signal
+          ctrl.signal,
+          (pct) => {
+            if (!cancelled && !ctrl.signal.aborted) {
+              setVoiceEffectProgress(pct);
+            }
+          }
         );
         if (cancelled || ctrl.signal.aborted) return;
 
@@ -2122,9 +2146,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             peaks,
           },
         });
+        setVoiceEffectProgress(100);
+        setIsApplyingVoiceEffect(false);
+        setVoiceEffectError(null);
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'AbortError') return;
-        // Fallback silently to dry audio on decode/memory errors
+        if (!cancelled && !ctrl.signal.aborted) {
+          setIsApplyingVoiceEffect(false);
+          setVoiceEffectProgress(0);
+          setVoiceEffectError(
+            err instanceof Error && err.message
+              ? `Échec du traitement vocal : ${err.message}`
+              : 'Impossible d’appliquer cet effet sur cet audio volumineux.'
+          );
+        }
       }
     };
 
@@ -2139,7 +2174,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     targetVoiceFxKey,
     voiceNoteConfig.voiceEffectId,
     voiceNoteConfig.voicePitchSemitones,
-    voiceNoteConfig.voiceEffectSegments,
+    voiceNoteEffectSegmentsSig,
   ]);
 
   const effectiveActiveVoiceAudio = useMemo(() => {
@@ -5144,9 +5179,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               ? audioCtxRef.current
               : typeof OfflineAudioContext !== 'undefined'
               ? new OfflineAudioContext(
-                  Math.max(1, activeVoiceAudio.buffer.numberOfChannels),
+                  Math.min(2, Math.max(1, activeVoiceAudio.buffer.numberOfChannels)),
                   1,
-                  Math.max(8000, activeVoiceAudio.buffer.sampleRate)
+                  Math.max(8000, Math.min(96000, activeVoiceAudio.buffer.sampleRate))
                 )
               : null;
           if (ctx) {
@@ -5539,6 +5574,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               simStatus={simStatus}
               simTimeSec={simTimeSec}
               isLoadingVerses={isSourceBusy}
+              voiceEffectStatusText={
+                isVoiceNoteMode && !isVoiceNoteQuranSource && isApplyingVoiceEffect
+                  ? `Application de « ${
+                      getVoiceEffectPreset(voiceNoteConfig.voiceEffectId).label
+                    } »… ${Math.max(0, Math.min(100, Math.round(voiceEffectProgress)))}%`
+                  : null
+              }
               customRenderFrame={
                 isVoiceNoteMode ? voiceNoteCustomRenderFrame : quizCustomRenderFrame
               }
@@ -5843,6 +5885,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           activeVoiceIntervals={activeVoiceIntervals}
           onChangeVoiceIntervals={handleChangeVoiceIntervals}
           isDecodingVoiceQuranPeaks={isDecodingVoiceQuranPeaks}
+          isApplyingVoiceEffect={isApplyingVoiceEffect}
+          voiceEffectProgress={voiceEffectProgress}
+          voiceEffectError={voiceEffectError}
+          onClearVoiceEffectError={() => setVoiceEffectError(null)}
           simTimeSec={simTimeSec}
           flowMode={flowMode}
           onChangeFlowMode={setFlowMode}

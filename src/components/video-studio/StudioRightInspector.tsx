@@ -303,6 +303,10 @@ interface StudioRightInspectorProps {
   activeVoiceIntervals: VoiceAudioInterval[];
   onChangeVoiceIntervals: (ivs: VoiceAudioInterval[]) => void;
   isDecodingVoiceQuranPeaks: boolean;
+  isApplyingVoiceEffect?: boolean;
+  voiceEffectProgress?: number;
+  voiceEffectError?: string | null;
+  onClearVoiceEffectError?: () => void;
   simTimeSec?: number;
   // Design & Effects
   flowMode: VideoTemplateId;
@@ -699,6 +703,10 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 playlistSummaryLabel={props.playlistSummaryLabel}
                 isLoadingVerses={props.isLoadingVerses}
                 isDecodingQuranPeaks={props.isDecodingVoiceQuranPeaks}
+                isApplyingVoiceEffect={props.isApplyingVoiceEffect}
+                voiceEffectProgress={props.voiceEffectProgress}
+                voiceEffectError={props.voiceEffectError}
+                onClearVoiceEffectError={props.onClearVoiceEffectError}
                 reciterId={props.reciterId}
                 selectedReciter={props.selectedReciter}
                 onOpenSurahPicker={props.onOpenSurahPicker}

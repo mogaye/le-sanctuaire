@@ -139,6 +139,7 @@ interface StudioLiveMonitorProps {
   simStatus: 'idle' | 'loading' | 'playing' | 'paused' | 'ended';
   simTimeSec: number;
   isLoadingVerses: boolean;
+  voiceEffectStatusText?: string | null;
   onTogglePlay: () => void;
   onSeek: (sec: number) => void;
   onJumpToSegmentIndex: (index: number) => void;
@@ -269,6 +270,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   simStatus,
   simTimeSec,
   isLoadingVerses,
+  voiceEffectStatusText = null,
   onTogglePlay,
   onSeek,
   onJumpToSegmentIndex,
@@ -2417,6 +2419,16 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         {downloadState.status === 'error' && downloadState.errorMsg && !compactNleMode && (
           <div className="px-3 py-1.5 rounded-full bg-[#E3908D]/90 text-[#591A18] text-xs font-semibold shadow-sm truncate">
             {downloadState.errorMsg}
+          </div>
+        )}
+
+        {voiceEffectStatusText && (
+          <div
+            data-testid="studio-voice-fx-status"
+            className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-semibold text-[#1D4ED8]"
+          >
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span className="truncate">{voiceEffectStatusText}</span>
           </div>
         )}
 
