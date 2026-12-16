@@ -403,7 +403,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   const [logoReadyTick, setLogoReadyTick] = useState(0);
   const [overlayImgReadyTick, setOverlayImgReadyTick] = useState(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const measureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [fontsReadyTick, setFontsReadyTick] = useState(0);
+  const [canvasMountTick, setCanvasMountTick] = useState(0);
   const [isFullscreenSim, setIsFullscreenSim] = useState(false);
   const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
@@ -523,12 +525,16 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       });
     } else if (activeMediaKind === 'video' && activeMediaUrl) {
       const vid = document.createElement('video');
-      vid.src = activeMediaUrl;
+      const isExternalHttp =
+        /^https?:\/\//i.test(activeMediaUrl) &&
+        (typeof window === 'undefined' || !activeMediaUrl.startsWith(window.location.origin));
+      if (isExternalHttp) {
+        vid.crossOrigin = 'anonymous';
+      }
       vid.muted = true;
       vid.loop = true;
       vid.playsInline = true;
       vid.autoplay = true;
-      vid.crossOrigin = 'anonymous';
       vid.preload = 'auto';
       vid.style.width = '16px';
       vid.style.height = '16px';
@@ -561,6 +567,17 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       };
       vid.onloadeddata = markReady;
       vid.oncanplay = markReady;
+      vid.onerror = () => {
+        if (!active) return;
+        bgVideoRef.current = null;
+        onMediaElementsChange?.({
+          bgImage: null,
+          bgSlideshowImages: bgSlideshowImagesRef.current,
+          bgVideo: null,
+        });
+        setBgReadyTick((t) => t + 1);
+      };
+      vid.src = activeMediaUrl;
       vid.load();
     } else {
       onMediaElementsChange?.({
@@ -804,9 +821,13 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     typeof segmentCount === 'number' ? segmentCount : ayahs.length;
 
   const layout = useMemo(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || ayahs.length === 0) return null;
-    const ctx = canvas.getContext('2d');
+    if (ayahs.length === 0) return null;
+    let measureEl = canvasRef.current || measureCanvasRef.current;
+    if (!measureEl && typeof document !== 'undefined') {
+      measureEl = document.createElement('canvas');
+      measureCanvasRef.current = measureEl;
+    }
+    const ctx = measureEl?.getContext('2d');
     if (!ctx) return null;
     return precomputeVideoCanvasLayout(ctx, ayahs, renderOpts);
   }, [ayahs, renderOpts, fontsReadyTick, isFullscreenSim]);
@@ -814,6 +835,12 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   useEffect(() => {
     onLayoutReady?.({ layout, renderOpts });
   }, [layout, renderOpts]);
+
+  useEffect(() => {
+    if (canvasRef.current) {
+      setCanvasMountTick((t) => t + 1);
+    }
+  }, [isFullscreenSim, ayahs.length]);
 
   // Auto-render canvas frame immediately whenever verses/quiz/style/time/fullscreen mode change (skip during active playback rAF loop to avoid double full-canvas redraws)
   useEffect(() => {
@@ -867,6 +894,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     format.previewWidth,
     format.previewHeight,
     isFullscreenSim,
+    canvasMountTick,
   ]);
 
   // Keep background video frames, image zoom-dezoom breathing, OR animated Quiz Islamic backgrounds moving smoothly when paused/idle
@@ -1633,6 +1661,24 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           className="pointer-events-none absolute top-2 left-2 z-30 px-2 py-0.5 rounded-full bg-[#2563EB] text-white text-[10px] font-bold tracking-wide shadow"
         >
           AVANT • ORIGINAL
+        </div>
+      )}
+
+      {!isCanvasEditMode && hiddenCanvasDescriptors.length > 0 && onResetCanvasElements && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute bottom-2 inset-x-2 z-30 flex items-center justify-center pointer-events-none"
+        >
+          <button
+            type="button"
+            data-testid="studio-canvas-rescue-hidden-btn"
+            onClick={onResetCanvasElements}
+            className="pointer-events-auto h-7 px-3 rounded-full bg-slate-950/90 hover:bg-[#2563EB] text-white text-[10.5px] font-bold inline-flex items-center gap-1.5 shadow-lg border border-white/20 cursor-pointer transition-colors"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Éléments masqués ({hiddenCanvasDescriptors.length}) • Tout afficher</span>
+          </button>
         </div>
       )}
 

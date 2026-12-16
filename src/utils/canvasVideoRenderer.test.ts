@@ -1120,7 +1120,47 @@ test('verse_ticker omits ghost background numeral and meditation_minimal omits e
   assert.equal(verticalEqualizerBars.length, 0, 'meditation_minimal must not draw dancing equalizer bars');
 });
 
+test('renderVideoCanvasFrame still draws foreground verses and watermark when background video drawImage throws', () => {
+  const ayahs = [
+    { num: 1, ar: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', tr: 'Bismillaah', fr: 'Au nom d Allah.' },
+  ];
+  const timeline = buildContinuousTimeline(ayahs, [5.0], 1);
+  const { ctx, fillTexts } = createMockCanvasContext();
+  const fakeBadVideo = {
+    readyState: 3,
+    videoWidth: 1080,
+    videoHeight: 1920,
+  } as unknown as HTMLVideoElement;
 
+  (ctx as any).drawImage = (src: any) => {
+    if (src === fakeBadVideo) {
+      throw new Error('SecurityError or undecodable video frame');
+    }
+  };
 
+  const opts: VideoCanvasRenderOptions = {
+    width: 1080,
+    height: 1920,
+    surahName: 'Al-Fatiha',
+    surahNumber: 1,
+    startAyah: 1,
+    endAyah: 1,
+    isLightSurface: false,
+    bgImage: null,
+    bgVideo: fakeBadVideo,
+    showArabic: true,
+    useTajweed: false,
+    showPhonetics: true,
+    showFrench: true,
+    showSurahHeader: true,
+    textScale: 'standard',
+    flowMode: 'teleprompter',
+    reciterName: 'Alafasy',
+  };
 
+  const layout = precomputeVideoCanvasLayout(ctx, ayahs, opts);
+  renderVideoCanvasFrame(ctx, layout, timeline, 1.5, opts);
 
+  assert.ok(fillTexts.some((c) => c.text.includes('Au nom d Allah')), 'Foreground verse must still draw');
+  assert.ok(fillTexts.some((c) => c.text === MANDATORY_WATERMARK_BRAND), 'Mandatory watermark must still draw');
+});

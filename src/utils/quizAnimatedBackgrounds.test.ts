@@ -108,3 +108,72 @@ test('renderQuizAnimatedIslamicBackground renders every preset cleanly with zero
     );
   }
 });
+
+test('renderQuizAnimatedIslamicBackground renders custom imported media when bgImage is provided in opts', () => {
+  const drawCalls: number[] = [];
+  const ctx: any = {
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    globalAlpha: 1,
+    filter: 'none',
+    imageSmoothingEnabled: true,
+    imageSmoothingQuality: 'high',
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arc() {},
+    fill() {},
+    stroke() {},
+    fillRect() {},
+    drawImage() {
+      drawCalls.push(1);
+    },
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+  };
+  const fakeBgImage = {
+    width: 1080,
+    height: 1920,
+    naturalWidth: 1080,
+    naturalHeight: 1920,
+    complete: true,
+  } as unknown as HTMLImageElement;
+
+  renderQuizAnimatedIslamicBackground(
+    ctx as CanvasRenderingContext2D,
+    1.2,
+    1080,
+    1920,
+    'quiz_saphir_fanous',
+    {
+      width: 1080,
+      height: 1920,
+      surahName: 'Quiz',
+      surahNumber: 1,
+      startAyah: 1,
+      endAyah: 1,
+      isLightSurface: false,
+      bgImage: fakeBgImage,
+      showArabic: false,
+      useTajweed: false,
+      showPhonetics: false,
+      showFrench: false,
+      showSurahHeader: false,
+      textScale: 'standard',
+      flowMode: 'teleprompter',
+      reciterName: '',
+    }
+  );
+
+  assert.ok(drawCalls.length >= 1, 'Custom imported image must be drawn in Quiz background');
+});
+

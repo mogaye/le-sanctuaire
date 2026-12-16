@@ -176,12 +176,61 @@ function loadStore(): PersistedAnalyticsStore {
   return storeCache;
 }
 
-function persistStore() {
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let persistWriteInFlight = false;
+let persistWriteQueued = false;
+
+async function writeStoreAtomicAsync(): Promise<void> {
   if (!storeCache) return;
+  if (persistWriteInFlight) {
+    persistWriteQueued = true;
+    return;
+  }
+  persistWriteInFlight = true;
   try {
-    fs.writeFileSync(STORE_PATH, JSON.stringify(storeCache, null, 2), 'utf-8');
+    const serialized = JSON.stringify(storeCache);
+    const tmpPath = `${STORE_PATH}.tmp`;
+    await fs.promises.writeFile(tmpPath, serialized, 'utf-8');
+    await fs.promises.rename(tmpPath, STORE_PATH);
   } catch {
     // non-fatal
+  } finally {
+    persistWriteInFlight = false;
+    if (persistWriteQueued) {
+      persistWriteQueued = false;
+      void writeStoreAtomicAsync();
+    }
+  }
+}
+
+export function flushAnalyticsStoreSync() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (!storeCache) return;
+  try {
+    const tmpPath = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(storeCache), 'utf-8');
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch {
+    // non-fatal
+  }
+}
+
+function persistStore(urgent = false) {
+  if (!storeCache) return;
+  const delayMs = urgent ? 250 : 3000;
+  if (persistTimer) {
+    if (!urgent) return;
+    clearTimeout(persistTimer);
+  }
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void writeStoreAtomicAsync();
+  }, delayMs);
+  if (typeof persistTimer.unref === 'function') {
+    persistTimer.unref();
   }
 }
 
@@ -342,7 +391,7 @@ export async function recordVisitorHeartbeat(params: {
   const sid = String(params.sessionId || '').trim().slice(0, 80) || `anon_${now}`;
   const cleanEmail = params.email ? String(params.email).trim().toLowerCase() : undefined;
   const view = String(params.view || 'accueil').slice(0, 40);
-  const deltaSec = Math.min(30, Math.max(0, Math.floor(Number(params.deltaSec) || 0)));
+  const deltaSec = Math.min(120, Math.max(0, Math.floor(Number(params.deltaSec) || 0)));
 
   const wasActive = activeVisitors.has(sid);
   activeVisitors.set(sid, {
@@ -594,7 +643,7 @@ export async function recordCreatedVideoForUser(params: {
     }
   }
 
-  persistStore();
+  persistStore(true);
   const nextStatus = await getUserSubscriptionStatus(cleanEmail);
   return { ok: true, record, status: nextStatus };
 }
@@ -670,7 +719,7 @@ export async function setUserPlanForAccount(params: {
     }
   }
 
-  persistStore();
+  persistStore(true);
   return store.users[cleanEmail];
 }
 
@@ -720,7 +769,7 @@ export async function createUserReport(params: {
     }
   }
 
-  persistStore();
+  persistStore(true);
   return report;
 }
 
@@ -788,7 +837,7 @@ export async function updateUserReportStatus(
     }
   }
 
-  persistStore();
+  persistStore(true);
   return idx >= 0 ? store.reports[idx] : null;
 }
 

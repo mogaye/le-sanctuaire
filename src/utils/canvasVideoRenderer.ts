@@ -206,12 +206,28 @@ export function loadCanvasBackgroundImage(url: string | null): Promise<HTMLImage
   if (!url) return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();
-    if (!url.startsWith('data:')) {
+    let settled = false;
+    const finish = (result: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const isExternalHttp =
+      /^https?:\/\//i.test(url) &&
+      (typeof window === 'undefined' || !url.startsWith(window.location.origin));
+    if (isExternalHttp) {
       img.crossOrigin = 'anonymous';
     }
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    const timer = setTimeout(() => {
+      finish(img.complete && img.naturalWidth > 0 ? img : null);
+    }, 15000);
+    img.onload = () => finish(img.naturalWidth > 0 ? img : null);
+    img.onerror = () => finish(null);
     img.src = url;
+    if (img.complete && img.naturalWidth > 0) {
+      finish(img);
+    }
   });
 }
 
@@ -2463,28 +2479,8 @@ export function renderVideoBackgroundLayer(
   let hasDrawnVisualBg = false;
 
   if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-    const rect = computeCoverDrawRect(videoEl.videoWidth, videoEl.videoHeight, width, height);
-    const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
-    const dw = rect.w * bleed;
-    const dh = rect.h * bleed;
-    const dx = rect.x - (dw - rect.w) / 2;
-    const dy = rect.y - (dh - rect.h) / 2;
-    ctx.save();
-    if (Math.abs(manualRotRad) > 0.0005) {
-      ctx.translate(width / 2, height / 2);
-      ctx.rotate(manualRotRad);
-      ctx.translate(-width / 2, -height / 2);
-    }
-    applyBgFilter();
-    ctx.drawImage(videoEl, dx, dy, dw, dh);
-    resetBgFilter();
-    ctx.restore();
-    snapshotLastVideoFrame(videoEl);
-    hasDrawnVisualBg = true;
-  } else if (videoEl && lastVideoFrameCache?.get(videoEl)) {
-    const cachedFrame = lastVideoFrameCache.get(videoEl)!;
-    if (cachedFrame.width > 0 && cachedFrame.height > 0) {
-      const rect = computeCoverDrawRect(cachedFrame.width, cachedFrame.height, width, height);
+    try {
+      const rect = computeCoverDrawRect(videoEl.videoWidth, videoEl.videoHeight, width, height);
       const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
       const dw = rect.w * bleed;
       const dh = rect.h * bleed;
@@ -2497,10 +2493,41 @@ export function renderVideoBackgroundLayer(
         ctx.translate(-width / 2, -height / 2);
       }
       applyBgFilter();
-      ctx.drawImage(cachedFrame, dx, dy, dw, dh);
+      ctx.drawImage(videoEl, dx, dy, dw, dh);
       resetBgFilter();
       ctx.restore();
+      snapshotLastVideoFrame(videoEl);
       hasDrawnVisualBg = true;
+    } catch {
+      ctx.restore();
+      resetBgFilter();
+    }
+  }
+  if (!hasDrawnVisualBg && videoEl && lastVideoFrameCache?.get(videoEl)) {
+    const cachedFrame = lastVideoFrameCache.get(videoEl)!;
+    if (cachedFrame.width > 0 && cachedFrame.height > 0) {
+      try {
+        const rect = computeCoverDrawRect(cachedFrame.width, cachedFrame.height, width, height);
+        const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
+        const dw = rect.w * bleed;
+        const dh = rect.h * bleed;
+        const dx = rect.x - (dw - rect.w) / 2;
+        const dy = rect.y - (dh - rect.h) / 2;
+        ctx.save();
+        if (Math.abs(manualRotRad) > 0.0005) {
+          ctx.translate(width / 2, height / 2);
+          ctx.rotate(manualRotRad);
+          ctx.translate(-width / 2, -height / 2);
+        }
+        applyBgFilter();
+        ctx.drawImage(cachedFrame, dx, dy, dw, dh);
+        resetBgFilter();
+        ctx.restore();
+        hasDrawnVisualBg = true;
+      } catch {
+        ctx.restore();
+        resetBgFilter();
+      }
     }
   } else if (validSlides.length >= 2) {
     const slideState = resolveSlideshowFrameState({

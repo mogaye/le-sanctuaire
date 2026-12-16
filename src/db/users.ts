@@ -751,6 +751,9 @@ export async function getSentEmailsFromDb() {
   return [...memoryEmailLogs].reverse();
 }
 
+let reviewsCache: { data: DonorReviewRecord[]; expiresAt: number } | null = null;
+const REVIEWS_CACHE_TTL_MS = 30_000;
+
 export async function insertDonorReviewInDb(data: {
   name: string;
   email?: string;
@@ -797,6 +800,7 @@ export async function insertDonorReviewInDb(data: {
   };
 
   memoryReviews.unshift(record);
+  reviewsCache = null;
 
   if (hasDatabaseConfig()) {
     try {
@@ -824,6 +828,10 @@ export async function insertDonorReviewInDb(data: {
 }
 
 export async function getDonorReviewsFromDb(): Promise<DonorReviewRecord[]> {
+  if (reviewsCache && reviewsCache.expiresAt > Date.now()) {
+    return reviewsCache.data;
+  }
+
   if (hasDatabaseConfig()) {
     try {
       const [rows, donationRows] = await Promise.all([
@@ -831,8 +839,16 @@ export async function getDonorReviewsFromDb(): Promise<DonorReviewRecord[]> {
           .select()
           .from(emailLogs)
           .where(eq(emailLogs.emailType, 'donor_review'))
-          .orderBy(desc(emailLogs.createdAt)),
-        db.select().from(donations),
+          .orderBy(desc(emailLogs.createdAt))
+          .limit(200),
+        db
+          .select({
+            status: donations.status,
+            donorEmail: donations.donorEmail,
+            donorName: donations.donorName,
+          })
+          .from(donations)
+          .limit(500),
       ]);
 
       const donorEmails = new Set(
@@ -878,6 +894,7 @@ export async function getDonorReviewsFromDb(): Promise<DonorReviewRecord[]> {
         .filter((r) => Boolean(r.comment));
 
       if (dbReviews.length > 0) {
+        reviewsCache = { data: dbReviews, expiresAt: Date.now() + REVIEWS_CACHE_TTL_MS };
         return dbReviews;
       }
     } catch (error) {

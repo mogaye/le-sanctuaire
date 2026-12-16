@@ -579,6 +579,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const prefs = loadStudioBgPreferences();
     return resolveValidQuizBgId(prefs.quizBgId);
   });
+  const [quizUseCustomBackdrop, setQuizUseCustomBackdrop] = useState<boolean>(false);
   const [bgFilter, setBgFilter] = useState<StudioMediaFilterId>('all');
   const [textColorOverride, setTextColorOverride] = useState<'auto' | 'light' | 'dark'>(() => {
     const prefs = loadStudioBgPreferences();
@@ -831,13 +832,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           }
           return;
         }
-        for (const prev of customMediaRef.current) {
-          try {
-            URL.revokeObjectURL(prev.url);
-            if (prev.thumbUrl) URL.revokeObjectURL(prev.thumbUrl);
-          } catch {}
-        }
+        const previousCustomItems = customMediaRef.current;
         setCustomMedia(items);
+        if (previousCustomItems.length > 0) {
+          setTimeout(() => {
+            for (const prev of previousCustomItems) {
+              try {
+                URL.revokeObjectURL(prev.url);
+                if (prev.thumbUrl) URL.revokeObjectURL(prev.thumbUrl);
+              } catch {}
+            }
+          }, 1500);
+        }
         const prefs = loadStudioBgPreferences();
         if (prefs.bgId) {
           const matchedCustom = items.find((m) => m.id === prefs.bgId);
@@ -1661,8 +1667,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       ? true
       : isVoiceNotePhotoBackdrop || hasSelectedCustomMediaForVoice;
 
+  const isQuizCustomMediaActive =
+    isQuizMode &&
+    quizUseCustomBackdrop &&
+    (Boolean(activeCustomMedia) ||
+      (bgSlideshowEnabled && resolvedSlideshowItems.length > 0) ||
+      Boolean(activeVerticalBg || active4kBg));
+
   const isSlideshowActive =
-    !isQuizMode &&
+    (!isQuizMode || isQuizCustomMediaActive) &&
     (!isVoiceNoteMode || voiceNoteUsesMediaBackdrop) &&
     bgSlideshowEnabled &&
     resolvedSlideshowItems.length > 0;
@@ -1675,22 +1688,24 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const isVoiceNoteSolidTheme =
     isVoiceNoteMode && !voiceNoteUsesMediaBackdrop;
 
-  const activeMediaKind: 'video' | 'image' | 'solid' = isQuizMode || isVoiceNoteSolidTheme
-    ? 'solid'
-    : isSlideshowActive
-    ? 'image'
-    : activeCustomMedia
-    ? activeCustomMedia.kind
-    : activeVerticalBg || active4kBg
-    ? 'image'
-    : 'solid';
-  const activeMediaUrl: string | null = isQuizMode || isVoiceNoteSolidTheme
-    ? null
-    : isSlideshowActive
-    ? resolvedSlideshowItems[0]?.url || null
-    : activeCustomMedia
-    ? activeCustomMedia.url
-    : activeVerticalBg?.url || active4kBg?.url || null;
+  const activeMediaKind: 'video' | 'image' | 'solid' =
+    (isQuizMode && !isQuizCustomMediaActive) || isVoiceNoteSolidTheme
+      ? 'solid'
+      : isSlideshowActive
+      ? 'image'
+      : activeCustomMedia
+      ? activeCustomMedia.kind
+      : activeVerticalBg || active4kBg
+      ? 'image'
+      : 'solid';
+  const activeMediaUrl: string | null =
+    (isQuizMode && !isQuizCustomMediaActive) || isVoiceNoteSolidTheme
+      ? null
+      : isSlideshowActive
+      ? resolvedSlideshowItems[0]?.url || null
+      : activeCustomMedia
+      ? activeCustomMedia.url
+      : activeVerticalBg?.url || active4kBg?.url || null;
 
   const isLightSurface = useMemo(() => {
     if (textColorOverride === 'dark') return true;
@@ -4380,6 +4395,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setVoiceNoteConfig((prev) =>
           prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
         );
+        if (isQuizMode) {
+          setQuizUseCustomBackdrop(true);
+        }
 
         // If user imported a video in Note Audio mode without an audio yet, extract its audio track automatically
         if (
@@ -4438,7 +4456,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setVoiceNoteConfig((prev) =>
       prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
     );
-  }, [customMedia]);
+    if (isQuizMode) {
+      setQuizUseCustomBackdrop(true);
+    }
+  }, [customMedia, isQuizMode]);
 
   const handleRemoveCustomMedia = (id: string) => {
     setCustomMedia((prev) => {
@@ -4579,6 +4600,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const opts = simRenderOptsRef.current;
       const currentTl = simTimelineRef.current;
       if (!canvas || !opts || !currentTl) return;
+      if (canvas.width !== opts.width || canvas.height !== opts.height) {
+        canvas.width = opts.width;
+        canvas.height = opts.height;
+      }
       const ctx2d = canvas.getContext('2d');
       if (!ctx2d) return;
       const frameOpts: VideoCanvasRenderOptions = {
@@ -6058,7 +6083,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onSeek: (sec) => handleSeekSimulation(sec, { explicit: true }),
             isQuizMode,
             quizBgId,
-            onChangeQuizBgId: setQuizBgId,
+            onChangeQuizBgId: (id) => {
+              setQuizUseCustomBackdrop(false);
+              setQuizBgId(id);
+            },
             quizBgName: activeQuizAnimatedBg.name,
             bgId,
             onSelectSingleBg: (id, kind) => {
@@ -6066,6 +6094,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               markBgRecent(id);
               if (kind === 'video') {
                 setDurationMode('match_video');
+              }
+              if (isQuizMode) {
+                setQuizUseCustomBackdrop(true);
               }
               if (isVoiceNoteMode) {
                 setVoiceNoteConfig((prev) =>
@@ -6082,6 +6113,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 imageBackgroundLookup.has(bgId)
               ) {
                 setBgSlideshowIds([bgId]);
+              }
+              if (enabled && isQuizMode) {
+                setQuizUseCustomBackdrop(true);
               }
               if (enabled && isVoiceNoteMode) {
                 setVoiceNoteConfig((prev) =>

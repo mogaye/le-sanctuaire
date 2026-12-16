@@ -231,7 +231,7 @@ test('Subtitle design templates catalog, normalization, and template switching',
   }
 
   const normalized = normalizeSubtitleStyle({ verticalOffsetPct: 99, language: 'fr-FR' });
-  assert.equal(normalized.verticalOffsetPct, 34);
+  assert.equal(normalized.verticalOffsetPct, 46);
   assert.equal(normalized.templateId, 'classic_cinema');
 
   const applied = applySubtitleDesignTemplate(

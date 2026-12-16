@@ -223,20 +223,58 @@ function triggerFileDownload(url: string, filename: string) {
   } catch {}
 }
 
+function withStageTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
+
+function isExternalHttpUrl(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  if (typeof window === 'undefined' || !window.location?.origin) return true;
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+}
+
 function loadExportBackgroundVideo(url: string): Promise<HTMLVideoElement | null> {
   return new Promise((resolve) => {
     const video = document.createElement('video');
-    video.src = url;
+    if (isExternalHttpUrl(url)) {
+      video.crossOrigin = 'anonymous';
+    }
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
     video.autoplay = true;
     video.preload = 'auto';
-    if (!url.startsWith('blob:') && !url.startsWith('data:')) {
-      video.crossOrigin = 'anonymous';
-    }
+    video.src = url;
     video.style.position = 'fixed';
-    video.style.left = '0';
+    video.style.left = '-9999px';
     video.style.bottom = '0';
     video.style.width = '16px';
     video.style.height = '16px';
@@ -264,7 +302,7 @@ function loadExportBackgroundVideo(url: string): Promise<HTMLVideoElement | null
       resolve(video);
     };
 
-    const timeout = setTimeout(() => finish(video.readyState >= 2), 60000);
+    const timeout = setTimeout(() => finish(video.readyState >= 2), 15000);
     video.onloadeddata = () => finish(true);
     video.oncanplay = () => finish(true);
     video.onerror = () => finish(false);
@@ -701,8 +739,11 @@ function disposeActiveRuntimeResources() {
     activeOwnedMediaBlobUrls = [];
   }
   if (activeExportCanvas) {
-    activeExportCanvas.width = 1;
-    activeExportCanvas.height = 1;
+    try {
+      activeExportCanvas.width = 1;
+      activeExportCanvas.height = 1;
+      activeExportCanvas.remove();
+    } catch {}
     activeExportCanvas = null;
   }
   if (activeAudioCtx) {
@@ -921,16 +962,21 @@ export async function startBackgroundVideoExport(
     const ctx = new AudioContextCtor();
     activeAudioCtx = ctx;
     if (ctx.state === 'suspended') {
-      await ctx.resume().catch(() => {});
+      await withStageTimeout(ctx.resume().catch(() => {}), 2500, undefined);
     }
+
+    updateSnapshot({
+      progressPct: 2,
+      statusLabel: 'Préparation des médias et visuels...',
+    });
 
     // If custom background uses a blob: URL from studio state, clone into a private blob URL
     // so closing/unmounting MobileVerseVideoStudio never revokes active export media.
     let ownedMediaUrl = params.activeMediaUrl;
     if (ownedMediaUrl && ownedMediaUrl.startsWith('blob:')) {
       try {
-        const res = await fetch(ownedMediaUrl);
-        if (res.ok) {
+        const res = await withStageTimeout(fetch(ownedMediaUrl), 6000, null);
+        if (res && res.ok) {
           const clonedBlob = await res.blob();
           activeOwnedMediaBlobUrl = URL.createObjectURL(clonedBlob);
           ownedMediaUrl = activeOwnedMediaBlobUrl;
@@ -938,16 +984,15 @@ export async function startBackgroundVideoExport(
       } catch {}
     }
 
-    const rawSlideshowUrls =
-      !isQuizMode && Array.isArray(params.bgSlideshowUrls)
-        ? params.bgSlideshowUrls.filter((u): u is string => typeof u === 'string' && u.length > 0)
-        : [];
+    const rawSlideshowUrls = Array.isArray(params.bgSlideshowUrls)
+      ? params.bgSlideshowUrls.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : [];
     const ownedSlideshowUrls: string[] = [];
     for (const rawUrl of rawSlideshowUrls) {
       if (rawUrl.startsWith('blob:')) {
         try {
-          const res = await fetch(rawUrl);
-          if (res.ok) {
+          const res = await withStageTimeout(fetch(rawUrl), 6000, null);
+          if (res && res.ok) {
             const clonedBlob = await res.blob();
             const clonedUrl = URL.createObjectURL(clonedBlob);
             activeOwnedMediaBlobUrls.push(clonedUrl);
@@ -960,18 +1005,18 @@ export async function startBackgroundVideoExport(
     }
 
     const bgSlideshowPromise: Promise<HTMLImageElement[]> =
-      !isQuizMode && ownedSlideshowUrls.length > 0
+      ownedSlideshowUrls.length > 0
         ? Promise.all(ownedSlideshowUrls.map((u) => loadCanvasBackgroundImage(u))).then((imgs) =>
             imgs.filter((img): img is HTMLImageElement => Boolean(img && img.width > 0 && img.height > 0))
           )
         : Promise.resolve([]);
 
     const bgImgPromise =
-      !isQuizMode && params.activeMediaKind === 'image' && ownedMediaUrl && ownedSlideshowUrls.length === 0
+      params.activeMediaKind === 'image' && ownedMediaUrl && ownedSlideshowUrls.length === 0
         ? loadCanvasBackgroundImage(ownedMediaUrl)
         : Promise.resolve(null);
     const bgVideoPromise =
-      !isQuizMode && params.activeMediaKind === 'video' && ownedMediaUrl && ownedSlideshowUrls.length === 0
+      params.activeMediaKind === 'video' && ownedMediaUrl && ownedSlideshowUrls.length === 0
         ? loadExportBackgroundVideo(ownedMediaUrl)
         : Promise.resolve(null);
     const logoImgPromise = params.customLogoUrl
@@ -991,8 +1036,8 @@ export async function startBackgroundVideoExport(
                 let loadUrl = origUrl;
                 if (origUrl.startsWith('blob:')) {
                   try {
-                    const res = await fetch(origUrl);
-                    if (res.ok) {
+                    const res = await withStageTimeout(fetch(origUrl), 6000, null);
+                    if (res && res.ok) {
                       const clonedBlob = await res.blob();
                       const clonedUrl = URL.createObjectURL(clonedBlob);
                       activeOwnedMediaBlobUrls.push(clonedUrl);
@@ -1009,6 +1054,11 @@ export async function startBackgroundVideoExport(
             return map;
           })()
         : Promise.resolve(new Map<string, HTMLImageElement>());
+
+    updateSnapshot({
+      progressPct: 4,
+      statusLabel: 'Chargement audio et arrière-plan...',
+    });
 
     const quizThinkSec = clampQuizThinkSec(params.quizThinkSec ?? 5);
     const quizRevealSec = clampQuizRevealSec(params.quizRevealSec ?? 3);
@@ -1214,19 +1264,34 @@ export async function startBackgroundVideoExport(
         }
       : null;
 
+    updateSnapshot({
+      progressPct: 18,
+      statusLabel: 'Initialisation du rendu graphique...',
+    });
+
     if (document.fonts?.ready) {
-      await document.fonts.ready.catch(() => {});
+      await withStageTimeout(document.fonts.ready.catch(() => undefined), 3000, undefined);
     }
     if (abortCtrl.signal.aborted) {
       disposeActiveRuntimeResources();
       return;
     }
 
-    // Off-DOM canvas owned independently of MobileVerseVideoStudio mount lifecycle
+    // Attach offscreen canvas inside document.body so Chromium/Android/WebKit
+    // composite frames reliably for captureStream() and MediaRecorder fallback.
     const canvas = document.createElement('canvas');
     activeExportCanvas = canvas;
     canvas.width = params.exportWidth;
     canvas.height = params.exportHeight;
+    canvas.style.position = 'fixed';
+    canvas.style.left = '-99999px';
+    canvas.style.top = '0';
+    canvas.style.width = '2px';
+    canvas.style.height = '2px';
+    canvas.style.opacity = '0.001';
+    canvas.style.pointerEvents = 'none';
+    canvas.style.zIndex = '-9999';
+    document.body.appendChild(canvas);
     const canvasCtx = canvas.getContext('2d');
     if (!canvasCtx) {
       throw new Error('Contexte graphique indisponible.');
@@ -1337,11 +1402,15 @@ export async function startBackgroundVideoExport(
     );
 
     if (shouldBurnSubtitles && normalizedSubtitleStyle) {
-      await ensureSubtitleFontLoaded(
-        normalizedSubtitleStyle.fontFamily,
-        normalizedSubtitleStyle.customFontName,
-        resolveSubtitleFontWeight(normalizedSubtitleStyle)
-      ).catch(() => {});
+      await withStageTimeout(
+        ensureSubtitleFontLoaded(
+          normalizedSubtitleStyle.fontFamily,
+          normalizedSubtitleStyle.customFontName,
+          resolveSubtitleFontWeight(normalizedSubtitleStyle)
+        ).catch(() => undefined),
+        3000,
+        undefined
+      );
     }
 
     const shouldCompositeOverlays = activeImageOverlays.length > 0;
@@ -1381,8 +1450,13 @@ export async function startBackgroundVideoExport(
         : baseRenderFrameFn;
 
     if (ctx.state !== 'running') {
-      await ctx.resume().catch(() => {});
+      await withStageTimeout(ctx.resume().catch(() => undefined), 2500, undefined);
     }
+
+    updateSnapshot({
+      progressPct: 21,
+      statusLabel: 'Démarrage de l’encodage MP4...',
+    });
 
     const exportResult = await exportQuranVideoToMp4({
       canvas,

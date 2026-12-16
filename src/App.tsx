@@ -581,11 +581,11 @@ export default function App() {
           sessionId: analyticsSessionIdRef.current,
           email: currentUser?.email,
           view: currentView,
-          deltaSec: 15,
+          deltaSec: 60,
           isNewVisit: false,
         });
       }
-    }, 15000);
+    }, 60000);
 
     return () => clearInterval(interval);
   }, [currentUser?.email, currentView]);
@@ -700,23 +700,27 @@ export default function App() {
     // Initial seed & pull immediately upon login / app start
     pullAndMergeCloudSync(true);
 
-    // Real-time background sync every 1.5 seconds across PC and Mobile
+    // Visibility-aware background sync across PC and Mobile (immediate sync occurs on user writes)
     const syncInterval = setInterval(() => {
-      pullAndMergeCloudSync(false);
-    }, 1500);
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        pullAndMergeCloudSync(false);
+      }
+    }, 30000);
 
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
         pullAndMergeCloudSync(false);
       }
     };
 
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       clearInterval(syncInterval);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [currentUser?.email]);

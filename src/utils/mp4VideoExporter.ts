@@ -420,7 +420,7 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
   if (duration <= 0) return;
   const wrapped = computeVideoSeekTime(targetTime, duration);
   if (
-    Math.abs(videoEl.currentTime - wrapped) < 0.016 &&
+    Math.abs(videoEl.currentTime - wrapped) < 0.025 &&
     videoEl.readyState >= 2 &&
     !videoEl.seeking
   ) {
@@ -449,7 +449,7 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
         videoEl.addEventListener('canplay', onCanPlay, { once: true });
       }
     };
-    const timer = setTimeout(finish, 800);
+    const timer = setTimeout(finish, 150);
     videoEl.addEventListener('seeked', onSeeked, { once: true });
     try {
       videoEl.currentTime = wrapped;
@@ -566,6 +566,7 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
     params.extraAudioTracks
   );
   if (params.abortSignal.aborted) return null;
+  params.onProgress(22, 0, 'Encodage des images MP4...');
 
   const totalFrames = Math.max(1, Math.ceil(totalSec * fps));
   const frameDurationUs = Math.round(1_000_000 / fps);
@@ -754,8 +755,8 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           videoEncoder.encode(frame, { keyFrame });
           frame.close();
 
-          if (videoChunkCount === 0 && f >= 120 && Date.now() - firstEncodeAt > 60_000) {
-            throw new Error('VideoEncoder produced no initial output within 60s');
+          if (videoChunkCount === 0 && f >= 120 && Date.now() - firstEncodeAt > 20_000) {
+            throw new Error('VideoEncoder produced no initial output within 20s');
           }
 
           if (f % progressStride === 0 || f === totalFrames - 1) {
@@ -778,6 +779,9 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
 
         const videoFlushTimeoutMs = Math.max(120_000, Math.round(totalSec * 500));
         await withTimeout(videoEncoder.flush(), videoFlushTimeoutMs, 'videoEncoder.flush');
+        if (videoChunkCount === 0) {
+          throw new Error('VideoEncoder produced 0 video chunks');
+        }
         muxer.finalize();
 
         const mp4Bytes = new Uint8Array(target.buffer);
@@ -916,6 +920,12 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
   }
 
   const videoStream: MediaStream = (canvas as any).captureStream(30);
+  const videoTrack = videoStream.getVideoTracks()[0] as
+    | (MediaStreamTrack & { requestFrame?: () => void })
+    | undefined;
+  try {
+    videoTrack?.requestFrame?.();
+  } catch {}
   const destNode = audioCtx.createMediaStreamDestination();
   const keepalive = attachAudioStreamKeepalive(
     audioCtx,
@@ -1054,6 +1064,9 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
   } else {
     renderVideoCanvasFrame(canvasCtx, effectiveLayout, timeline, 0.01, renderOpts);
   }
+  try {
+    videoTrack?.requestFrame?.();
+  } catch {}
 
   const segStarts = timeline.segments.map((s) => s.startSec);
   const segDurs = timeline.segments.map((s) => s.durationSec);
@@ -1127,6 +1140,9 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
       } else {
         renderVideoCanvasFrame(canvasCtx, effectiveLayout, timeline, elapsed, renderOpts);
       }
+      try {
+        videoTrack?.requestFrame?.();
+      } catch {}
       const pct = Math.min(88, 25 + Math.round((elapsed / totalSec) * 63));
       params.onProgress(
         pct,

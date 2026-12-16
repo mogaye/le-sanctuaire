@@ -1,4 +1,8 @@
-import { getEffectiveResScale, VideoCanvasRenderOptions } from './canvasVideoRenderer';
+import {
+  getEffectiveResScale,
+  renderVideoBackgroundLayer,
+  VideoCanvasRenderOptions,
+} from './canvasVideoRenderer';
 
 export type QuizIslamicMotifKind =
   | 'crescent_stars'
@@ -732,13 +736,39 @@ export function renderQuizAnimatedIslamicBackground(
   width: number,
   height: number,
   bgId?: string | null,
-  opts?: Partial<
-    Pick<
-      VideoCanvasRenderOptions,
-      'bgBlackBackdrop' | 'bgVeilOpacity' | 'isLightSurface'
-    >
-  >
+  opts?: Partial<VideoCanvasRenderOptions>
 ): number {
+  const hasCustomMediaBg = Boolean(
+    (opts?.bgVideo && opts.bgVideo.readyState >= 2 && opts.bgVideo.videoWidth > 0) ||
+      (opts?.bgImage && ((opts.bgImage as any).naturalWidth || opts.bgImage.width) > 0) ||
+      (Array.isArray(opts?.bgSlideshowImages) && opts.bgSlideshowImages.length > 0)
+  );
+  if (hasCustomMediaBg && opts) {
+    return renderVideoBackgroundLayer(ctx, timeSec, {
+      width,
+      height,
+      isLightSurface: Boolean(opts.isLightSurface),
+      bgSurfaceColor: opts.bgSurfaceColor || '#0F172A',
+      bgVeilOpacity: opts.bgVeilOpacity,
+      bgBlackBackdrop: opts.bgBlackBackdrop,
+      bgBrightness: opts.bgBrightness,
+      bgSharpness: opts.bgSharpness,
+      bgContrast: opts.bgContrast,
+      colorGrading: opts.colorGrading,
+      bgImageMotion: opts.bgImageMotion,
+      bgMotionStyle: opts.bgMotionStyle,
+      bgImage: opts.bgImage,
+      bgSlideshowImages: opts.bgSlideshowImages,
+      bgSlideshowTimingMode: opts.bgSlideshowTimingMode,
+      bgSlideshowIntervalSec: opts.bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode: opts.bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec: opts.bgSlideshowTransitionDurationSec,
+      bgSlideshowTimeline: opts.bgSlideshowTimeline,
+      bgVideo: opts.bgVideo,
+      bgMotionTimeSec: opts.bgMotionTimeSec,
+    });
+  }
+
   const resScale = getEffectiveResScale(width, height);
   const preset = getQuizAnimatedBgPreset(bgId);
   const t = Number.isFinite(timeSec) ? timeSec : 0;
