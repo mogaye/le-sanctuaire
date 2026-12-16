@@ -215,13 +215,29 @@ import {
   StudioExtraAudioTrack,
   computeExtraAudioSignature,
   createClipFromAmbientPreset,
+  createAudioBufferFromSamples,
   createClipFromCustomAudio,
   createClipFromSfx,
   getAmbientPresetLabel,
   normalizeClipTiming,
   scheduleExtraAudioTracks,
   serializeExtraAudioTrack,
+  stopPreviewAmbientSound,
 } from '../utils/studioAmbientAudio';
+import {
+  AUTO_AMB_TRACK_ID,
+  AUTO_SFX_TRACK_ID,
+  AnalyzerDensity,
+  AnalyzerStagingStyle,
+  AudioAnalysisResult,
+  AudioPauseMarker,
+  analyzeAudioChannelsForStaging,
+  analyzePeaksForStaging,
+  buildAutoStagingTracks,
+  computePausedTotalDuration,
+  computePeaksFromChannels,
+  insertPausesIntoChannels,
+} from '../utils/studioAudioAnalyzer';
 import { StudioSfxId, stopPreviewSfxSound } from '../utils/studioSoundEffects';
 import {
   VoiceEffectPresetId,
@@ -539,6 +555,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [selectedAudioClip, setSelectedAudioClip] = useState<SelectedAudioClipRef | null>(null);
   const [targetAudioTrackId, setTargetAudioTrackId] = useState<string | null>(null);
   const [extraAudioImportError, setExtraAudioImportError] = useState<string | null>(null);
+  // Deterministic zero-AI audio analyzer & non-destructive pause staging state
+  const [analyzerStyle, setAnalyzerStyle] = useState<AnalyzerStagingStyle>('spirituel');
+  const [analyzerDensity, setAnalyzerDensity] = useState<AnalyzerDensity>('balanced');
+  const [includePausesInAnalysis, setIncludePausesInAnalysis] = useState<boolean>(true);
+  const [isAnalyzingAudio, setIsAnalyzingAudio] = useState<boolean>(false);
+  const [audioAnalysisResult, setAudioAnalysisResult] = useState<AudioAnalysisResult | null>(null);
+  const [audioPauses, setAudioPauses] = useState<AudioPauseMarker[]>([]);
+  const [pausesAppliedToAudio, setPausesAppliedToAudio] = useState<boolean>(false);
+  const [analyzerAmbientPresetId, setAnalyzerAmbientPresetId] =
+    useState<AmbientSoundPresetId | null>(null);
+  const [analyzerAmbientVolumePct, setAnalyzerAmbientVolumePct] = useState<number>(16);
+  const [autoStagingAppliedMessage, setAutoStagingAppliedMessage] = useState<string | null>(null);
   const [imageOverlays, setImageOverlays] = useState<StudioImageOverlayItem[]>([]);
   const [selectedImageOverlayId, setSelectedImageOverlayId] = useState<string | null>(null);
   const [optionalTimelineTracks, setOptionalTimelineTracks] =
@@ -2193,7 +2221,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     voiceNoteEffectSegmentsSig,
   ]);
 
-  const effectiveActiveVoiceAudio = useMemo(() => {
+  const baseModulatedVoiceAudio = useMemo(() => {
     if (!activeVoiceAudio) return null;
     const activeSegments = normalizeVoiceEffectSegments(
       voiceNoteConfig.voiceEffectSegments
@@ -2218,6 +2246,72 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     voiceNoteConfig.voiceEffectSegments,
     modulatedVoiceState,
     targetVoiceFxKey,
+  ]);
+
+  // Reset applied pauses when switching to a different uploaded voice recording
+  const prevVoiceAudioIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const curId = activeVoiceAudio?.id ?? null;
+    if (prevVoiceAudioIdRef.current && prevVoiceAudioIdRef.current !== curId) {
+      setPausesAppliedToAudio(false);
+      setAudioAnalysisResult(null);
+      setAudioPauses([]);
+      setAutoStagingAppliedMessage(null);
+    }
+    prevVoiceAudioIdRef.current = curId;
+  }, [activeVoiceAudio?.id]);
+
+  // Non-destructive pause splicing for Voice Note playback, waveform, duration & export
+  const effectiveActiveVoiceAudio = useMemo(() => {
+    if (!baseModulatedVoiceAudio) return null;
+    const hasEnabledPauses = audioPauses.some((p) => p.enabled);
+    if (
+      !isVoiceNoteMode ||
+      isVoiceNoteQuranSource ||
+      !pausesAppliedToAudio ||
+      !hasEnabledPauses
+    ) {
+      return baseModulatedVoiceAudio;
+    }
+    const srcBuf = baseModulatedVoiceAudio.buffer;
+    const chCount = Math.min(2, Math.max(1, srcBuf.numberOfChannels));
+    const channels: Float32Array[] = [];
+    for (let c = 0; c < chCount; c++) {
+      channels.push(new Float32Array(srcBuf.getChannelData(c)));
+    }
+    const spliced = insertPausesIntoChannels(channels, srcBuf.sampleRate, audioPauses);
+    if (spliced.addedSec <= 0.01) return baseModulatedVoiceAudio;
+    try {
+      const ctx =
+        audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+          ? audioCtxRef.current
+          : typeof OfflineAudioContext !== 'undefined'
+          ? new OfflineAudioContext(chCount, 1, Math.max(8000, srcBuf.sampleRate))
+          : null;
+      if (!ctx) return baseModulatedVoiceAudio;
+      const pausedBuf = createAudioBufferFromSamples(
+        ctx,
+        spliced.channels,
+        srcBuf.sampleRate
+      );
+      return {
+        ...baseModulatedVoiceAudio,
+        buffer: pausedBuf,
+        durationSec: spliced.durationSec,
+        peaks: computePeaksFromChannels(
+          spliced.channels,
+          baseModulatedVoiceAudio.peaks?.length || 160
+        ),
+      };
+    } catch {
+      return baseModulatedVoiceAudio;
+    }
+  }, [
+    baseModulatedVoiceAudio,
+    audioPauses,
+    pausesAppliedToAudio,
+    isVoiceNoteMode,
+    isVoiceNoteQuranSource,
   ]);
 
   const activeVoiceIntervalKey = isVoiceNoteQuranSource
@@ -3575,6 +3669,218 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [appendClipToTrackOrNew]
   );
 
+  // ==================== Deterministic Zero-AI Audio Analyzer & Auto-Staging ====================
+  const canSpliceAudioPauses = Boolean(
+    isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio
+  );
+
+  const handleRunAudioAnalysis = useCallback(
+    (opts?: {
+      openPanel?: boolean;
+      overrideStyle?: AnalyzerStagingStyle;
+      overrideDensity?: AnalyzerDensity;
+      overrideIncludePauses?: boolean;
+    }) => {
+      if (opts?.openPanel) {
+        setIsInspectorCollapsed(false);
+        setRightTab('media');
+        setBottomBrowserTab('audio');
+        setLeftTool('audio');
+      }
+      const styleToUse = opts?.overrideStyle ?? analyzerStyle;
+      const densityToUse = opts?.overrideDensity ?? analyzerDensity;
+      const includePauses = opts?.overrideIncludePauses ?? includePausesInAnalysis;
+
+      setIsAnalyzingAudio(true);
+      setAutoStagingAppliedMessage(null);
+
+      // Run on next micro-tick so loading indicator paints instantaneously
+      window.setTimeout(() => {
+        try {
+          let result: AudioAnalysisResult;
+          if (isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio) {
+            const buf = activeVoiceAudio.buffer;
+            const chCount = Math.min(2, Math.max(1, buf.numberOfChannels));
+            const channels: Float32Array[] = [];
+            for (let c = 0; c < chCount; c++) {
+              channels.push(buf.getChannelData(c));
+            }
+            result = analyzeAudioChannelsForStaging(channels, buf.sampleRate, {
+              style: styleToUse,
+              density: densityToUse,
+              includePauses,
+            });
+          } else if (decodedBuffersRef.current.length > 0) {
+            // Concatenate decoded Quran/Quiz segments for exact waveform analysis
+            const first = decodedBuffersRef.current[0].buffer;
+            const sr = first.sampleRate;
+            const totalSamples = decodedBuffersRef.current.reduce(
+              (acc, item) =>
+                acc +
+                Math.max(
+                  0,
+                  Math.floor(
+                    Math.min(
+                      item.buffer.length - Math.floor((item.trimStartSec || 0) * item.buffer.sampleRate),
+                      item.effectiveDurationSec * item.buffer.sampleRate
+                    )
+                  )
+                ),
+              0
+            );
+            const capSamples = Math.min(totalSamples, sr * 180);
+            const mono = new Float32Array(Math.max(0, capSamples));
+            let cursor = 0;
+            for (const item of decodedBuffersRef.current) {
+              if (cursor >= mono.length) break;
+              const src = item.buffer.getChannelData(0);
+              const startIdx = Math.max(0, Math.floor((item.trimStartSec || 0) * item.buffer.sampleRate));
+              const maxLen = Math.min(
+                src.length - startIdx,
+                Math.floor(item.effectiveDurationSec * item.buffer.sampleRate),
+                mono.length - cursor
+              );
+              if (maxLen > 0) {
+                mono.set(src.subarray(startIdx, startIdx + maxLen), cursor);
+                cursor += maxLen;
+              }
+            }
+            result = analyzeAudioChannelsForStaging([mono], sr, {
+              style: styleToUse,
+              density: densityToUse,
+              includePauses,
+            });
+          } else {
+            const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 12);
+            const fallbackPeaks =
+              (isVoiceNoteMode ? activeVoiceRawPeaks : quranTimelinePeaks) || [];
+            result = analyzePeaksForStaging(
+              fallbackPeaks.length >= 8
+                ? fallbackPeaks
+                : Array.from({ length: 84 }, (_, i) =>
+                    Math.max(0.12, Math.abs(Math.sin(i * 0.37)) * Math.abs(Math.cos(i * 0.13)))
+                  ),
+              tlDur,
+              {
+                style: styleToUse,
+                density: densityToUse,
+                includePauses,
+              }
+            );
+          }
+
+          setAudioAnalysisResult(result);
+          setAudioPauses(result.suggestedPauses);
+          setAnalyzerAmbientPresetId(result.recommendedAmbient.presetId);
+          setAnalyzerAmbientVolumePct(result.recommendedAmbient.volumePct);
+        } finally {
+          setIsAnalyzingAudio(false);
+        }
+      }, 16);
+    },
+    [
+      analyzerStyle,
+      analyzerDensity,
+      includePausesInAnalysis,
+      isVoiceNoteMode,
+      isVoiceNoteQuranSource,
+      activeVoiceAudio,
+      activeVoiceRawPeaks,
+      quranTimelinePeaks,
+    ]
+  );
+
+  const handleToggleAnalyzerPause = useCallback((pauseId: string) => {
+    setAudioPauses((prev) =>
+      prev.map((p) => (p.id === pauseId ? { ...p, enabled: !p.enabled } : p))
+    );
+  }, []);
+
+  const handleChangeAnalyzerPauseDuration = useCallback(
+    (pauseId: string, durationSec: number) => {
+      setAudioPauses((prev) =>
+        prev.map((p) => (p.id === pauseId ? { ...p, durationSec } : p))
+      );
+    },
+    []
+  );
+
+  const handleToggleAnalyzerSfxCue = useCallback((cueId: string) => {
+    setAudioAnalysisResult((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        suggestedSfx: prev.suggestedSfx.map((c) =>
+          c.id === cueId ? { ...c, enabled: !c.enabled } : c
+        ),
+      };
+    });
+  }, []);
+
+  const handleApplyPausesToAudio = useCallback(() => {
+    if (!canSpliceAudioPauses) return;
+    setPausesAppliedToAudio(true);
+    setAutoStagingAppliedMessage('Pauses insérées proprement dans l’audio.');
+  }, [canSpliceAudioPauses]);
+
+  const handleRemovePausesFromAudio = useCallback(() => {
+    setPausesAppliedToAudio(false);
+    setAutoStagingAppliedMessage('Audio d’origine restauré sans pauses ajoutées.');
+  }, []);
+
+  const handleApplyFullAutoStaging = useCallback(() => {
+    if (!audioAnalysisResult) return;
+    const shouldApplyPauses =
+      canSpliceAudioPauses &&
+      includePausesInAnalysis &&
+      audioPauses.some((p) => p.enabled);
+
+    if (canSpliceAudioPauses) {
+      setPausesAppliedToAudio(shouldApplyPauses);
+    }
+
+    const mappedPauses = shouldApplyPauses ? audioPauses : [];
+    const effectiveDur = shouldApplyPauses
+      ? computePausedTotalDuration(audioAnalysisResult.durationSec, mappedPauses)
+      : Math.max(
+          audioAnalysisResult.durationSec,
+          simTimelineRef.current?.totalDurationSec || 1
+        );
+
+    const generatedTracks = buildAutoStagingTracks(audioAnalysisResult, {
+      applySfx: true,
+      applyAmbient: true,
+      ambientOverridePresetId:
+        analyzerAmbientPresetId ?? audioAnalysisResult.recommendedAmbient.presetId,
+      ambientVolumePct: analyzerAmbientVolumePct,
+      pausesForMapping: mappedPauses,
+      totalDurationSec: effectiveDur,
+    });
+
+    setExtraAudioTracks((prev) => {
+      const kept = prev.filter(
+        (t) => t.id !== AUTO_SFX_TRACK_ID && t.id !== AUTO_AMB_TRACK_ID
+      );
+      return [...kept, ...generatedTracks];
+    });
+
+    const sfxCount =
+      generatedTracks.find((t) => t.id === AUTO_SFX_TRACK_ID)?.clips.length || 0;
+    const pausedTxt = shouldApplyPauses
+      ? `, ${mappedPauses.filter((p) => p.enabled).length} pause(s)`
+      : '';
+    setAutoStagingAppliedMessage(
+      `Montage appliqué : ${sfxCount} effet(s)${pausedTxt} & ambiance prêts.`
+    );
+  }, [
+    audioAnalysisResult,
+    canSpliceAudioPauses,
+    includePausesInAnalysis,
+    audioPauses,
+    analyzerAmbientPresetId,
+    analyzerAmbientVolumePct,
+  ]);
+
   const handleUpdateAudioClip = useCallback(
     (trackId: string, clipId: string, patch: Partial<StudioAudioClip>) => {
       const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
@@ -4008,6 +4314,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const stopAllMedia = useCallback(() => {
     stopSimulationPlayback();
     stopPreviewSfxSound();
+    stopPreviewAmbientSound();
     stopPreviewVoiceEffectSnippet();
     stopNarrationPreviewAudio();
     setPreviewingNarrationId(null);
@@ -5227,9 +5534,29 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 setTimeout(() => reject(new Error('Voice FX timeout')), 15000)
               ),
             ]);
+            let finalExportBuf = modulatedBuffer;
+            if (pausesAppliedToAudio && audioPauses.some((p) => p.enabled)) {
+              const chCount = Math.min(2, Math.max(1, modulatedBuffer.numberOfChannels));
+              const chs: Float32Array[] = [];
+              for (let c = 0; c < chCount; c++) {
+                chs.push(new Float32Array(modulatedBuffer.getChannelData(c)));
+              }
+              const spliced = insertPausesIntoChannels(
+                chs,
+                modulatedBuffer.sampleRate,
+                audioPauses
+              );
+              if (spliced.addedSec > 0.01) {
+                finalExportBuf = createAudioBufferFromSamples(
+                  ctx,
+                  spliced.channels,
+                  modulatedBuffer.sampleRate
+                );
+              }
+            }
             exportVoiceAudio = {
               ...activeVoiceAudio,
-              buffer: modulatedBuffer,
+              buffer: finalExportBuf,
             };
           }
         } catch {
@@ -5806,6 +6133,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               setBottomBrowserTab('effects');
               setLeftTool('animations');
             }}
+            audioHighlights={audioAnalysisResult?.highlights || []}
+            audioPauses={audioPauses}
+            pausesAppliedToAudio={pausesAppliedToAudio && canSpliceAudioPauses}
+            originalAudioDurationSec={audioAnalysisResult?.durationSec}
+            onTriggerAnalyzeAudio={() => handleRunAudioAnalysis({ openPanel: true })}
           />
         </div>
 
@@ -6187,6 +6519,31 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onTriggerImportImageOverlay: handleTriggerImportImageOverlay,
             onInsertImageOverlay: handleInsertImageOverlay,
             imageOverlaysCount: imageOverlays.length,
+            audioAnalyzer: {
+              analysis: audioAnalysisResult,
+              isAnalyzing: isAnalyzingAudio,
+              style: analyzerStyle,
+              onChangeStyle: setAnalyzerStyle,
+              density: analyzerDensity,
+              onChangeDensity: setAnalyzerDensity,
+              includePausesInAnalysis,
+              onChangeIncludePausesInAnalysis: setIncludePausesInAnalysis,
+              pauses: audioPauses,
+              pausesAppliedToAudio: pausesAppliedToAudio && canSpliceAudioPauses,
+              canSpliceAudioPauses,
+              onRunAnalysis: () => handleRunAudioAnalysis(),
+              onTogglePause: handleToggleAnalyzerPause,
+              onChangePauseDuration: handleChangeAnalyzerPauseDuration,
+              onApplyPausesToAudio: handleApplyPausesToAudio,
+              onRemovePausesFromAudio: handleRemovePausesFromAudio,
+              onToggleSfxCue: handleToggleAnalyzerSfxCue,
+              selectedAmbientPresetId: analyzerAmbientPresetId,
+              onSelectAmbientPresetId: setAnalyzerAmbientPresetId,
+              ambientVolumePct: analyzerAmbientVolumePct,
+              onChangeAmbientVolumePct: setAnalyzerAmbientVolumePct,
+              onApplyFullAutoStaging: handleApplyFullAutoStaging,
+              autoStagingAppliedMessage,
+            },
           }}
         />
       </div>

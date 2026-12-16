@@ -52,9 +52,13 @@ import {
   buildPresetThumbnailCssFilter,
 } from '../../utils/studioColorGrading';
 import {
+  AMBIENT_SOUND_CATEGORIES,
   AMBIENT_SOUND_PRESETS,
+  AmbientSoundCategory,
   AmbientSoundPresetId,
   StudioExtraAudioTrack,
+  previewAmbientSound,
+  stopPreviewAmbientSound,
 } from '../../utils/studioAmbientAudio';
 import {
   STUDIO_SFX_CATEGORIES,
@@ -70,6 +74,20 @@ import {
   VOICE_EFFECT_PRESETS,
   VoiceEffectPresetId,
 } from '../../utils/studioVoiceEffects';
+import {
+  StudioAudioAnalyzerCard,
+  StudioAudioAnalyzerCardProps,
+} from './StudioAudioAnalyzerCard';
+
+const cachedSfxPeaks = new Map<StudioSfxId, number[]>();
+function getCachedSfxPeaks(id: StudioSfxId): number[] {
+  let peaks = cachedSfxPeaks.get(id);
+  if (!peaks) {
+    peaks = generateSfxWaveformPeaks(id, 18);
+    cachedSfxPeaks.set(id, peaks);
+  }
+  return peaks;
+}
 
 export type StudioBottomBrowserTab = 'media' | 'audio' | 'effects' | 'transitions';
 
@@ -190,6 +208,14 @@ export interface StudioMediaBrowserPanelProps {
   onTriggerImportImageOverlay?: () => void;
   onInsertImageOverlay?: (url: string, label: string, startSec?: number) => void;
   imageOverlaysCount?: number;
+  audioAnalyzer?: Omit<
+    StudioAudioAnalyzerCardProps,
+    | 'previewingSfxId'
+    | 'onChangePreviewingSfxId'
+    | 'previewingAmbientId'
+    | 'onChangePreviewingAmbientId'
+    | 'onSeek'
+  >;
 }
 
 export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = ({
@@ -258,6 +284,7 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   onTriggerImportImageOverlay,
   onInsertImageOverlay,
   imageOverlaysCount = 0,
+  audioAnalyzer,
 }) => {
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
@@ -266,7 +293,11 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
 
   const [sfxCategoryFilter, setSfxCategoryFilter] = useState<'all' | StudioSfxCategory>('all');
   const [sfxSearchQuery, setSfxSearchQuery] = useState<string>('');
+  const [visibleSfxLimit, setVisibleSfxLimit] = useState<number>(36);
   const [previewingSfxId, setPreviewingSfxId] = useState<StudioSfxId | null>(null);
+  const [ambientCategoryFilter, setAmbientCategoryFilter] = useState<'all' | AmbientSoundCategory>('all');
+  const [ambientSearchQuery, setAmbientSearchQuery] = useState<string>('');
+  const [previewingAmbientId, setPreviewingAmbientId] = useState<AmbientSoundPresetId | null>(null);
   const [insertStartSecInput, setInsertStartSecInput] = useState<string>('0');
   const [syncInsertWithCursor, setSyncInsertWithCursor] = useState<boolean>(true);
   const [customSfxDurationInput, setCustomSfxDurationInput] = useState<string>('');
@@ -283,8 +314,13 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   }, [browserTab, isQuizMode]);
 
   useEffect(() => {
+    setVisibleSfxLimit(36);
+  }, [sfxCategoryFilter, sfxSearchQuery]);
+
+  useEffect(() => {
     return () => {
       stopPreviewSfxSound();
+      stopPreviewAmbientSound();
     };
   }, []);
 
@@ -297,18 +333,31 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
       if (!q) return true;
       return (
         item.label.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q)
+        item.description.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
       );
     });
   }, [sfxCategoryFilter, sfxSearchQuery]);
 
-  const sfxPeaksById = useMemo(() => {
-    const map = new Map<StudioSfxId, number[]>();
-    for (const item of STUDIO_SFX_PRESETS) {
-      map.set(item.id, generateSfxWaveformPeaks(item.id, 18));
-    }
-    return map;
-  }, []);
+  const visibleSfxPresets = useMemo(
+    () => filteredSfxPresets.slice(0, visibleSfxLimit),
+    [filteredSfxPresets, visibleSfxLimit]
+  );
+
+  const filteredAmbientPresets = useMemo(() => {
+    const q = ambientSearchQuery.trim().toLowerCase();
+    return AMBIENT_SOUND_PRESETS.filter((item) => {
+      if (ambientCategoryFilter !== 'all' && item.category !== ambientCategoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.label.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.tone.toLowerCase().includes(q)
+      );
+    });
+  }, [ambientCategoryFilter, ambientSearchQuery]);
 
   const resolvedInsertStartSec = useMemo(() => {
     const n = Number(insertStartSecInput.replace(',', '.'));
@@ -1122,9 +1171,21 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
           </div>
         ))}
 
-      {/* ==================== SUB-TAB: AUDIO / 40 SFX / DEVICE IMPORT ==================== */}
+      {/* ==================== SUB-TAB: AUDIO / ANALYZER / 180 SFX / 61 AMBIENTS ==================== */}
       {browserTab === 'audio' && (
         <div data-testid="studio-audio-browser-panel" className="space-y-3">
+          {/* Deterministic Non-AI Audio Analyzer & Auto-Staging Card */}
+          {audioAnalyzer && (
+            <StudioAudioAnalyzerCard
+              {...audioAnalyzer}
+              onSeek={onSeek}
+              previewingSfxId={previewingSfxId}
+              onChangePreviewingSfxId={setPreviewingSfxId}
+              previewingAmbientId={previewingAmbientId}
+              onChangePreviewingAmbientId={setPreviewingAmbientId}
+            />
+          )}
+
           {/* Destination Track & Time Interval Placement Bar */}
           <div className="rounded-2xl studio-input-inset p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -1279,11 +1340,11 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
             )}
           </div>
 
-          {/* 40 Attention-Grabbing Sound Effects */}
+          {/* 180 Diverse Procedural Sound Effects */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-bold text-[#1F2421]">
-                40 bruits & sonnettes d’attention
+                {STUDIO_SFX_PRESETS.length} bruits & effets sonores
               </div>
               <span className="text-[10px] font-mono font-bold text-[#1D4ED8] tabular-nums">
                 {filteredSfxPresets.length} / {STUDIO_SFX_PRESETS.length}
@@ -1297,7 +1358,7 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                 data-testid="studio-sfx-search-input"
                 value={sfxSearchQuery}
                 onChange={(e) => setSfxSearchQuery(e.target.value)}
-                placeholder="Rechercher sonnette, alarme, cloche, ping, whoosh…"
+                placeholder="Impact, pluie, daf, oud, souffle, pas, cloche, whoosh…"
                 className="w-full h-7 pl-7 pr-2.5 rounded-full studio-input-inset text-[11px] text-[#1F2421] placeholder:text-[#787E7A]"
               />
             </div>
@@ -1329,41 +1390,198 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   Aucun bruit trouvé pour cette recherche.
                 </div>
               ) : (
-                filteredSfxPresets.map((sfx) => {
-                  const isPlayingPreview = previewingSfxId === sfx.id;
-                  const peaks = sfxPeaksById.get(sfx.id) || [];
+                <>
+                  {visibleSfxPresets.map((sfx) => {
+                    const isPlayingPreview = previewingSfxId === sfx.id;
+                    const peaks = getCachedSfxPeaks(sfx.id);
+                    return (
+                      <div
+                        key={sfx.id}
+                        data-testid={`studio-sfx-item-${sfx.id}`}
+                        className={`rounded-xl p-2 flex items-center gap-2 transition-all ${
+                          isPlayingPreview
+                            ? 'bg-[#EFF6FF] ring-1 ring-[#3B82F6]'
+                            : 'bg-white/85 ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6]/60'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          data-testid={`studio-sfx-preview-${sfx.id}`}
+                          aria-label={isPlayingPreview ? `Arrêter ${sfx.label}` : `Écouter ${sfx.label}`}
+                          onClick={() => {
+                            if (isPlayingPreview) {
+                              stopPreviewSfxSound();
+                              setPreviewingSfxId(null);
+                              return;
+                            }
+                            stopPreviewAmbientSound();
+                            setPreviewingAmbientId(null);
+                            setPreviewingSfxId(sfx.id);
+                            previewSfxSound(sfx.id, null, () => {
+                              setPreviewingSfxId((cur) => (cur === sfx.id ? null : cur));
+                            }).catch(() => setPreviewingSfxId(null));
+                          }}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                            isPlayingPreview
+                              ? 'bg-[#2563EB] text-white'
+                              : 'studio-pill-raised text-[#1D4ED8]'
+                          }`}
+                        >
+                          {isPlayingPreview ? (
+                            <Square className="w-2.5 h-2.5 fill-current" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[11px] font-bold text-[#1F2421] truncate">
+                              {sfx.label}
+                            </span>
+                            <span className="text-[9.5px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
+                              {sfx.durationSec.toFixed(2)}s
+                            </span>
+                          </div>
+                          <div className="text-[9.5px] text-[#565C58] truncate">
+                            {sfx.description}
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            className="mt-1 h-2.5 flex items-end gap-[2px] opacity-80"
+                          >
+                            {peaks.map((pk, idx) => (
+                              <span
+                                key={idx}
+                                className="flex-1 rounded-full bg-[#3B82F6]/70"
+                                style={{ height: `${Math.max(18, Math.round(pk * 100))}%` }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid={`studio-sfx-add-${sfx.id}`}
+                          onClick={() =>
+                            onInsertSfxClip(
+                              targetAudioTrackId,
+                              sfx.id,
+                              resolvedInsertStartSec,
+                              resolvedCustomDurationSec,
+                              importVoiceEffectId
+                            )
+                          }
+                          className="h-7 px-2.5 rounded-full studio-pill-mint text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Ajouter</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {filteredSfxPresets.length > visibleSfxLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleSfxLimit((v) => v + 40)}
+                      className="w-full h-7 rounded-full studio-pill-raised text-[10.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                    >
+                      Afficher plus ({filteredSfxPresets.length - visibleSfxLimit} restants)
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* 61 Diverse Ambient Continuous Soundscapes */}
+          <div className="space-y-2 pt-2 border-t border-[#D4D1C8]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
+                <Music className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>Ambiances de fond ({AMBIENT_SOUND_PRESETS.length})</span>
+              </div>
+              <span className="text-[10px] font-mono font-bold text-[#1D4ED8] tabular-nums">
+                {filteredAmbientPresets.length} / {AMBIENT_SOUND_PRESETS.length}
+              </span>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3 h-3 text-[#6D736E] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                data-testid="studio-ambient-search-input"
+                value={ambientSearchQuery}
+                onChange={(e) => setAmbientSearchQuery(e.target.value)}
+                placeholder="Pluie, hijaz, nappe, bol, cheminée, océan, grave…"
+                className="w-full h-7 pl-7 pr-2.5 rounded-full studio-input-inset text-[11px] text-[#1F2421] placeholder:text-[#787E7A]"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {AMBIENT_SOUND_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  data-testid={`studio-ambient-cat-${cat.id}`}
+                  onClick={() => setAmbientCategoryFilter(cat.id)}
+                  className={`h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-all ${
+                    ambientCategoryFilter === cat.id
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#3B82F6]/60'
+                      : 'bg-white/75 text-[#4F5551] ring-1 ring-[#D4D1C8] hover:bg-white'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              data-testid="studio-ambient-list"
+              className="grid grid-cols-1 gap-1.5 max-h-[320px] overflow-y-auto no-scrollbar pr-0.5"
+            >
+              {filteredAmbientPresets.length === 0 ? (
+                <div className="py-4 rounded-2xl studio-input-inset text-center text-[11px] text-[#565C58]">
+                  Aucune ambiance trouvée pour cette recherche.
+                </div>
+              ) : (
+                filteredAmbientPresets.map((amb) => {
+                  const isPrevAmb = previewingAmbientId === amb.id;
                   return (
                     <div
-                      key={sfx.id}
-                      data-testid={`studio-sfx-item-${sfx.id}`}
-                      className={`rounded-xl p-2 flex items-center gap-2 transition-all ${
-                        isPlayingPreview
+                      key={amb.id}
+                      data-testid={`studio-ambient-item-${amb.id}`}
+                      className={`rounded-xl px-2 py-1.5 flex items-center gap-2 transition-all ${
+                        isPrevAmb
                           ? 'bg-[#EFF6FF] ring-1 ring-[#3B82F6]'
                           : 'bg-white/85 ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6]/60'
                       }`}
                     >
                       <button
                         type="button"
-                        data-testid={`studio-sfx-preview-${sfx.id}`}
-                        aria-label={isPlayingPreview ? `Arrêter ${sfx.label}` : `Écouter ${sfx.label}`}
+                        data-testid={`studio-ambient-preview-${amb.id}`}
+                        aria-label={isPrevAmb ? `Arrêter ${amb.label}` : `Écouter ${amb.label}`}
                         onClick={() => {
-                          if (isPlayingPreview) {
-                            stopPreviewSfxSound();
-                            setPreviewingSfxId(null);
+                          if (isPrevAmb) {
+                            stopPreviewAmbientSound();
+                            setPreviewingAmbientId(null);
                             return;
                           }
-                          setPreviewingSfxId(sfx.id);
-                          previewSfxSound(sfx.id, null, () => {
-                            setPreviewingSfxId((cur) => (cur === sfx.id ? null : cur));
-                          }).catch(() => setPreviewingSfxId(null));
+                          stopPreviewSfxSound();
+                          setPreviewingSfxId(null);
+                          setPreviewingAmbientId(amb.id);
+                          previewAmbientSound(amb.id, null, () => {
+                            setPreviewingAmbientId((cur) => (cur === amb.id ? null : cur));
+                          }).catch(() => setPreviewingAmbientId(null));
                         }}
                         className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
-                          isPlayingPreview
+                          isPrevAmb
                             ? 'bg-[#2563EB] text-white'
                             : 'studio-pill-raised text-[#1D4ED8]'
                         }`}
                       >
-                        {isPlayingPreview ? (
+                        {isPrevAmb ? (
                           <Square className="w-2.5 h-2.5 fill-current" />
                         ) : (
                           <Volume2 className="w-3.5 h-3.5" />
@@ -1373,42 +1591,30 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1.5">
                           <span className="text-[11px] font-bold text-[#1F2421] truncate">
-                            {sfx.label}
+                            {amb.label}
                           </span>
-                          <span className="text-[9.5px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
-                            {sfx.durationSec.toFixed(2)}s
+                          <span className="text-[9px] font-bold text-[#1D4ED8] bg-[#EFF6FF] px-1.5 py-0.5 rounded-full shrink-0">
+                            {amb.tone}
                           </span>
                         </div>
                         <div className="text-[9.5px] text-[#565C58] truncate">
-                          {sfx.description}
-                        </div>
-                        <div
-                          aria-hidden="true"
-                          className="mt-1 h-2.5 flex items-end gap-[2px] opacity-80"
-                        >
-                          {peaks.map((pk, idx) => (
-                            <span
-                              key={idx}
-                              className="flex-1 rounded-full bg-[#3B82F6]/70"
-                              style={{ height: `${Math.max(18, Math.round(pk * 100))}%` }}
-                            />
-                          ))}
+                          {amb.description}
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        data-testid={`studio-sfx-add-${sfx.id}`}
+                        data-testid={`studio-ambient-add-${amb.id}`}
                         onClick={() =>
-                          onInsertSfxClip(
+                          onInsertAmbientClip(
                             targetAudioTrackId,
-                            sfx.id,
+                            amb.id,
                             resolvedInsertStartSec,
                             resolvedCustomDurationSec,
                             importVoiceEffectId
                           )
                         }
-                        className="h-7 px-2.5 rounded-full studio-pill-mint text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Ajouter</span>
@@ -1417,49 +1623,6 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   );
                 })
               )}
-            </div>
-          </div>
-
-          {/* 5 Ambient Continuous Soundscapes */}
-          <div className="space-y-1.5 pt-2 border-t border-[#D4D1C8]">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1F2421]">
-              <Music className="w-3.5 h-3.5 text-[#1D4ED8]" />
-              <span>Ambiances continues ({AMBIENT_SOUND_PRESETS.length})</span>
-            </div>
-            <div className="grid grid-cols-1 gap-1.5">
-              {AMBIENT_SOUND_PRESETS.map((amb) => (
-                <div
-                  key={amb.id}
-                  data-testid={`studio-ambient-item-${amb.id}`}
-                  className="rounded-xl px-2.5 py-1.5 bg-white/80 ring-1 ring-[#D4D1C8] flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold text-[#1F2421] truncate">
-                      {amb.label}
-                    </div>
-                    <div className="text-[9.5px] text-[#565C58] truncate">
-                      {amb.description}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid={`studio-ambient-add-${amb.id}`}
-                    onClick={() =>
-                      onInsertAmbientClip(
-                        targetAudioTrackId,
-                        amb.id,
-                        resolvedInsertStartSec,
-                        resolvedCustomDurationSec,
-                        importVoiceEffectId
-                      )
-                    }
-                    className="h-6 px-2.5 rounded-full studio-pill-raised text-[10px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Ajouter</span>
-                  </button>
-                </div>
-              ))}
             </div>
           </div>
         </div>

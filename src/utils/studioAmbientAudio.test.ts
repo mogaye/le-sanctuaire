@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AMBIENT_SOUND_CATEGORIES,
   AMBIENT_SOUND_PRESETS,
   clampTrackVolumePct,
   computeClipSchedulePlan,
@@ -17,6 +18,14 @@ import {
 
 describe('studioAmbientAudio', () => {
   it('generates deterministic, bounded, seamlessly crossfaded stereo loop samples for every preset', () => {
+    assert.ok(AMBIENT_SOUND_PRESETS.length >= 60);
+    const ids = new Set(AMBIENT_SOUND_PRESETS.map((p) => p.id));
+    const labels = new Set(AMBIENT_SOUND_PRESETS.map((p) => p.label));
+    assert.equal(ids.size, AMBIENT_SOUND_PRESETS.length);
+    assert.equal(labels.size, AMBIENT_SOUND_PRESETS.length);
+    assert.equal(AMBIENT_SOUND_CATEGORIES[0].label, `Tous (${AMBIENT_SOUND_PRESETS.length})`);
+
+    const fingerprints = new Set<string>();
     for (const preset of AMBIENT_SOUND_PRESETS) {
       const a = generateAmbientLoopSamples(preset.id, 16000, 3);
       const b = generateAmbientLoopSamples(preset.id, 16000, 3);
@@ -25,13 +34,18 @@ describe('studioAmbientAudio', () => {
       assert.deepEqual(a.ch0, b.ch0);
 
       let maxAbs = 0;
+      let energy = 0;
       for (let i = 0; i < a.ch0.length; i++) {
         const val = Math.abs(a.ch0[i]);
         if (val > maxAbs) maxAbs = val;
+        energy += a.ch0[i] * a.ch0[i];
         assert.ok(Number.isFinite(a.ch0[i]));
         assert.ok(Number.isFinite(a.ch1[i]));
       }
       assert.ok(maxAbs > 0.01 && maxAbs <= 1.0, `Expected bounded non-silent audio for ${preset.id}`);
+      const fp = `${energy.toFixed(3)}:${maxAbs.toFixed(3)}:${a.ch0[1234].toFixed(4)}`;
+      assert.ok(!fingerprints.has(fp), `Expected distinct ambient signature for ${preset.id}`);
+      fingerprints.add(fp);
     }
   });
 

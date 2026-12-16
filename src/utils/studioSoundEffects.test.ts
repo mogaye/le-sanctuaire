@@ -9,16 +9,17 @@ import {
 } from './studioSoundEffects';
 
 describe('studioSoundEffects', () => {
-  it('provides exactly 40 distinct attention-grabbing SFX presets across categories', () => {
-    assert.equal(STUDIO_SFX_PRESETS.length, 40);
+  it('provides exactly 180 distinct SFX presets across 12 categories', () => {
+    assert.equal(STUDIO_SFX_PRESETS.length, 180);
     const ids = new Set(STUDIO_SFX_PRESETS.map((p) => p.id));
     const labels = new Set(STUDIO_SFX_PRESETS.map((p) => p.label));
-    assert.equal(ids.size, 40);
-    assert.equal(labels.size, 40);
-    assert.ok(STUDIO_SFX_CATEGORIES.length >= 5);
+    assert.equal(ids.size, 180);
+    assert.equal(labels.size, 180);
+    assert.ok(STUDIO_SFX_CATEGORIES.length >= 13);
+    assert.equal(STUDIO_SFX_CATEGORIES[0].label, 'Tous (180)');
   });
 
-  it('synthesizes bounded, non-silent, distinct stereo PCM waveforms for all 40 SFX', () => {
+  it('synthesizes bounded, non-silent, distinct stereo PCM waveforms for all 180 SFX', () => {
     const fingerprints = new Set<string>();
 
     for (const preset of STUDIO_SFX_PRESETS) {
