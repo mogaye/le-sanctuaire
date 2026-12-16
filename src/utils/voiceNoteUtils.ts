@@ -1829,3 +1829,110 @@ export async function deleteSavedVoiceAudio(id: string): Promise<void> {
     }
   });
 }
+
+export interface VoiceAudioLibraryMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec: number;
+  createdAt: number;
+}
+
+export async function listSavedVoiceAudioMeta(): Promise<VoiceAudioLibraryMeta[]> {
+  const db = await openAudioDb();
+  if (!db) return [];
+
+  const records: StoredVoiceAudioRecord[] = await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+      const req = tx.objectStore(AUDIO_STORE_NAME).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+
+  records.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return records
+    .filter((rec) => rec && typeof rec.id === 'string')
+    .map((rec) => ({
+      id: rec.id,
+      name: rec.name || 'Audio importé',
+      mimeType: rec.mimeType || 'audio/mpeg',
+      sizeBytes: rec.sizeBytes || rec.blob?.size || 0,
+      durationSec: Number.isFinite(rec.durationSec) ? rec.durationSec : 0,
+      createdAt: rec.createdAt || 0,
+    }));
+}
+
+export async function getSavedVoiceAudioBlob(id: string): Promise<Blob | null> {
+  if (!id) return null;
+  const db = await openAudioDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+      const req = tx.objectStore(AUDIO_STORE_NAME).get(id);
+      req.onsuccess = () => {
+        const rec = req.result as StoredVoiceAudioRecord | undefined;
+        resolve(rec?.blob instanceof Blob ? rec.blob : null);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function loadSavedVoiceAudioByIds(
+  ids: string[],
+  audioCtx?: AudioContext | null
+): Promise<ImportedVoiceAudioItem[]> {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const wanted = new Set(ids);
+  const db = await openAudioDb();
+  if (!db) return [];
+
+  const records: StoredVoiceAudioRecord[] = await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+      const req = tx.objectStore(AUDIO_STORE_NAME).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+
+  const filtered = records
+    .filter((rec) => rec && wanted.has(rec.id) && rec.blob instanceof Blob)
+    .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+
+  const out: ImportedVoiceAudioItem[] = [];
+  for (const rec of filtered) {
+    try {
+      const arr = await rec.blob.arrayBuffer();
+      const buffer = await decodeArrayBufferWithWebAudio(arr, audioCtx);
+      out.push({
+        id: rec.id,
+        name: rec.name,
+        mimeType: rec.mimeType,
+        sizeBytes: rec.sizeBytes,
+        durationSec: buffer.duration || rec.durationSec,
+        createdAt: rec.createdAt,
+        peaks:
+          Array.isArray(rec.peaks) && rec.peaks.length >= 160
+            ? rec.peaks
+            : extractWaveformPeaksFromAudioBuffer(buffer, 160),
+        buffer,
+      });
+      await new Promise<void>((r) => setTimeout(r, 0));
+    } catch {
+      // skip corrupted audio
+    }
+  }
+  return out;
+}
+

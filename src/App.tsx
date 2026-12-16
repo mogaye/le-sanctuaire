@@ -1494,8 +1494,8 @@ export default function App() {
           setIsVideoStudioHubOpen(false);
           window.dispatchEvent(new Event('sanctuaire-studio-hub-closed'));
         }}
-        onOpenEditor={() => {
-          setStudioDraftRequest({ mode: 'new', nonce: Date.now() });
+        onOpenEditor={(bundle) => {
+          setStudioDraftRequest({ mode: 'new', bundle, nonce: Date.now() });
           setIsVideoStudioOpen(true);
         }}
         onResumeDraft={(draftId) => {

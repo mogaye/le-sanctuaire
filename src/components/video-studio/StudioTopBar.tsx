@@ -1,11 +1,9 @@
 import React from 'react';
 import {
-  AudioLines,
-  BookOpen,
   Check,
   Download,
   Film,
-  HelpCircle,
+  FolderOpen,
   Loader2,
   Lock,
   Monitor,
@@ -66,6 +64,7 @@ interface StudioTopBarProps {
   onCancelDownload: () => void;
   onDirectLinkClicked: () => void;
   onShareVideo: () => void;
+  onOpenHub?: () => void;
   onClose: () => void;
 }
 
@@ -102,6 +101,7 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
   onCancelDownload,
   onDirectLinkClicked,
   onShareVideo,
+  onOpenHub,
   onClose,
 }) => {
   const isPreparingDownload = downloadState.status === 'preparing';
@@ -127,57 +127,18 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
             </div>
           </div>
 
-          {/* Mode Switcher */}
-          <div
-            role="group"
-            aria-label="Type de vidéo"
-            className="flex items-center gap-0.5 p-0.5 rounded-full studio-well-inset"
-          >
+          {onOpenHub && (
             <button
               type="button"
-              data-testid="studio-mode-quran"
-              aria-pressed={contentMode === 'quran'}
-              onClick={() => onChangeContentMode('quran')}
-              className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
-                contentMode === 'quran'
-                  ? 'studio-pill-mint'
-                  : 'text-[#4F5551] hover:text-[#1F2421]'
-              }`}
+              data-testid="studio-back-to-hub-btn"
+              onClick={onOpenHub}
+              title="Importer ou choisir d'autres médias, audios ou questions"
+              className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <BookOpen className="w-3 h-3 shrink-0" />
-              <span>Coran</span>
+              <FolderOpen className="w-3 h-3 shrink-0" />
+              <span className="hidden sm:inline">Hub</span>
             </button>
-
-            <button
-              type="button"
-              data-testid="studio-mode-quiz"
-              aria-pressed={contentMode === 'quiz'}
-              onClick={() => onChangeContentMode('quiz')}
-              className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
-                contentMode === 'quiz'
-                  ? 'studio-pill-mint'
-                  : 'text-[#4F5551] hover:text-[#1F2421]'
-              }`}
-            >
-              <HelpCircle className="w-3 h-3 shrink-0" />
-              <span>Quiz Islam</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="studio-mode-voice-note"
-              aria-pressed={contentMode === 'voice_note'}
-              onClick={() => onChangeContentMode('voice_note')}
-              className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
-                contentMode === 'voice_note'
-                  ? 'studio-pill-mint'
-                  : 'text-[#4F5551] hover:text-[#1F2421]'
-              }`}
-            >
-              <AudioLines className="w-3 h-3 shrink-0" />
-              <span>Note Audio</span>
-            </button>
-          </div>
+          )}
 
           <span
             title={summaryLabel}

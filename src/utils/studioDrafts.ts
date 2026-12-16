@@ -125,6 +125,9 @@ export interface StudioDraftData {
   subtitleCuesByKey: Record<string, SubtitleCue[]>;
   audioMuted: boolean;
   audioVolumePct: number;
+  projectSelectionActive?: boolean;
+  selectedMediaIds?: string[];
+  selectedAudioIds?: string[];
 }
 
 export interface StudioDraftSnapshot {

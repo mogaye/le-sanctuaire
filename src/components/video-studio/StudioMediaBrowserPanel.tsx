@@ -877,7 +877,10 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
               >
                 <Upload className="w-4 h-4 text-[#1D4ED8] mx-auto" />
                 <div className="text-xs font-semibold text-[#1F2421]">
-                  Importer photo ou vidéo
+                  Aucun média choisi pour cette vidéo
+                </div>
+                <div className="text-[10.5px] text-[#565C58]">
+                  Sélectionnez-en dans le Hub (ou cliquez ici pour importer)
                 </div>
               </button>
             ) : visibleBackgroundCards.length === 0 ? (

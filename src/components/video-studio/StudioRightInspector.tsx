@@ -493,56 +493,15 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
     bgContrast !== 50 ||
     isColorGradingModified(colorGrading);
 
-  const tabs: Array<{
-    id: StudioRightInspectorTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 'content', label: 'Contenu', icon: BookOpen },
-    { id: 'media', label: 'Média', icon: Film },
-    { id: 'layers', label: 'Calques', icon: Layers },
-    { id: 'adjustments', label: 'Réglages', icon: Sliders },
-    { id: 'color', label: 'Couleur', icon: Palette },
-    { id: 'effects', label: 'Effets', icon: Sparkles },
-    { id: 'subtitles', label: 'Sous-titres', icon: Captions },
-  ];
-
   return (
     <aside
       data-testid="studio-right-inspector"
       aria-label="Inspecteur du studio"
       className="lg:w-[368px] xl:w-[388px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#CECBC2] bg-[#EAE8E1]/95 flex flex-col min-h-0 overflow-hidden"
     >
-      {/* Top Tabs + Basic/Advanced Tier Switcher */}
-      <div className="shrink-0 px-2.5 pt-2 pb-2 border-b border-[#D4D1C8] space-y-2 bg-[#E6E3DC]">
-        <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-4 gap-1">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`studio-inspector-tab-${tab.id}`}
-                onClick={() => onChangeTab(tab.id)}
-                className={`h-7 px-2 rounded-xl inline-flex items-center justify-center gap-1 text-[10.5px] font-bold cursor-pointer transition-all truncate ${
-                  active
-                    ? 'studio-pill-mint'
-                    : 'studio-pill-raised text-[#434945] hover:text-[#1F2421]'
-                }`}
-              >
-                <Icon
-                  className={`w-3 h-3 shrink-0 ${
-                    active ? 'text-white' : 'text-[#1D4ED8]'
-                  }`}
-                />
-                <span className="truncate">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {(activeTab === 'adjustments' || activeTab === 'color' || activeTab === 'effects') && (
+      {/* Basic/Advanced Tier Switcher (only shown on adjustable inspector panels) */}
+      {(activeTab === 'adjustments' || activeTab === 'color' || activeTab === 'effects') && (
+        <div className="shrink-0 px-2.5 py-2 border-b border-[#D4D1C8] bg-[#E6E3DC]">
           <div
             role="group"
             aria-label="Niveau des réglages"
@@ -573,8 +532,8 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
               Avancé
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Scrollable Inspector Body */}
       <div

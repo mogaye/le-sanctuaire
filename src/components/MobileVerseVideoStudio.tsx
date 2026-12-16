@@ -162,6 +162,7 @@ import {
   importAndSaveVoiceAudioFile,
   isSupportedVoiceAudioFile,
   isVoiceNotePhotoTheme,
+  loadSavedVoiceAudioByIds,
   loadSavedVoiceAudioLibrary,
   normalizeVoiceNoteConfig,
   sliceDecodedSequenceByTimeIntervals,
@@ -269,10 +270,15 @@ import {
   saveStudioDraft,
   serializeExtraAudioTracksForDraft,
 } from '../utils/studioDrafts';
+import {
+  StudioProjectBundle,
+  filterItemsBySelectedIds,
+} from '../utils/studioProjectSelection';
 
 export interface StudioDraftOpenRequest {
   mode: 'new' | 'resume';
   draftId?: string;
+  bundle?: StudioProjectBundle;
   nonce: number;
 }
 
@@ -837,6 +843,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [draftJustSaved, setDraftJustSaved] = useState<boolean>(false);
   const [draftSaveKind, setDraftSaveKind] = useState<StudioDraftSaveKind>('auto');
 
+  // Per-video asset selection scope (from Studio Hub)
+  const [projectSelectionActive, setProjectSelectionActive] = useState<boolean>(false);
+  const [projectSelectedMediaIds, setProjectSelectedMediaIds] = useState<string[]>([]);
+  const [projectSelectedAudioIds, setProjectSelectedAudioIds] = useState<string[]>([]);
+
   useWakeLock(isOpen && (simStatus === 'playing' || downloadStatus === 'preparing'));
 
   useEffect(() => {
@@ -874,17 +885,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             }
           }, 1500);
         }
-        const prefs = loadStudioBgPreferences();
-        if (prefs.bgId) {
-          const matchedCustom = items.find((m) => m.id === prefs.bgId);
-          const existsInBuiltIn =
-            STUDIO_SOLID_BACKGROUNDS.some((s) => s.id === prefs.bgId) ||
-            MOBILE_VERTICAL_BACKGROUNDS.some((b) => b.id === prefs.bgId) ||
-            STUDIO_4K_BACKGROUNDS.some((b) => b.id === prefs.bgId);
-          if (matchedCustom || existsInBuiltIn) {
-            setBgId(prefs.bgId);
-            if (matchedCustom?.kind === 'video') {
-              setDurationMode('match_video');
+        const hasExplicitProjectBg =
+          draftRequest?.mode === 'resume' ||
+          Boolean(draftRequest?.bundle?.selectedMediaIds.length);
+        if (!hasExplicitProjectBg) {
+          const prefs = loadStudioBgPreferences();
+          if (prefs.bgId) {
+            const matchedCustom = items.find((m) => m.id === prefs.bgId);
+            const existsInBuiltIn =
+              STUDIO_SOLID_BACKGROUNDS.some((s) => s.id === prefs.bgId) ||
+              MOBILE_VERTICAL_BACKGROUNDS.some((b) => b.id === prefs.bgId) ||
+              STUDIO_4K_BACKGROUNDS.some((b) => b.id === prefs.bgId);
+            if (matchedCustom || existsInBuiltIn) {
+              setBgId(prefs.bgId);
+              if (matchedCustom?.kind === 'video') {
+                setDurationMode('match_video');
+              }
             }
           }
         }
@@ -897,11 +913,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     };
   }, [isOpen]);
 
-  // Load saved imported voice audios when studio opens
+  // Load saved imported voice audios when studio opens (scoped to selected IDs when active!)
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    loadSavedVoiceAudioLibrary()
+    const loader = projectSelectionActive
+      ? loadSavedVoiceAudioByIds(projectSelectedAudioIds)
+      : loadSavedVoiceAudioLibrary();
+    loader
       .then((rawItems) => {
         if (!active) return;
         const items = rawItems.filter((a) => !deletedVoiceAudioIdsRef.current.has(a.id));
@@ -914,7 +933,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, projectSelectionActive, projectSelectedAudioIds]);
 
   // Persist user preferences
   useEffect(() => {
@@ -1770,8 +1789,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     return isLightSurface ? '#FCFCFB' : '#050505';
   }, [isQuizMode, isSlideshowActive, activeQuizAnimatedBg, activeSolidBg, isLightSurface]);
 
+  const visibleCustomMedia = useMemo(
+    () =>
+      filterItemsBySelectedIds(
+        customMedia,
+        projectSelectedMediaIds,
+        projectSelectionActive
+      ),
+    [customMedia, projectSelectedMediaIds, projectSelectionActive]
+  );
+
   const allBackgroundCards = useMemo<StudioBackgroundCardItem[]>(() => {
-    const customCards: StudioBackgroundCardItem[] = customMedia.map((m) => ({
+    const customCards: StudioBackgroundCardItem[] = visibleCustomMedia.map((m) => ({
       id: m.id,
       name: m.name,
       url: m.url,
@@ -1799,7 +1828,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       isCustom: false,
     }));
     return [...customCards, ...verticalCards, ...fourKCards];
-  }, [customMedia]);
+  }, [visibleCustomMedia]);
 
   const mediaCounts = useMemo(
     () => ({
@@ -4408,6 +4437,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
       if (added.length > 0) {
         setCustomMedia((prev) => [...added, ...prev]);
+        if (projectSelectionActive) {
+          setProjectSelectedMediaIds((prev) =>
+            Array.from(new Set([...added.map((m) => m.id), ...prev]))
+          );
+        }
         setBgId(added[0].id);
         setBgFilter('custom');
         const addedImages = added.filter((m) => m.kind === 'image');
@@ -4472,15 +4506,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   };
 
   const handleUseImportedMediaForBackdrop = useCallback(() => {
-    const images = customMedia.filter((m) => m.kind === 'image');
+    const images = visibleCustomMedia.filter((m) => m.kind === 'image');
     if (images.length >= 2) {
       setBgSlideshowEnabled(true);
       setBgSlideshowIds(images.map((m) => m.id));
       setBgId(images[0].id);
-    } else if (customMedia.length > 0) {
+    } else if (visibleCustomMedia.length > 0) {
       setBgSlideshowEnabled(false);
-      setBgId(customMedia[0].id);
-      if (customMedia[0].kind === 'video') {
+      setBgId(visibleCustomMedia[0].id);
+      if (visibleCustomMedia[0].kind === 'video') {
         setDurationMode('match_video');
       }
     }
@@ -4491,7 +4525,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (isQuizMode) {
       setQuizUseCustomBackdrop(true);
     }
-  }, [customMedia, isQuizMode]);
+  }, [visibleCustomMedia, isQuizMode]);
 
   const handleRemoveCustomMedia = (id: string) => {
     setCustomMedia((prev) => {
@@ -4542,6 +4576,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     try {
       const imported = await importAndSaveVoiceAudioFile(file, audioCtxRef.current);
       setVoiceAudioLibrary((prev) => [imported, ...prev.filter((it) => it.id !== imported.id)]);
+      if (projectSelectionActive) {
+        setProjectSelectedAudioIds((prev) =>
+          prev.includes(imported.id) ? prev : [imported.id, ...prev]
+        );
+      }
       setActiveVoiceAudioId(imported.id);
 
       const isVideoContainer =
@@ -4568,7 +4607,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     } finally {
       setIsImportingVoiceAudio(false);
     }
-  }, [stopSimulationPlayback]);
+  }, [stopSimulationPlayback, projectSelectionActive]);
 
   const handleRemoveVoiceAudioId = useCallback(
     (id: string) => {
@@ -5532,6 +5571,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         subtitleCuesByKey,
         audioMuted,
         audioVolumePct,
+        projectSelectionActive,
+        selectedMediaIds: projectSelectedMediaIds,
+        selectedAudioIds: projectSelectedAudioIds,
       }),
     [
       contentMode,
@@ -5593,6 +5635,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       subtitleCuesByKey,
       audioMuted,
       audioVolumePct,
+      projectSelectionActive,
+      projectSelectedMediaIds,
+      projectSelectedAudioIds,
     ]
   );
 
@@ -5674,6 +5719,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         subtitleCuesByKey,
         audioMuted,
         audioVolumePct,
+        projectSelectionActive,
+        selectedMediaIds: projectSelectedMediaIds,
+        selectedAudioIds: projectSelectedAudioIds,
       },
     });
     if (saved) {
@@ -5814,18 +5862,75 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         }
         setAudioMuted(Boolean(d.audioMuted));
         setAudioVolumePct(typeof d.audioVolumePct === 'number' ? d.audioVolumePct : 100);
+        setProjectSelectionActive(Boolean(d.projectSelectionActive));
+        setProjectSelectedMediaIds(Array.isArray(d.selectedMediaIds) ? d.selectedMediaIds : []);
+        setProjectSelectedAudioIds(Array.isArray(d.selectedAudioIds) ? d.selectedAudioIds : []);
         hasUserEditedDraftRef.current = true;
         return;
       }
     }
 
-    // Fresh new draft session
+    // Fresh new draft session (apply Hub project bundle if provided)
     activeDraftIdRef.current = createDraftId();
     draftCustomTitleRef.current = '';
     setLastDraftSavedAt(null);
     setDraftSaveKind('auto');
     setDraftJustSaved(false);
     setExtraAudioTracks([]);
+
+    const bundle = draftRequest?.bundle;
+    if (bundle) {
+      setProjectSelectionActive(Boolean(bundle.projectSelectionActive));
+      setProjectSelectedMediaIds([...bundle.selectedMediaIds]);
+      setProjectSelectedAudioIds([...bundle.selectedAudioIds]);
+
+      if (bundle.preferredMode) {
+        setContentMode(bundle.preferredMode);
+      }
+
+      if (bundle.selectedMediaIds.length > 0) {
+        setBgId(bundle.selectedMediaIds[0]);
+        setBgFilter('custom');
+        if (bundle.selectedMediaIds.length >= 2) {
+          setBgSlideshowEnabled(true);
+          setBgSlideshowIds([...bundle.selectedMediaIds]);
+        } else {
+          setBgSlideshowEnabled(false);
+        }
+      }
+
+      if (bundle.quranSelection) {
+        const q = bundle.quranSelection;
+        const meta = getSurahMeta(q.surahNumber);
+        const enforced = enforceVerseRangeForPlan(
+          q.startAyah,
+          q.endAyah,
+          meta.numberOfAyahs,
+          planRules.id,
+          userEmail
+        );
+        setSelectedSurahs([
+          {
+            id: makeSelectionId(meta.number),
+            surahNumber: meta.number,
+            startAyah: enforced.startAyah,
+            endAyah: enforced.endAyah,
+          },
+        ]);
+        if (q.reciterId) {
+          setReciterId(q.reciterId);
+        }
+      }
+
+      if (bundle.quizDraft && bundle.quizDraft.questions.length > 0) {
+        setQuizTitle(bundle.quizDraft.title || 'Quiz Islam');
+        setQuizQuestions(bundle.quizDraft.questions.map((q) => normalizeQuizQuestion(q)));
+      }
+    } else {
+      setProjectSelectionActive(false);
+      setProjectSelectedMediaIds([]);
+      setProjectSelectedAudioIds([]);
+    }
   }, [isOpen, draftRequest, planRules.id, userEmail]);
 
   // Debounced auto-save whenever studio state changes while open
@@ -5953,6 +6058,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         onCancelDownload={handleCancelDownload}
         onDirectLinkClicked={() => markBackgroundVideoDownloaded()}
         onShareVideo={handleSharePreparedVideo}
+        onOpenHub={() => {
+          persistCurrentDraftRef.current('auto');
+          stopAllMedia();
+          onClose();
+        }}
         onClose={() => {
           persistCurrentDraftRef.current('auto');
           stopAllMedia();
@@ -6351,7 +6461,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           voiceNoteConfig={voiceNoteConfig}
           onChangeVoiceNoteConfig={setVoiceNoteConfig}
           voiceNoteUsesMediaBackdrop={voiceNoteUsesMediaBackdrop}
-          customMediaCount={customMedia.length}
+          customMediaCount={visibleCustomMedia.length}
           onUseImportedMediaForBackdrop={handleUseImportedMediaForBackdrop}
           onTriggerMediaImport={() => mediaFileInputRef.current?.click()}
           activeVoiceTotalRawSec={activeVoiceTotalRawSec}
