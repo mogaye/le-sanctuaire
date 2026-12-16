@@ -1664,24 +1664,6 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         </div>
       )}
 
-      {!isCanvasEditMode && hiddenCanvasDescriptors.length > 0 && onResetCanvasElements && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-2 inset-x-2 z-30 flex items-center justify-center pointer-events-none"
-        >
-          <button
-            type="button"
-            data-testid="studio-canvas-rescue-hidden-btn"
-            onClick={onResetCanvasElements}
-            className="pointer-events-auto h-7 px-3 rounded-full bg-slate-950/90 hover:bg-[#2563EB] text-white text-[10.5px] font-bold inline-flex items-center gap-1.5 shadow-lg border border-white/20 cursor-pointer transition-colors"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Éléments masqués ({hiddenCanvasDescriptors.length}) • Tout afficher</span>
-          </button>
-        </div>
-      )}
-
       {subtitleStyle && (
         <SubtitleOverlayLayer
           cues={subtitleCues}
