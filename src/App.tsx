@@ -31,7 +31,10 @@ import { DonationModal } from './components/DonationModal';
 import { GuestAccountReminderToast } from './components/GuestAccountReminderToast';
 import { AdhanAlertModal } from './components/AdhanAlertModal';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
-import { MobileVerseVideoStudio } from './components/MobileVerseVideoStudio';
+import {
+  MobileVerseVideoStudio,
+  StudioDraftOpenRequest,
+} from './components/MobileVerseVideoStudio';
 import { StudioVideosHubModal } from './components/StudioVideosHubModal';
 import { VideoPlansModal } from './components/VideoPlansModal';
 import { ReportIssueModal } from './components/ReportIssueModal';
@@ -217,6 +220,7 @@ export default function App() {
   const [isAdhanModalOpen, setIsAdhanModalOpen] = useState<boolean>(false);
   const [isVideoStudioHubOpen, setIsVideoStudioHubOpen] = useState<boolean>(false);
   const [isVideoStudioOpen, setIsVideoStudioOpen] = useState<boolean>(false);
+  const [studioDraftRequest, setStudioDraftRequest] = useState<StudioDraftOpenRequest | null>(null);
   const [isVideoPlansOpen, setIsVideoPlansOpen] = useState<boolean>(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
   const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatusDTO | null>(null);
@@ -1490,7 +1494,14 @@ export default function App() {
           setIsVideoStudioHubOpen(false);
           window.dispatchEvent(new Event('sanctuaire-studio-hub-closed'));
         }}
-        onOpenEditor={() => setIsVideoStudioOpen(true)}
+        onOpenEditor={() => {
+          setStudioDraftRequest({ mode: 'new', nonce: Date.now() });
+          setIsVideoStudioOpen(true);
+        }}
+        onResumeDraft={(draftId) => {
+          setStudioDraftRequest({ mode: 'resume', draftId, nonce: Date.now() });
+          setIsVideoStudioOpen(true);
+        }}
         onOpenPlansModal={() => setIsVideoPlansOpen(true)}
         subscriptionStatus={subscriptionStatus}
       />
@@ -1511,6 +1522,7 @@ export default function App() {
         }}
         onOpenPlansModal={() => setIsVideoPlansOpen(true)}
         onRefreshSubscription={refreshSubscription}
+        draftRequest={studioDraftRequest}
       />
 
       {/* Video Subscription Plans Modal */}

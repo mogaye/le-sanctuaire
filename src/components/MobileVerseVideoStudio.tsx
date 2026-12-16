@@ -260,6 +260,21 @@ import {
   StudioRightInspector,
   StudioRightInspectorTab,
 } from './video-studio/StudioRightInspector';
+import {
+  StudioDraftSaveKind,
+  createDraftId,
+  deserializeExtraAudioTracksFromDraft,
+  formatDraftClockTime,
+  getStudioDraftById,
+  saveStudioDraft,
+  serializeExtraAudioTracksForDraft,
+} from '../utils/studioDrafts';
+
+export interface StudioDraftOpenRequest {
+  mode: 'new' | 'resume';
+  draftId?: string;
+  nonce: number;
+}
 
 interface MobileVerseVideoStudioProps {
   isOpen: boolean;
@@ -274,6 +289,7 @@ interface MobileVerseVideoStudioProps {
   onOpenAuth?: () => void;
   onOpenPlansModal?: () => void;
   onRefreshSubscription?: () => void;
+  draftRequest?: StudioDraftOpenRequest | null;
 }
 
 interface CustomBackgroundMedia {
@@ -310,6 +326,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   onOpenAuth,
   onOpenPlansModal,
   onRefreshSubscription,
+  draftRequest = null,
 }) => {
   const { isMobile, width: viewportWidth } = useMobileDevice();
   const isPcMode = !isMobile && viewportWidth >= 768;
@@ -808,6 +825,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const mediaFileInputRef = useRef<HTMLInputElement | null>(null);
   const logoFileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-save & persistent draft tracking
+  const activeDraftIdRef = useRef<string>(createDraftId());
+  const draftCustomTitleRef = useRef<string>('');
+  const lastAppliedDraftNonceRef = useRef<number | null>(null);
+  const skipNextAutoSaveRef = useRef<boolean>(true);
+  const hasUserEditedDraftRef = useRef<boolean>(false);
+  const draftJustSavedTimerRef = useRef<number | null>(null);
+  const [lastDraftSavedAt, setLastDraftSavedAt] = useState<number | null>(null);
+  const [draftJustSaved, setDraftJustSaved] = useState<boolean>(false);
+  const [draftSaveKind, setDraftSaveKind] = useState<StudioDraftSaveKind>('auto');
 
   useWakeLock(isOpen && (simStatus === 'playing' || downloadStatus === 'preparing'));
 
@@ -5394,8 +5422,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  if (!isOpen) return null;
-
   const downloadState: StudioDirectDownloadState = {
     status: downloadStatus,
     progressPct: downloadProgressPct,
@@ -5439,6 +5465,407 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const timelineAudioPeaks = isVoiceNoteMode
     ? voiceNoteRenderConfig.peaks
     : quranTimelinePeaks;
+
+  const persistCurrentDraftRef = useRef<
+    (kind: StudioDraftSaveKind, options?: { force?: boolean }) => void
+  >(() => {});
+
+  const draftSignature = useMemo(
+    () =>
+      JSON.stringify({
+        contentMode,
+        videoFormatId,
+        videoQualityId,
+        flowMode,
+        paceMultiplier,
+        durationMode,
+        selectedSurahs,
+        reciterId,
+        bgId,
+        quizBgId,
+        bgSlideshowEnabled,
+        bgSlideshowIds,
+        bgSlideshowTimingMode,
+        bgSlideshowIntervalSec,
+        bgSlideshowTransitionMode,
+        bgSlideshowTransitionDurationSec,
+        bgImageMotion,
+        bgMotionStyle,
+        bgVeilOpacity,
+        bgBlackBackdrop,
+        bgBrightness,
+        bgSharpness,
+        bgContrast,
+        textColorOverride,
+        textShadowBoost,
+        arabicTextColor,
+        phoneticsTextColor,
+        frenchTextColor,
+        textOutlineGlowEnabled,
+        textOutlineColor,
+        textOutlineWidth,
+        textGlowIntensity,
+        colorGrading,
+        showArabic,
+        useTajweed,
+        showPhonetics,
+        showFrench,
+        showSurahHeader,
+        textScale,
+        customOverlayText,
+        customOverlayMode,
+        customOverlayPosition,
+        customOverlayDiscretion,
+        quizTitle,
+        quizQuestions,
+        quizThinkSec,
+        quizRevealSec,
+        quizShowExplanation,
+        quizSoundEnabled,
+        quizNarrator,
+        activeQuizDesign,
+        voiceNoteConfig,
+        activeVoiceAudioId,
+        voiceIntervalsByKey,
+        extraAudioTracks: serializeExtraAudioTracksForDraft(extraAudioTracks),
+        subtitleStyle,
+        subtitleCuesByKey,
+        audioMuted,
+        audioVolumePct,
+      }),
+    [
+      contentMode,
+      videoFormatId,
+      videoQualityId,
+      flowMode,
+      paceMultiplier,
+      durationMode,
+      selectedSurahs,
+      reciterId,
+      bgId,
+      quizBgId,
+      bgSlideshowEnabled,
+      bgSlideshowIds,
+      bgSlideshowTimingMode,
+      bgSlideshowIntervalSec,
+      bgSlideshowTransitionMode,
+      bgSlideshowTransitionDurationSec,
+      bgImageMotion,
+      bgMotionStyle,
+      bgVeilOpacity,
+      bgBlackBackdrop,
+      bgBrightness,
+      bgSharpness,
+      bgContrast,
+      textColorOverride,
+      textShadowBoost,
+      arabicTextColor,
+      phoneticsTextColor,
+      frenchTextColor,
+      textOutlineGlowEnabled,
+      textOutlineColor,
+      textOutlineWidth,
+      textGlowIntensity,
+      colorGrading,
+      showArabic,
+      useTajweed,
+      showPhonetics,
+      showFrench,
+      showSurahHeader,
+      textScale,
+      customOverlayText,
+      customOverlayMode,
+      customOverlayPosition,
+      customOverlayDiscretion,
+      quizTitle,
+      quizQuestions,
+      quizThinkSec,
+      quizRevealSec,
+      quizShowExplanation,
+      quizSoundEnabled,
+      quizNarrator,
+      activeQuizDesign,
+      voiceNoteConfig,
+      activeVoiceAudioId,
+      voiceIntervalsByKey,
+      extraAudioTracks,
+      subtitleStyle,
+      subtitleCuesByKey,
+      audioMuted,
+      audioVolumePct,
+    ]
+  );
+
+  persistCurrentDraftRef.current = (
+    kind: StudioDraftSaveKind,
+    options?: { force?: boolean }
+  ) => {
+    if (!options?.force && !hasUserEditedDraftRef.current && kind === 'auto') {
+      return;
+    }
+    const thumbCandidate = activePreviewThumbUrl || undefined;
+    const saved = saveStudioDraft({
+      id: activeDraftIdRef.current,
+      title: draftCustomTitleRef.current || topSummaryLabel || 'Projet sans titre',
+      mode: contentMode,
+      formatId: videoFormatId,
+      qualityId: videoQualityId,
+      aspectLabel: activeFormat.aspectLabel,
+      summary: topSummaryLabel,
+      thumbnailUrl: thumbCandidate,
+      savedKind: kind,
+      data: {
+        mode: contentMode,
+        formatId: videoFormatId,
+        qualityId: videoQualityId,
+        templateId: flowMode,
+        paceMultiplier,
+        durationMode,
+        selectedSurahs,
+        reciterId,
+        bgId,
+        quizBgId,
+        bgSlideshowEnabled,
+        bgSlideshowIds,
+        bgSlideshowTimingMode,
+        bgSlideshowIntervalSec,
+        bgSlideshowTransitionMode,
+        bgSlideshowTransitionDurationSec,
+        bgImageMotion,
+        bgMotionStyle,
+        bgVeilOpacity,
+        bgBlackBackdrop,
+        bgBrightness,
+        bgSharpness,
+        bgContrast,
+        textColorOverride,
+        textShadowBoost,
+        arabicTextColor,
+        phoneticsTextColor,
+        frenchTextColor,
+        textOutlineGlowEnabled,
+        textOutlineColor,
+        textOutlineWidth,
+        textGlowIntensity,
+        colorGrading,
+        showArabic,
+        useTajweed,
+        showPhonetics,
+        showFrench,
+        showSurahHeader,
+        textScale,
+        customOverlayText,
+        customOverlayMode,
+        customOverlayPosition,
+        customOverlayDiscretion,
+        quizTitle,
+        quizQuestions,
+        quizThinkSec,
+        quizRevealSec,
+        quizShowExplanation,
+        quizSoundEnabled,
+        quizNarrator,
+        activeQuizDesign,
+        voiceNoteConfig,
+        activeVoiceAudioId,
+        voiceIntervalsByKey,
+        extraAudioTracks: serializeExtraAudioTracksForDraft(extraAudioTracks),
+        subtitleStyle,
+        subtitleCuesByKey,
+        audioMuted,
+        audioVolumePct,
+      },
+    });
+    if (saved) {
+      setLastDraftSavedAt(saved.updatedAt);
+      setDraftSaveKind(saved.savedKind);
+      if (kind === 'manual') {
+        setDraftJustSaved(true);
+        if (draftJustSavedTimerRef.current) {
+          window.clearTimeout(draftJustSavedTimerRef.current);
+        }
+        draftJustSavedTimerRef.current = window.setTimeout(() => {
+          setDraftJustSaved(false);
+        }, 2000);
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (draftJustSavedTimerRef.current) {
+        window.clearTimeout(draftJustSavedTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Hydrate draft or initialize fresh project when opened from Hub
+  useEffect(() => {
+    if (!isOpen) return;
+    const reqNonce = draftRequest?.nonce ?? null;
+    if (reqNonce !== null && lastAppliedDraftNonceRef.current === reqNonce) {
+      return;
+    }
+    if (reqNonce !== null) {
+      lastAppliedDraftNonceRef.current = reqNonce;
+    } else if (lastAppliedDraftNonceRef.current === -1) {
+      return;
+    } else {
+      lastAppliedDraftNonceRef.current = -1;
+    }
+
+    skipNextAutoSaveRef.current = true;
+    hasUserEditedDraftRef.current = false;
+
+    if (draftRequest?.mode === 'resume' && draftRequest.draftId) {
+      const found = getStudioDraftById(draftRequest.draftId);
+      if (found) {
+        const d = found.data;
+        activeDraftIdRef.current = found.id;
+        draftCustomTitleRef.current = found.title;
+        setLastDraftSavedAt(found.updatedAt);
+        setDraftSaveKind(found.savedKind);
+        setContentMode(d.mode);
+        setVideoFormatId(d.formatId);
+        setVideoQualityId(clampQualityForPlan(d.qualityId, planRules.id, userEmail));
+        setFlowMode(d.templateId);
+        setPaceMultiplier(typeof d.paceMultiplier === 'number' ? d.paceMultiplier : 1);
+        setDurationMode(d.durationMode === 'match_video' ? 'match_video' : 'verses');
+        if (Array.isArray(d.selectedSurahs) && d.selectedSurahs.length > 0) {
+          setSelectedSurahs(d.selectedSurahs);
+        }
+        if (typeof d.reciterId === 'string' && d.reciterId) {
+          setReciterId(d.reciterId);
+        }
+        if (typeof d.bgId === 'string' && d.bgId) {
+          setBgId(d.bgId);
+        }
+        if (typeof d.quizBgId === 'string' && d.quizBgId) {
+          setQuizBgId(resolveValidQuizBgId(d.quizBgId));
+        }
+        setBgSlideshowEnabled(Boolean(d.bgSlideshowEnabled));
+        setBgSlideshowIds(Array.isArray(d.bgSlideshowIds) ? d.bgSlideshowIds : []);
+        setBgSlideshowTimingMode(d.bgSlideshowTimingMode || 'even');
+        setBgSlideshowIntervalSec(clampSlideshowIntervalSec(d.bgSlideshowIntervalSec));
+        setBgSlideshowTransitionMode(
+          normalizeQuranTransitionSelection(d.bgSlideshowTransitionMode)
+        );
+        setBgSlideshowTransitionDurationSec(
+          clampSlideshowTransitionDurationSec(d.bgSlideshowTransitionDurationSec)
+        );
+        setBgImageMotion(Boolean(d.bgImageMotion));
+        setBgMotionStyle(normalizeQuranBackgroundAnimationId(d.bgMotionStyle));
+        setBgVeilOpacity(typeof d.bgVeilOpacity === 'number' ? d.bgVeilOpacity : 0.25);
+        setBgBlackBackdrop(Boolean(d.bgBlackBackdrop));
+        setBgBrightness(clampBackgroundAdjustment(d.bgBrightness, 50));
+        setBgSharpness(clampBackgroundAdjustment(d.bgSharpness, 50));
+        setBgContrast(clampBackgroundAdjustment(d.bgContrast, 50));
+        setTextColorOverride(d.textColorOverride || 'auto');
+        setTextShadowBoost(typeof d.textShadowBoost === 'boolean' ? d.textShadowBoost : true);
+        setArabicTextColor(d.arabicTextColor ?? null);
+        setPhoneticsTextColor(d.phoneticsTextColor ?? null);
+        setFrenchTextColor(d.frenchTextColor ?? null);
+        setTextOutlineGlowEnabled(Boolean(d.textOutlineGlowEnabled));
+        setTextOutlineColor(d.textOutlineColor ?? null);
+        setTextOutlineWidth(
+          typeof d.textOutlineWidth === 'number' ? d.textOutlineWidth : 3
+        );
+        setTextGlowIntensity(
+          typeof d.textGlowIntensity === 'number' ? d.textGlowIntensity : 60
+        );
+        setColorGrading(normalizeStudioColorGrading(d.colorGrading));
+        setShowArabic(typeof d.showArabic === 'boolean' ? d.showArabic : true);
+        setUseTajweed(typeof d.useTajweed === 'boolean' ? d.useTajweed : true);
+        setShowPhonetics(typeof d.showPhonetics === 'boolean' ? d.showPhonetics : true);
+        setShowFrench(typeof d.showFrench === 'boolean' ? d.showFrench : true);
+        setShowSurahHeader(typeof d.showSurahHeader === 'boolean' ? d.showSurahHeader : true);
+        setTextScale(d.textScale || 'standard');
+        setCustomOverlayText(typeof d.customOverlayText === 'string' ? d.customOverlayText : '');
+        setCustomOverlayMode(d.customOverlayMode || 'auto_pages');
+        setCustomOverlayPosition(d.customOverlayPosition === 'top' ? 'top' : 'bottom');
+        setCustomOverlayDiscretion(d.customOverlayDiscretion || 'discreet');
+        setQuizTitle(typeof d.quizTitle === 'string' && d.quizTitle ? d.quizTitle : 'Quiz Islam');
+        if (Array.isArray(d.quizQuestions) && d.quizQuestions.length > 0) {
+          setQuizQuestions(d.quizQuestions.map((q) => normalizeQuizQuestion(q)));
+        }
+        setQuizThinkSec(typeof d.quizThinkSec === 'number' ? d.quizThinkSec : 5);
+        setQuizRevealSec(typeof d.quizRevealSec === 'number' ? d.quizRevealSec : 3);
+        setQuizShowExplanation(
+          typeof d.quizShowExplanation === 'boolean' ? d.quizShowExplanation : true
+        );
+        setQuizSoundEnabled(typeof d.quizSoundEnabled === 'boolean' ? d.quizSoundEnabled : true);
+        if (d.quizNarrator) {
+          setQuizNarrator(d.quizNarrator);
+        }
+        if (d.activeQuizDesign) {
+          setActiveQuizDesign(d.activeQuizDesign);
+        }
+        if (d.voiceNoteConfig) {
+          setVoiceNoteConfig(normalizeVoiceNoteConfig(d.voiceNoteConfig));
+        }
+        setActiveVoiceAudioId(d.activeVoiceAudioId ?? null);
+        setVoiceIntervalsByKey(d.voiceIntervalsByKey || {});
+        setExtraAudioTracks(deserializeExtraAudioTracksFromDraft(d.extraAudioTracks));
+        if (d.subtitleStyle) {
+          setSubtitleStyle(normalizeSubtitleStyle(d.subtitleStyle));
+        }
+        if (d.subtitleCuesByKey) {
+          setSubtitleCuesByKey(d.subtitleCuesByKey);
+        }
+        setAudioMuted(Boolean(d.audioMuted));
+        setAudioVolumePct(typeof d.audioVolumePct === 'number' ? d.audioVolumePct : 100);
+        hasUserEditedDraftRef.current = true;
+        return;
+      }
+    }
+
+    // Fresh new draft session
+    activeDraftIdRef.current = createDraftId();
+    draftCustomTitleRef.current = '';
+    setLastDraftSavedAt(null);
+    setDraftSaveKind('auto');
+    setDraftJustSaved(false);
+    setExtraAudioTracks([]);
+  }, [isOpen, draftRequest, planRules.id, userEmail]);
+
+  // Debounced auto-save whenever studio state changes while open
+  useEffect(() => {
+    if (!isOpen) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+    hasUserEditedDraftRef.current = true;
+    const timer = window.setTimeout(() => {
+      persistCurrentDraftRef.current('auto');
+    }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, draftSignature]);
+
+  // Save draft synchronously before page unload
+  useEffect(() => {
+    if (!isOpen) return;
+    const onBeforeUnload = () => {
+      persistCurrentDraftRef.current('auto');
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isOpen]);
+
+  const handleManualSaveDraft = useCallback(() => {
+    hasUserEditedDraftRef.current = true;
+    persistCurrentDraftRef.current('manual', { force: true });
+  }, []);
+
+  const draftSavedLabel = lastDraftSavedAt
+    ? `${draftSaveKind === 'manual' ? 'Brouillon' : 'Auto'} · ${formatDraftClockTime(
+        lastDraftSavedAt
+      )}`
+    : 'Auto-sauvegarde active';
+
+  if (!isOpen) return null;
 
   return (
     <div
@@ -5506,6 +5933,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         }
         onResetColor={handleResetColorGrading}
         isAutoSaved={true}
+        onSaveDraft={handleManualSaveDraft}
+        draftSavedLabel={draftSavedLabel}
+        draftJustSaved={draftJustSaved}
         isInspectorCollapsed={isInspectorCollapsed}
         onToggleInspectorCollapsed={() => setIsInspectorCollapsed((v) => !v)}
         downloadState={downloadState}
@@ -5524,6 +5954,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         onDirectLinkClicked={() => markBackgroundVideoDownloaded()}
         onShareVideo={handleSharePreparedVideo}
         onClose={() => {
+          persistCurrentDraftRef.current('auto');
           stopAllMedia();
           onClose();
         }}

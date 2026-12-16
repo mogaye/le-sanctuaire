@@ -12,6 +12,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
+  Save,
   Share2,
   Smartphone,
   Square,
@@ -45,6 +46,9 @@ interface StudioTopBarProps {
   hasColorChanges: boolean;
   onResetColor: () => void;
   isAutoSaved: boolean;
+  onSaveDraft?: () => void;
+  draftSavedLabel?: string | null;
+  draftJustSaved?: boolean;
   isInspectorCollapsed: boolean;
   onToggleInspectorCollapsed: () => void;
   downloadState: StudioDirectDownloadState;
@@ -78,6 +82,9 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
   hasColorChanges,
   onResetColor,
   isAutoSaved,
+  onSaveDraft,
+  draftSavedLabel,
+  draftJustSaved,
   isInspectorCollapsed,
   onToggleInspectorCollapsed,
   downloadState,
@@ -206,10 +213,33 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
+            {onSaveDraft && (
+              <button
+                type="button"
+                data-testid="studio-save-draft-btn"
+                onClick={onSaveDraft}
+                title="Enregistrer comme brouillon"
+                className={`h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
+                  draftJustSaved
+                    ? 'studio-pill-blue-soft text-[#1D4ED8]'
+                    : 'studio-pill-raised text-[#1F2421]'
+                }`}
+              >
+                {draftJustSaved ? (
+                  <Check className="w-3 h-3 shrink-0" />
+                ) : (
+                  <Save className="w-3 h-3 shrink-0" />
+                )}
+                <span>{draftJustSaved ? 'Enregistré' : 'Brouillon'}</span>
+              </button>
+            )}
             {isAutoSaved && (
-              <span className="hidden 2xl:inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1D4ED8] px-1.5">
-                <Check className="w-3 h-3" />
-                <span>Enregistré</span>
+              <span
+                data-testid="studio-autosave-status"
+                className="hidden 2xl:inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1D4ED8] px-1.5 whitespace-nowrap tabular-nums"
+              >
+                <Check className="w-3 h-3 shrink-0" />
+                <span>{draftSavedLabel || 'Auto-sauvegarde'}</span>
               </span>
             )}
           </div>
