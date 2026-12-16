@@ -25,6 +25,7 @@ import {
   inferVideoQualityFromDimensions,
   normalizeVerseRange,
   removeRenderListItem,
+  resolveAdaptiveExportFps,
   resolveFormatDimensionsForQuality,
   resolveVideoDownloadLinkState,
   selectPreferredVideoMimeType,
@@ -771,5 +772,25 @@ test('computeRecordingClockState tracks audio clock normally and recovers monoto
   assert.equal(suspended1.audioClockStalled, true);
   assert.equal(suspended1.effectiveElapsedSec, 0.5);
 });
+
+test('resolveAdaptiveExportFps scales down smoothly for multi-minute exports with exact microsecond intervals', () => {
+  assert.equal(
+    resolveAdaptiveExportFps({ totalDurationSec: 25, width: 1080, height: 1280, hasBgVideo: false }),
+    30
+  );
+  assert.equal(
+    resolveAdaptiveExportFps({ totalDurationSec: 25, width: 1080, height: 1920, hasBgVideo: false }),
+    24
+  );
+  assert.equal(
+    resolveAdaptiveExportFps({ totalDurationSec: 240, width: 1080, height: 1920, hasBgVideo: false }),
+    20
+  );
+  assert.equal(
+    resolveAdaptiveExportFps({ totalDurationSec: 900, width: 1080, height: 1920, hasBgVideo: true }),
+    16
+  );
+});
+
 
 

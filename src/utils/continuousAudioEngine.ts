@@ -226,6 +226,82 @@ async function decodeAudioDataWithTimeout(
   });
 }
 
+const ayahRawAudioCache = new Map<string, ArrayBuffer>();
+const ayahRawAudioInFlight = new Map<string, Promise<ArrayBuffer | null>>();
+const MAX_CACHED_AYAH_AUDIO_ENTRIES = 320;
+
+function setBoundedAyahAudioCache(key: string, buf: ArrayBuffer): void {
+  if (ayahRawAudioCache.has(key)) {
+    ayahRawAudioCache.delete(key);
+  }
+  ayahRawAudioCache.set(key, buf);
+  while (ayahRawAudioCache.size > MAX_CACHED_AYAH_AUDIO_ENTRIES) {
+    const oldestKey = ayahRawAudioCache.keys().next().value;
+    if (!oldestKey) break;
+    ayahRawAudioCache.delete(oldestKey);
+  }
+}
+
+async function fetchAyahCompressedBytes(
+  surahNum: number,
+  ayahNum: number,
+  reciterId: string,
+  signal?: AbortSignal
+): Promise<ArrayBuffer | null> {
+  const cacheKey = `${reciterId}:${surahNum}:${ayahNum}`;
+  const cached = ayahRawAudioCache.get(cacheKey);
+  if (cached && cached.byteLength > 256) {
+    return cached;
+  }
+
+  const existingInFlight = ayahRawAudioInFlight.get(cacheKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const run = (async (): Promise<ArrayBuffer | null> => {
+    const proxyUrl = `/api/quran-audio?surah=${surahNum}&ayah=${ayahNum}&reciter=${encodeURIComponent(reciterId)}`;
+    // cdn.islamic.network (fr.leclerc) does not send Access-Control-Allow-Origin headers,
+    // so browser fetch must rely on the same-origin proxy first and retry cleanly on transient hiccups.
+    const urlsToTry =
+      reciterId === 'leclerc_fr'
+        ? [proxyUrl]
+        : [proxyUrl, getAyahAudioUrl(surahNum, ayahNum, reciterId)];
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      for (const url of urlsToTry) {
+        if (signal?.aborted) return null;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 9000);
+        const onOuterAbort = () => controller.abort();
+        signal?.addEventListener('abort', onOuterAbort, { once: true });
+
+        try {
+          const resp = await fetch(url, { signal: controller.signal });
+          if (resp.ok) {
+            const arr = await resp.arrayBuffer();
+            if (arr.byteLength > 256) {
+              setBoundedAyahAudioCache(cacheKey, arr);
+              return arr;
+            }
+          }
+        } catch {
+          // try next fallback URL
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onOuterAbort);
+        }
+      }
+    }
+    return null;
+  })().finally(() => {
+    ayahRawAudioInFlight.delete(cacheKey);
+  });
+
+  ayahRawAudioInFlight.set(cacheKey, run);
+  return run;
+}
+
 async function fetchAndDecodeSingleAyah(
   audioCtx: AudioContext,
   surahNum: number,
@@ -234,38 +310,9 @@ async function fetchAndDecodeSingleAyah(
   signal?: AbortSignal
 ): Promise<DecodedVerseBuffer> {
   let decoded: AudioBuffer | null = null;
-  const proxyUrl = `/api/quran-audio?surah=${surahNum}&ayah=${ayahNum}&reciter=${encodeURIComponent(reciterId)}`;
-  // cdn.islamic.network (fr.leclerc) does not send Access-Control-Allow-Origin headers,
-  // so browser fetch must rely on the same-origin proxy first and retry cleanly on transient hiccups.
-  const urlsToTry =
-    reciterId === 'leclerc_fr'
-      ? [proxyUrl]
-      : [proxyUrl, getAyahAudioUrl(surahNum, ayahNum, reciterId)];
-
-  // Up to 2 passes across fallback URLs for resilience on long full-surah exports
-  for (let attempt = 0; attempt < 2 && !decoded; attempt++) {
-    for (const url of urlsToTry) {
-      if (signal?.aborted || decoded) break;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 9000);
-      const onOuterAbort = () => controller.abort();
-      signal?.addEventListener('abort', onOuterAbort, { once: true });
-
-      try {
-        const resp = await fetch(url, { signal: controller.signal });
-        if (resp.ok) {
-          const arr = await resp.arrayBuffer();
-          if (arr.byteLength > 256 && !signal?.aborted) {
-            decoded = await decodeAudioDataWithTimeout(audioCtx, arr.slice(0), 10000);
-          }
-        }
-      } catch {
-        decoded = null;
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onOuterAbort);
-      }
-    }
+  const rawBytes = await fetchAyahCompressedBytes(surahNum, ayahNum, reciterId, signal);
+  if (rawBytes && rawBytes.byteLength > 256 && !signal?.aborted) {
+    decoded = await decodeAudioDataWithTimeout(audioCtx, rawBytes.slice(0), 10000);
   }
 
   if (decoded) {
@@ -297,7 +344,7 @@ export async function decodeVerseAudioSequence(
   if (ayahs.length === 0) return [];
 
   const results: DecodedVerseBuffer[] = new Array(ayahs.length);
-  const concurrency = Math.min(6, ayahs.length);
+  const concurrency = Math.min(10, ayahs.length);
   let nextIndex = 0;
   let completed = 0;
 

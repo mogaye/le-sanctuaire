@@ -79,6 +79,7 @@ export interface VideoCanvasRenderOptions {
   bgSlideshowTransitionDurationSec?: number;
   bgSlideshowTimeline?: ContinuousTimeline;
   bgVideo?: HTMLVideoElement | null;
+  bgVideoFrameOverride?: { source: CanvasImageSource; width: number; height: number } | null;
   logoImage?: HTMLImageElement | null;
   showArabic: boolean;
   useTajweed: boolean;
@@ -528,6 +529,8 @@ const fittedBoxLayoutCache =
     ? new WeakMap<LaidOutVerseBlock, Map<string, Omit<FittedBoxContent, 'panOffsetPx'>>>()
     : null;
 
+let activeTemplateOverflowTracker: { maxOverflowPx: number; panOffsetPx: number } | null = null;
+
 function fitVerseIntoBox(
   ctx: CanvasRenderingContext2D,
   block: LaidOutVerseBlock,
@@ -565,6 +568,10 @@ function fitVerseIntoBox(
       cachedBase.overflowPx > 0
         ? Math.round(cachedBase.overflowPx * computeFluidPanT(segmentProgress))
         : 0;
+    if (activeTemplateOverflowTracker && cachedBase.overflowPx > activeTemplateOverflowTracker.maxOverflowPx) {
+      activeTemplateOverflowTracker.maxOverflowPx = cachedBase.overflowPx;
+      activeTemplateOverflowTracker.panOffsetPx = panOffsetPx;
+    }
     return {
       ...cachedBase,
       panOffsetPx,
@@ -643,6 +650,10 @@ function fitVerseIntoBox(
   }
 
   const panOffsetPx = overflowPx > 0 ? Math.round(overflowPx * computeFluidPanT(segmentProgress)) : 0;
+  if (activeTemplateOverflowTracker && overflowPx > activeTemplateOverflowTracker.maxOverflowPx) {
+    activeTemplateOverflowTracker.maxOverflowPx = overflowPx;
+    activeTemplateOverflowTracker.panOffsetPx = panOffsetPx;
+  }
 
   return {
     ...baseResult,
@@ -1137,7 +1148,12 @@ export function drawMandatoryBottomWatermark(
   ctx.restore();
 }
 
+let forceUnitTemplateAlpha = false;
+
 function computeSegmentFadeAlpha(segmentProgress: number, isInitialFrame: boolean = false): number {
+  if (forceUnitTemplateAlpha) {
+    return 1.0;
+  }
   if (isInitialFrame && segmentProgress <= 0.02) {
     return 1.0;
   }
@@ -2466,6 +2482,7 @@ export function renderVideoBackgroundLayer(
     | 'isLightSurface'
     | 'bgSurfaceColor'
     | 'bgVideo'
+    | 'bgVideoFrameOverride'
     | 'bgImage'
     | 'bgSlideshowImages'
     | 'bgSlideshowTimingMode'
@@ -2533,6 +2550,7 @@ export function renderVideoBackgroundLayer(
     typeof document !== 'undefined' &&
     staticFullBgCache &&
     !videoEl &&
+    !opts.bgVideoFrameOverride &&
     validSlides.length < 2 &&
     singleFallbackImg &&
     singleFallbackImg.width > 0 &&
@@ -2632,7 +2650,35 @@ export function renderVideoBackgroundLayer(
   let hasDrawnVisualBg = false;
   let tonalGradingAlreadyBaked = false;
 
-  if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+  if (
+    opts.bgVideoFrameOverride &&
+    opts.bgVideoFrameOverride.width > 0 &&
+    opts.bgVideoFrameOverride.height > 0
+  ) {
+    try {
+      const ov = opts.bgVideoFrameOverride;
+      const rect = computeCoverDrawRect(ov.width, ov.height, width, height);
+      const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
+      const dw = rect.w * bleed;
+      const dh = rect.h * bleed;
+      const dx = rect.x - (dw - rect.w) / 2;
+      const dy = rect.y - (dh - rect.h) / 2;
+      ctx.save();
+      if (Math.abs(manualRotRad) > 0.0005) {
+        ctx.translate(width / 2, height / 2);
+        ctx.rotate(manualRotRad);
+        ctx.translate(-width / 2, -height / 2);
+      }
+      if (bgFilter.cssFilter !== 'none') applyBgFilter();
+      ctx.drawImage(ov.source, dx, dy, dw, dh);
+      if (bgFilter.cssFilter !== 'none') resetBgFilter();
+      ctx.restore();
+      hasDrawnVisualBg = true;
+    } catch {
+      ctx.restore();
+      resetBgFilter();
+    }
+  } else if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     try {
       const rect = computeCoverDrawRect(videoEl.videoWidth, videoEl.videoHeight, width, height);
       const bleed = (bgFilter.blurPx > 0.2 ? 1.04 : 1) * manualZoom * rotBleed;
@@ -2859,6 +2905,231 @@ const customOverlayWrapCache = new Map<
   { allLines: string[]; pages: ReturnType<typeof splitLongTextIntoTimedPages> | null }
 >();
 
+let nextLayoutUid = 1;
+const layoutUidMap =
+  typeof WeakMap !== 'undefined' ? new WeakMap<PrecomputedCanvasLayout, number>() : null;
+
+function getLayoutUid(layout: PrecomputedCanvasLayout): number {
+  if (!layoutUidMap) return 0;
+  let id = layoutUidMap.get(layout);
+  if (!id) {
+    id = nextLayoutUid++;
+    layoutUidMap.set(layout, id);
+  }
+  return id;
+}
+
+interface CachedScrollBlockEntry {
+  canvas: HTMLCanvasElement;
+  padTop: number;
+}
+const scrollBlockBitmapCache = new Map<string, CachedScrollBlockEntry>();
+const MAX_SCROLL_BLOCK_CACHE = 18;
+
+interface CachedSingleTemplateEntry {
+  canvas: HTMLCanvasElement;
+  overflowPx: number;
+  panOffsetPx: number;
+}
+const singleVerseTemplateCache = new Map<string, CachedSingleTemplateEntry>();
+const MAX_SINGLE_TEMPLATE_CACHE = 4;
+
+function buildTextStyleCacheSignature(
+  opts: VideoCanvasRenderOptions,
+  resScale: number,
+  hasMediaBg: boolean
+): string {
+  return [
+    opts.width,
+    opts.height,
+    resScale.toFixed(3),
+    opts.flowMode,
+    opts.isLightSurface ? 1 : 0,
+    hasMediaBg ? 1 : 0,
+    opts.textShadowBoost ? 1 : 0,
+    opts.bgBlackBackdrop ? 1 : 0,
+    opts.showArabic ? 1 : 0,
+    opts.showPhonetics ? 1 : 0,
+    opts.showFrench ? 1 : 0,
+    opts.textScale,
+    opts.arabicTextColor || '',
+    opts.phoneticsTextColor || '',
+    opts.frenchTextColor || '',
+    opts.textOutlineGlowEnabled ? 1 : 0,
+    opts.textOutlineColor || '',
+    opts.textOutlineWidth ?? '',
+    opts.textGlowIntensity ?? '',
+  ].join('|');
+}
+
+function drawScrollBlockPrimitives(
+  ctx: CanvasRenderingContext2D,
+  block: LaidOutVerseBlock,
+  baseY: number,
+  blockIndex: number,
+  totalBlocks: number,
+  opts: VideoCanvasRenderOptions,
+  resScale: number,
+  hasMediaBg: boolean
+): void {
+  const { width, height, isLightSurface } = opts;
+  const isLandscape = width > height;
+  const isStreamMushaf = opts.flowMode === 'stream';
+  const isDualRibbon = opts.flowMode === 'dual_ribbon';
+  const scrollArFont = isStreamMushaf
+    ? "'Scheherazade New', 'Amiri', 'Traditional Arabic', serif"
+    : "'Amiri', 'Traditional Arabic', serif";
+  const scrollFrFont = "'Plus Jakarta Sans', system-ui, sans-serif";
+  const horizontalPad = isLandscape ? Math.round(136 * resScale) : Math.round(56 * resScale);
+  const maxLineW = Math.max(200, width - horizontalPad * 2);
+
+  if (hasMediaBg || opts.textShadowBoost) {
+    const primaryColor = opts.arabicTextColor || opts.frenchTextColor || opts.phoneticsTextColor;
+    ctx.shadowColor = resolveLegibleShadowColor(
+      primaryColor,
+      isLightSurface,
+      opts.bgBlackBackdrop
+    );
+    ctx.shadowBlur = Math.min(10, Math.round((opts.textShadowBoost ? 8 : 5) * resScale));
+    ctx.shadowOffsetY = Math.round((opts.textShadowBoost ? 1.5 : 1) * resScale);
+  }
+
+  if (isDualRibbon && isLandscape) {
+    const padX = Math.round(92 * resScale);
+    const colGap = Math.round(40 * resScale);
+    const colW = (width - padX * 2 - colGap) / 2;
+    const leftCenterX = padX + colW / 2;
+    const rightCenterX = padX + colW + colGap + colW / 2;
+    const arW = Math.max(160, Math.round((colW - 12 * resScale) * 0.94));
+    const dividerX = Math.round(padX + colW + colGap / 2);
+
+    ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.22)' : 'rgba(251, 191, 36, 0.24)';
+    ctx.fillRect(
+      dividerX,
+      baseY + Math.round(16 * resScale),
+      Math.max(1, Math.round(1.2 * resScale)),
+      Math.max(24, block.height - Math.round(32 * resScale))
+    );
+
+    let arY = baseY + Math.round(28 * resScale);
+    for (const line of block.arLines) {
+      drawRtlTajweedLine(ctx, line, rightCenterX, arY, opts, block.arFontPx, 'center', undefined, arW, scrollArFont);
+      arY += block.arLineHeightPx;
+    }
+
+    let leftY = baseY + Math.round(28 * resScale);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (block.trLines.length > 0) {
+      ctx.font = `italic 400 ${block.trFontPx}px Georgia, serif`;
+      ctx.fillStyle = opts.phoneticsTextColor || (isLightSurface ? '#065F46' : '#CBD5E1');
+      for (const line of block.trLines) {
+        drawVerseLuminousText(ctx, line, leftCenterX, leftY, opts, resScale, block.trFontPx, arW);
+        leftY += block.trLineHeightPx;
+      }
+      leftY += Math.round(8 * resScale);
+    }
+    if (block.frLines.length > 0) {
+      ctx.font = `500 ${block.frFontPx}px ${scrollFrFont}`;
+      ctx.fillStyle = opts.frenchTextColor || (isLightSurface ? '#171717' : '#F1F5F9');
+      for (const line of block.frLines) {
+        drawVerseLuminousText(ctx, line, leftCenterX, leftY, opts, resScale, block.frFontPx, arW);
+        leftY += block.frLineHeightPx;
+      }
+    }
+    return;
+  }
+
+  let yCursor = baseY + Math.round(28 * resScale);
+  const centerX = width / 2;
+
+  if (isDualRibbon && !isLandscape) {
+    const trackAccentW = Math.max(2.5, Math.round(3 * resScale));
+    const leftTrackX = Math.round(horizontalPad * 0.56);
+    const rightTrackX = width - leftTrackX - trackAccentW;
+    const arBlockH = block.arLines.length > 0 ? block.arLines.length * block.arLineHeightPx : 0;
+    const trFrH =
+      (block.trLines.length > 0 ? block.trLines.length * block.trLineHeightPx : 0) +
+      (block.frLines.length > 0 ? block.frLines.length * block.frLineHeightPx : 0);
+
+    if (arBlockH > 0) {
+      ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.45)' : 'rgba(251, 191, 36, 0.52)';
+      ctx.fillRect(rightTrackX, yCursor - Math.round(block.arLineHeightPx * 0.35), trackAccentW, arBlockH * 0.88);
+    }
+    if (trFrH > 0) {
+      const trStartY = yCursor + arBlockH + (arBlockH > 0 ? Math.round(8 * resScale) : 0);
+      ctx.fillStyle = isLightSurface ? 'rgba(51, 65, 85, 0.38)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.fillRect(leftTrackX, trStartY - Math.round(block.frLineHeightPx * 0.3), trackAccentW, trFrH * 0.88);
+    }
+  }
+
+  for (const line of block.arLines) {
+    drawRtlTajweedLine(ctx, line, centerX, yCursor, opts, block.arFontPx, 'center', undefined, maxLineW, scrollArFont);
+    yCursor += block.arLineHeightPx;
+  }
+
+  if (block.arLines.length > 0 && (block.trLines.length > 0 || block.frLines.length > 0)) {
+    if (isStreamMushaf) {
+      const starY = yCursor - Math.round(block.arLineHeightPx * 0.22);
+      const wingW = Math.round(42 * resScale);
+      ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.28)' : 'rgba(251, 191, 36, 0.34)';
+      ctx.fillRect(centerX - Math.round(14 * resScale) - wingW, starY, wingW, Math.max(1, Math.round(1.1 * resScale)));
+      ctx.fillRect(centerX + Math.round(14 * resScale), starY, wingW, Math.max(1, Math.round(1.1 * resScale)));
+      drawRubElHizbStar(
+        ctx,
+        centerX,
+        starY,
+        Math.round(6.5 * resScale),
+        isLightSurface ? 'rgba(4, 120, 87, 0.62)' : 'rgba(251, 191, 36, 0.72)',
+        Math.max(1.2, Math.round(1.3 * resScale))
+      );
+    } else {
+      const ruleW = Math.round(90 * resScale);
+      const ruleY = yCursor - Math.round(block.arLineHeightPx * 0.25);
+      ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.2)' : 'rgba(251, 191, 36, 0.25)';
+      ctx.fillRect(centerX - ruleW / 2, ruleY, ruleW, Math.max(1, Math.round(1.2 * resScale)));
+    }
+    yCursor += Math.round(14 * resScale);
+  } else if (block.arLines.length > 0) {
+    yCursor += Math.round(14 * resScale);
+  }
+
+  if (block.trLines.length > 0) {
+    ctx.font = `italic 400 ${block.trFontPx}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = opts.phoneticsTextColor || (isLightSurface ? '#065F46' : '#CBD5E1');
+    for (const line of block.trLines) {
+      drawVerseLuminousText(ctx, line, centerX, yCursor, opts, resScale, block.trFontPx, maxLineW);
+      yCursor += block.trLineHeightPx;
+    }
+    yCursor += Math.round(10 * resScale);
+  }
+
+  if (block.frLines.length > 0) {
+    ctx.font = `500 ${block.frFontPx}px ${scrollFrFont}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = opts.frenchTextColor || (isLightSurface ? '#171717' : '#F1F5F9');
+    for (const line of block.frLines) {
+      drawVerseLuminousText(ctx, line, centerX, yCursor, opts, resScale, block.frFontPx, maxLineW);
+      yCursor += block.frLineHeightPx;
+    }
+  }
+
+  if (isStreamMushaf && blockIndex < totalBlocks - 1) {
+    const sepY = baseY + block.height + Math.round(18 * resScale);
+    drawRubElHizbStar(
+      ctx,
+      centerX,
+      sepY,
+      Math.round(7.5 * resScale),
+      isLightSurface ? 'rgba(4, 120, 87, 0.45)' : 'rgba(251, 191, 36, 0.55)',
+      Math.max(1.2, Math.round(1.3 * resScale))
+    );
+  }
+}
+
 export function renderVideoCanvasFrame(
   ctx: CanvasRenderingContext2D,
   layout: PrecomputedCanvasLayout,
@@ -2900,7 +3171,7 @@ export function renderVideoCanvasFrame(
             ? 44
             : 36) * resScale
     );
-  const hasMediaBg = Boolean(videoEl || opts.bgImage);
+  const hasMediaBg = Boolean(videoEl || opts.bgVideoFrameOverride || opts.bgImage);
   const canvasEls = normalizeCanvasElementsConfig(opts.canvasElements);
   const mainEl = resolveElementTranslationPx(canvasEls.main_text, width, height);
   const headerEl = resolveElementTranslationPx(canvasEls.header, width, height);
@@ -2908,6 +3179,8 @@ export function renderVideoCanvasFrame(
 
   const activeBlock = layout.blocks[activeIndex] || layout.blocks[0];
   const isInitialFrame = currentSec <= 0.05;
+  const layoutUid = getLayoutUid(layout);
+  const textStyleSig = buildTextStyleCacheSignature(opts, resScale, hasMediaBg);
 
   if (mainEl.visible) {
     ctx.save();
@@ -2928,42 +3201,125 @@ export function renderVideoCanvasFrame(
       ctx.clip();
     }
 
-  if (activeBlock && opts.flowMode === 'arabic_pure_khatt') {
-    renderArabicPureKhattTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'french_pure_poetry') {
-    renderFrenchPurePoetryTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'cinema_subtitles') {
-    renderCinemaSubtitlesTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'mushaf_split') {
-    renderMushafSplitTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'meditation_minimal') {
-    renderMeditationMinimalTemplate(ctx, activeBlock, segmentProgress, currentSec, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+  const renderStaticSingleVerseTemplate = (
+    targetCtx: CanvasRenderingContext2D,
+    block: LaidOutVerseBlock,
+    segProg: number
+  ) => {
+    if (opts.flowMode === 'arabic_pure_khatt') {
+      renderArabicPureKhattTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'french_pure_poetry') {
+      renderFrenchPurePoetryTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'cinema_subtitles') {
+      renderCinemaSubtitlesTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'mushaf_split') {
+      renderMushafSplitTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'meditation_minimal') {
+      renderMeditationMinimalTemplate(targetCtx, block, segProg, currentSec, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'editorial_magazine') {
+      renderEditorialMagazineTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'night_lantern') {
+      renderNightLanternTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'verse_ticker') {
+      renderVerseTickerTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'arabic_ruqaa_modern') {
+      renderArabicRuqaaModernTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'kufi_editorial') {
+      renderKufiEditorialTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'phonetics_focus') {
+      renderPhoneticsFocusTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    } else if (opts.flowMode === 'arabic_giant_whisper_fr') {
+      renderArabicGiantWhisperFrTemplate(targetCtx, block, segProg, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
+    }
+  };
+
+  const isSingleVerseStaticTemplate =
+    activeBlock &&
+    opts.flowMode !== 'karaoke_glow' &&
+    !isScrollFlow;
+
+  if (isSingleVerseStaticTemplate && activeBlock) {
+    let drewCachedSingle = false;
+    if (typeof document !== 'undefined') {
+      const clipH = Math.max(100, bottomSafeY - topSafeY);
+      const tplKey = `${layoutUid}|${activeIndex}|${textStyleSig}|${topSafeY}|${bottomSafeY}|${activeBlock.surahName || ''}`;
+      const existing = singleVerseTemplateCache.get(tplKey);
+      const alpha = computeSegmentFadeAlpha(segmentProgress, isInitialFrame);
+
+      if (existing) {
+        const expectedPan =
+          existing.overflowPx > 0
+            ? Math.round(existing.overflowPx * computeFluidPanT(segmentProgress))
+            : 0;
+        if (expectedPan === existing.panOffsetPx) {
+          // LRU touch
+          singleVerseTemplateCache.delete(tplKey);
+          singleVerseTemplateCache.set(tplKey, existing);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(existing.canvas, 0, topSafeY);
+          ctx.restore();
+          drewCachedSingle = true;
+        }
+      }
+
+      if (!drewCachedSingle) {
+        try {
+          let recycledCanvas: HTMLCanvasElement | undefined = existing?.canvas;
+          if (!recycledCanvas && singleVerseTemplateCache.size >= MAX_SINGLE_TEMPLATE_CACHE) {
+            const oldestKey = singleVerseTemplateCache.keys().next().value;
+            if (oldestKey) {
+              recycledCanvas = singleVerseTemplateCache.get(oldestKey)?.canvas;
+              singleVerseTemplateCache.delete(oldestKey);
+            }
+          }
+          const offCanvas = recycledCanvas || document.createElement('canvas');
+          if (offCanvas.width !== width) offCanvas.width = width;
+          if (offCanvas.height !== clipH) offCanvas.height = clipH;
+          const offCtx = offCanvas.getContext('2d');
+          if (offCtx) {
+            offCtx.clearRect(0, 0, width, clipH);
+            offCtx.save();
+            offCtx.translate(0, -topSafeY);
+            const tracker = { maxOverflowPx: 0, panOffsetPx: 0 };
+            activeTemplateOverflowTracker = tracker;
+            forceUnitTemplateAlpha = true;
+            try {
+              renderStaticSingleVerseTemplate(offCtx, activeBlock, segmentProgress);
+            } finally {
+              forceUnitTemplateAlpha = false;
+              activeTemplateOverflowTracker = null;
+            }
+            offCtx.restore();
+
+            singleVerseTemplateCache.set(tplKey, {
+              canvas: offCanvas,
+              overflowPx: tracker.maxOverflowPx,
+              panOffsetPx: tracker.panOffsetPx,
+            });
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(offCanvas, 0, topSafeY);
+            ctx.restore();
+            drewCachedSingle = true;
+          }
+        } catch {
+          forceUnitTemplateAlpha = false;
+          activeTemplateOverflowTracker = null;
+          drewCachedSingle = false;
+        }
+      }
+    }
+
+    if (!drewCachedSingle) {
+      renderStaticSingleVerseTemplate(ctx, activeBlock, segmentProgress);
+    }
   } else if (activeBlock && opts.flowMode === 'karaoke_glow') {
     renderKaraokeGlowTemplate(ctx, activeBlock, segmentProgress, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'editorial_magazine') {
-    renderEditorialMagazineTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'night_lantern') {
-    renderNightLanternTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'verse_ticker') {
-    renderVerseTickerTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'arabic_ruqaa_modern') {
-    renderArabicRuqaaModernTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'kufi_editorial') {
-    renderKufiEditorialTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'phonetics_focus') {
-    renderPhoneticsFocusTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
-  } else if (activeBlock && opts.flowMode === 'arabic_giant_whisper_fr') {
-    renderArabicGiantWhisperFrTemplate(ctx, activeBlock, segmentProgress, isInitialFrame, opts, resScale, topSafeY, bottomSafeY);
   } else {
     // Continuous frameless fluid scroll modes:
     // 'teleprompter', 'stream', 'dual_ribbon'
     const isStreamMushaf = opts.flowMode === 'stream';
-    const isDualRibbon = opts.flowMode === 'dual_ribbon';
-    const scrollArFont =
-      isStreamMushaf
-        ? "'Scheherazade New', 'Amiri', 'Traditional Arabic', serif"
-        : "'Amiri', 'Traditional Arabic', serif";
-    const scrollFrFont = "'Plus Jakarta Sans', system-ui, sans-serif";
 
     const scrollY = computeFluidScrollYForBlocks(
       layout.blocks,
@@ -2972,9 +3328,6 @@ export function renderVideoCanvasFrame(
       topSafeY,
       bottomSafeY
     );
-
-    const horizontalPad = isLandscape ? Math.round(136 * resScale) : Math.round(56 * resScale);
-    const maxLineW = Math.max(200, width - horizontalPad * 2);
 
     for (let i = 0; i < layout.blocks.length; i++) {
       const block = layout.blocks[i];
@@ -2996,156 +3349,78 @@ export function renderVideoCanvasFrame(
         alpha = isActive ? 1.0 : 0.64;
       }
 
-      ctx.save();
-      ctx.globalAlpha = alpha;
-
-      if (hasMediaBg || opts.textShadowBoost) {
-        const primaryColor = opts.arabicTextColor || opts.frenchTextColor || opts.phoneticsTextColor;
-        ctx.shadowColor = resolveLegibleShadowColor(
-          primaryColor,
-          isLightSurface,
-          opts.bgBlackBackdrop
-        );
-        ctx.shadowBlur = Math.min(10, Math.round((opts.textShadowBoost ? 8 : 5) * resScale));
-        ctx.shadowOffsetY = Math.round((opts.textShadowBoost ? 1.5 : 1) * resScale);
-      }
-
-      if (isDualRibbon && isLandscape) {
-        const padX = Math.round(92 * resScale);
-        const colGap = Math.round(40 * resScale);
-        const colW = (width - padX * 2 - colGap) / 2;
-        const leftCenterX = padX + colW / 2;
-        const rightCenterX = padX + colW + colGap + colW / 2;
-        const arW = Math.max(160, Math.round((colW - 12 * resScale) * 0.94));
-        const dividerX = Math.round(padX + colW + colGap / 2);
-
-        ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.22)' : 'rgba(251, 191, 36, 0.24)';
-        ctx.fillRect(dividerX, screenY + Math.round(16 * resScale), Math.max(1, Math.round(1.2 * resScale)), Math.max(24, block.height - Math.round(32 * resScale)));
-
-        let arY = screenY + Math.round(28 * resScale);
-        for (const line of block.arLines) {
-          drawRtlTajweedLine(ctx, line, rightCenterX, arY, opts, block.arFontPx, 'center', undefined, arW, scrollArFont);
-          arY += block.arLineHeightPx;
-        }
-
-        let leftY = screenY + Math.round(28 * resScale);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        if (block.trLines.length > 0) {
-          ctx.font = `italic 400 ${block.trFontPx}px Georgia, serif`;
-          ctx.fillStyle =
-            opts.phoneticsTextColor || (isLightSurface ? '#065F46' : '#CBD5E1');
-          for (const line of block.trLines) {
-            drawVerseLuminousText(ctx, line, leftCenterX, leftY, opts, resScale, block.trFontPx, arW);
-            leftY += block.trLineHeightPx;
-          }
-          leftY += Math.round(8 * resScale);
-        }
-        if (block.frLines.length > 0) {
-          ctx.font = `500 ${block.frFontPx}px ${scrollFrFont}`;
-          ctx.fillStyle =
-            opts.frenchTextColor || (isLightSurface ? '#171717' : '#F1F5F9');
-          for (const line of block.frLines) {
-            drawVerseLuminousText(ctx, line, leftCenterX, leftY, opts, resScale, block.frFontPx, arW);
-            leftY += block.frLineHeightPx;
-          }
-        }
-      } else {
-        let yCursor = screenY + Math.round(28 * resScale);
-        const centerX = width / 2;
-
-        if (isDualRibbon && !isLandscape) {
-          const trackAccentW = Math.max(2.5, Math.round(3 * resScale));
-          const leftTrackX = Math.round(horizontalPad * 0.56);
-          const rightTrackX = width - leftTrackX - trackAccentW;
-          const arBlockH = block.arLines.length > 0 ? block.arLines.length * block.arLineHeightPx : 0;
-          const trFrH =
-            (block.trLines.length > 0 ? block.trLines.length * block.trLineHeightPx : 0) +
-            (block.frLines.length > 0 ? block.frLines.length * block.frLineHeightPx : 0);
-
-          if (arBlockH > 0) {
-            ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.45)' : 'rgba(251, 191, 36, 0.52)';
-            ctx.fillRect(rightTrackX, yCursor - Math.round(block.arLineHeightPx * 0.35), trackAccentW, arBlockH * 0.88);
-          }
-          if (trFrH > 0) {
-            const trStartY = yCursor + arBlockH + (arBlockH > 0 ? Math.round(8 * resScale) : 0);
-            ctx.fillStyle = isLightSurface ? 'rgba(51, 65, 85, 0.38)' : 'rgba(148, 163, 184, 0.45)';
-            ctx.fillRect(leftTrackX, trStartY - Math.round(block.frLineHeightPx * 0.3), trackAccentW, trFrH * 0.88);
-          }
-        }
-
-        for (const line of block.arLines) {
-          drawRtlTajweedLine(ctx, line, centerX, yCursor, opts, block.arFontPx, 'center', undefined, maxLineW, scrollArFont);
-          yCursor += block.arLineHeightPx;
-        }
-
-        if (block.arLines.length > 0 && (block.trLines.length > 0 || block.frLines.length > 0)) {
-          if (isStreamMushaf) {
-            const starY = yCursor - Math.round(block.arLineHeightPx * 0.22);
-            const wingW = Math.round(42 * resScale);
-            ctx.fillStyle = isLightSurface ? 'rgba(4, 120, 87, 0.28)' : 'rgba(251, 191, 36, 0.34)';
-            ctx.fillRect(centerX - Math.round(14 * resScale) - wingW, starY, wingW, Math.max(1, Math.round(1.1 * resScale)));
-            ctx.fillRect(centerX + Math.round(14 * resScale), starY, wingW, Math.max(1, Math.round(1.1 * resScale)));
-            drawRubElHizbStar(
-              ctx,
-              centerX,
-              starY,
-              Math.round(6.5 * resScale),
-              isLightSurface ? 'rgba(4, 120, 87, 0.62)' : 'rgba(251, 191, 36, 0.72)',
-              Math.max(1.2, Math.round(1.3 * resScale))
+      let drewCachedBlock = false;
+      if (typeof document !== 'undefined') {
+        const isLastBlock = i === layout.blocks.length - 1 ? 1 : 0;
+        const blockCacheKey = `${layoutUid}|${i}|${isLastBlock}|${textStyleSig}`;
+        const existing = scrollBlockBitmapCache.get(blockCacheKey);
+        if (existing) {
+          scrollBlockBitmapCache.delete(blockCacheKey);
+          scrollBlockBitmapCache.set(blockCacheKey, existing);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(existing.canvas, 0, screenY - existing.padTop);
+          ctx.restore();
+          drewCachedBlock = true;
+        } else {
+          try {
+            const padTop = Math.round(
+              Math.max(48 * resScale, block.arLineHeightPx * 0.75 + 24 * resScale)
             );
-          } else {
-            const ruleW = Math.round(90 * resScale);
-            const ruleY = yCursor - Math.round(block.arLineHeightPx * 0.25);
-            ctx.fillStyle = isLightSurface
-              ? 'rgba(4, 120, 87, 0.2)'
-              : 'rgba(251, 191, 36, 0.25)';
-            ctx.fillRect(centerX - ruleW / 2, ruleY, ruleW, Math.max(1, Math.round(1.2 * resScale)));
+            const padBottom = Math.round(56 * resScale);
+            const targetH = Math.max(64, Math.ceil(block.height + padTop + padBottom));
+            let recycledCanvas: HTMLCanvasElement | undefined;
+            if (scrollBlockBitmapCache.size >= MAX_SCROLL_BLOCK_CACHE) {
+              const oldestKey = scrollBlockBitmapCache.keys().next().value;
+              if (oldestKey) {
+                recycledCanvas = scrollBlockBitmapCache.get(oldestKey)?.canvas;
+                scrollBlockBitmapCache.delete(oldestKey);
+              }
+            }
+            const bCanvas = recycledCanvas || document.createElement('canvas');
+            if (bCanvas.width !== width) bCanvas.width = width;
+            if (bCanvas.height !== targetH) bCanvas.height = targetH;
+            const bCtx = bCanvas.getContext('2d');
+            if (bCtx) {
+              bCtx.clearRect(0, 0, width, targetH);
+              drawScrollBlockPrimitives(
+                bCtx,
+                block,
+                padTop,
+                i,
+                layout.blocks.length,
+                opts,
+                resScale,
+                hasMediaBg
+              );
+              scrollBlockBitmapCache.set(blockCacheKey, { canvas: bCanvas, padTop });
+              ctx.save();
+              ctx.globalAlpha = alpha;
+              ctx.drawImage(bCanvas, 0, screenY - padTop);
+              ctx.restore();
+              drewCachedBlock = true;
+            }
+          } catch {
+            drewCachedBlock = false;
           }
-          yCursor += Math.round(14 * resScale);
-        } else if (block.arLines.length > 0) {
-          yCursor += Math.round(14 * resScale);
-        }
-
-        if (block.trLines.length > 0) {
-          ctx.font = `italic 400 ${block.trFontPx}px Georgia, serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle =
-            opts.phoneticsTextColor || (isLightSurface ? '#065F46' : '#CBD5E1');
-          for (const line of block.trLines) {
-            drawVerseLuminousText(ctx, line, centerX, yCursor, opts, resScale, block.trFontPx, maxLineW);
-            yCursor += block.trLineHeightPx;
-          }
-          yCursor += Math.round(10 * resScale);
-        }
-
-        if (block.frLines.length > 0) {
-          ctx.font = `500 ${block.frFontPx}px ${scrollFrFont}`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle =
-            opts.frenchTextColor || (isLightSurface ? '#171717' : '#F1F5F9');
-          for (const line of block.frLines) {
-            drawVerseLuminousText(ctx, line, centerX, yCursor, opts, resScale, block.frFontPx, maxLineW);
-            yCursor += block.frLineHeightPx;
-          }
-        }
-
-        if (isStreamMushaf && i < layout.blocks.length - 1) {
-          const sepY = screenY + block.height + Math.round(18 * resScale);
-          drawRubElHizbStar(
-            ctx,
-            centerX,
-            sepY,
-            Math.round(7.5 * resScale),
-            isLightSurface ? 'rgba(4, 120, 87, 0.45)' : 'rgba(251, 191, 36, 0.55)',
-            Math.max(1.2, Math.round(1.3 * resScale))
-          );
         }
       }
 
-      ctx.restore();
+      if (!drewCachedBlock) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawScrollBlockPrimitives(
+          ctx,
+          block,
+          screenY,
+          i,
+          layout.blocks.length,
+          opts,
+          resScale,
+          hasMediaBg
+        );
+        ctx.restore();
+      }
     }
 
     if (!hasMediaBg && typeof ctx.createLinearGradient === 'function') {

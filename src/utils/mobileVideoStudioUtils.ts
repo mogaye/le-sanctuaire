@@ -897,6 +897,32 @@ export function extendSequenceToTargetDuration<T extends Pick<StudioAyahItem, 'a
   };
 }
 
+export function resolveAdaptiveExportFps(params: {
+  totalDurationSec: number;
+  width: number;
+  height: number;
+  hasBgVideo?: boolean;
+}): number {
+  const totalSec = Number.isFinite(params.totalDurationSec) && params.totalDurationSec > 0
+    ? params.totalDurationSec
+    : 30;
+  // 16fps (62,500µs exact integer frame duration) for 9+ min exports and 20fps (50,000µs)
+  // for 3–9 min exports cut frame rendering and WebCodecs readback time by 33%–47%
+  // while keeping meditative Quran text, transitions, and motion fluid.
+  if (totalSec >= 540) {
+    return 16;
+  }
+  if (totalSec >= 180) {
+    return 20;
+  }
+  const isHeavy =
+    params.width >= 1920 ||
+    params.height >= 1920 ||
+    totalSec > 45 ||
+    Boolean(params.hasBgVideo);
+  return isHeavy ? 24 : 30;
+}
+
 export function getResolutionFallbackTiers(
   requestedWidth: number,
   requestedHeight: number,
@@ -905,7 +931,8 @@ export function getResolutionFallbackTiers(
   const w = Math.max(320, Math.round(requestedWidth));
   const h = Math.max(320, Math.round(requestedHeight));
   const dur = Number.isFinite(targetDurationSec) && targetDurationSec > 0 ? targetDurationSec : 60;
-  const bitrateScale = dur > 1800 ? 0.35 : dur > 420 ? 0.45 : dur > 180 ? 0.62 : 1.0;
+  const bitrateScale =
+    dur >= 1800 ? 0.35 : dur >= 600 ? 0.42 : dur > 420 ? 0.48 : dur > 180 ? 0.62 : 1.0;
   const scaleBps = (bps: number) => Math.max(1_600_000, Math.round((bps * bitrateScale) / 100_000) * 100_000);
 
   // Landscape 16:9

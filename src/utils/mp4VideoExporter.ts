@@ -5,6 +5,7 @@ import {
   computeRecordingClockState,
   computeVideoSeekTime,
   getResolutionFallbackTiers,
+  resolveAdaptiveExportFps,
   selectPreferredVideoMimeType,
 } from './mobileVideoStudioUtils';
 import {
@@ -346,17 +347,46 @@ async function renderTimelineOfflineAudio(
 
 
 async function resolveSupportedAacConfig(
-  sampleRate: number,
+  preferredSampleRate: number,
   numberOfChannels: number
 ): Promise<AudioEncoderConfig | null> {
   if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') {
     return null;
   }
-  for (const bitrate of [192_000, 128_000]) {
+  const sampleRates =
+    preferredSampleRate === 44100 ? [44100, 48000] : [preferredSampleRate, 44100];
+  for (const sampleRate of sampleRates) {
+    for (const bitrate of [128_000, 192_000]) {
+      try {
+        const candidate: AudioEncoderConfig = {
+          codec: 'mp4a.40.2',
+          sampleRate,
+          numberOfChannels,
+          bitrate,
+        };
+        const support = await AudioEncoder.isConfigSupported(candidate);
+        if (support.supported) {
+          return support.config || candidate;
+        }
+      } catch {
+        // unsupported
+      }
+    }
+  }
+  return null;
+}
+
+async function resolveSupportedOpusConfig(
+  numberOfChannels: number
+): Promise<AudioEncoderConfig | null> {
+  if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') {
+    return null;
+  }
+  for (const bitrate of [128_000, 96_000]) {
     try {
       const candidate: AudioEncoderConfig = {
-        codec: 'mp4a.40.2',
-        sampleRate,
+        codec: 'opus',
+        sampleRate: 48000,
         numberOfChannels,
         bitrate,
       };
@@ -403,7 +433,7 @@ async function muxVideoBlobWithOfflineAudio(
   extraAudioTracks?: SerializedExtraAudioTrack[]
 ): Promise<Uint8Array | null> {
   const durSec = timeline.totalDurationSec;
-  const offlineRate = durSec > 900 ? 24000 : durSec > 180 ? 44100 : 48000;
+  const offlineRate = durSec >= 300 ? 24000 : durSec > 180 ? 44100 : 48000;
   const offlineChannels = durSec > 180 ? 1 : 2;
   const renderedAudio = await renderTimelineOfflineAudio(
     decodedBuffers,
@@ -427,7 +457,7 @@ async function muxVideoBlobWithOfflineAudio(
     { type: 'application/octet-stream' }
   );
 
-  const fetchTimeoutMs = Math.max(45_000, Math.min(300_000, Math.round(durSec * 3000)));
+  const fetchTimeoutMs = Math.max(45_000, Math.min(600_000, Math.round(durSec * 3000)));
   const resp = await fetchWithTimeoutAndRetry(
     '/api/video/mux-mp4',
     {
@@ -450,12 +480,17 @@ async function muxVideoBlobWithOfflineAudio(
   return new Uint8Array(outBuf);
 }
 
-async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): Promise<void> {
+async function seekVideoToTime(
+  videoEl: HTMLVideoElement,
+  targetTime: number,
+  skipThresholdSec: number = 0.032,
+  maxWaitMs: number = 75
+): Promise<void> {
   const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 0;
   if (duration <= 0) return;
   const wrapped = computeVideoSeekTime(targetTime, duration);
   if (
-    Math.abs(videoEl.currentTime - wrapped) < 0.032 &&
+    Math.abs(videoEl.currentTime - wrapped) < skipThresholdSec &&
     videoEl.readyState >= 2 &&
     !videoEl.seeking
   ) {
@@ -474,7 +509,7 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
     const onSeeked = () => {
       finish();
     };
-    const timer = setTimeout(finish, 75);
+    const timer = setTimeout(finish, maxWaitMs);
     videoEl.addEventListener('seeked', onSeeked, { once: true });
     try {
       videoEl.currentTime = wrapped;
@@ -482,6 +517,85 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
       finish();
     }
   });
+}
+
+interface LoopingBgVideoCache {
+  durationSec: number;
+  frames: Blob[];
+}
+
+async function prepareLoopingBgVideoCache(
+  videoEl: HTMLVideoElement,
+  exportFps: number,
+  totalSec: number,
+  targetW: number,
+  targetH: number,
+  abortSignal: AbortSignal,
+  onProgress: (pct: number, elapsedSec: number, statusText: string) => void
+): Promise<LoopingBgVideoCache | null> {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
+    return null;
+  }
+  const dur = Number.isFinite(videoEl.duration) ? videoEl.duration : 0;
+  const srcW = videoEl.videoWidth || 0;
+  const srcH = videoEl.videoHeight || 0;
+  // Pre-capture short looping background videos so a 15-min export never executes 14,000+ seeks
+  if (dur <= 0.25 || dur > 22 || totalSec < dur * 1.5 || srcW <= 0 || srcH <= 0) {
+    return null;
+  }
+
+  const bgSampleFps = Math.min(exportFps, dur <= 8 ? 12 : dur <= 14 ? 10 : 8);
+  const frameCount = Math.min(140, Math.max(8, Math.round(dur * bgSampleFps)));
+  const maxLongEdge = Math.min(1280, Math.max(targetW, targetH));
+  const scale = Math.min(1, maxLongEdge / Math.max(srcW, srcH));
+  const capW = Math.max(64, Math.round((srcW * scale) / 2) * 2);
+  const capH = Math.max(64, Math.round((srcH * scale) / 2) * 2);
+
+  const capCanvas = document.createElement('canvas');
+  capCanvas.width = capW;
+  capCanvas.height = capH;
+  const capCtx = capCanvas.getContext('2d');
+  if (!capCtx) return null;
+
+  try {
+    videoEl.pause();
+  } catch {}
+
+  const frames: Blob[] = [];
+  for (let i = 0; i < frameCount; i++) {
+    if (abortSignal.aborted) return null;
+    const t = Math.min(dur - 0.04, (i / frameCount) * dur);
+    await seekVideoToTime(videoEl, t, 0.015, 160);
+    if (abortSignal.aborted) return null;
+    try {
+      capCtx.drawImage(videoEl, 0, 0, capW, capH);
+      const blob = await new Promise<Blob | null>((resolve) => {
+        try {
+          capCanvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9);
+        } catch {
+          resolve(null);
+        }
+      });
+      if (!blob || blob.size < 64) {
+        return null;
+      }
+      frames.push(blob);
+    } catch {
+      // Cross-origin tainted video cannot be read into Blob; fall back to direct seek path
+      return null;
+    }
+    if (i % 12 === 0 || i === frameCount - 1) {
+      const prepPct = 21 + Math.round(((i + 1) / frameCount) * 3);
+      onProgress(
+        Math.min(24, prepPct),
+        0,
+        `Préparation de l’arrière-plan vidéo (${Math.round(((i + 1) / frameCount) * 100)}%)...`
+      );
+      await yieldViaMessageChannel();
+    }
+  }
+
+  return frames.length === frameCount ? { durationSec: dur, frames } : null;
 }
 
 async function waitForEncoderSlot(
@@ -640,20 +754,31 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
     return null;
   }
   const totalSec = Math.max(1.5, params.timeline.totalDurationSec);
-  const isHeavyOrLongExport =
-    params.renderOpts.width >= 1920 ||
-    params.renderOpts.height >= 1920 ||
-    totalSec > 45 ||
-    Boolean(params.renderOpts.bgVideo);
-  const fps = isHeavyOrLongExport ? 24 : 30;
+  const fps = resolveAdaptiveExportFps({
+    totalDurationSec: totalSec,
+    width: params.renderOpts.width,
+    height: params.renderOpts.height,
+    hasBgVideo: Boolean(params.renderOpts.bgVideo),
+  });
 
-  const preferMonoAac = totalSec > 600;
+  const preferMonoAac = totalSec >= 300;
   const aacConfig =
     (preferMonoAac ? await resolveSupportedAacConfig(48000, 1) : null) ||
     (await resolveSupportedAacConfig(48000, 2));
 
   const serverMuxAvailable = await canServerMuxMp4(params.abortSignal);
   if (params.abortSignal.aborted) return null;
+
+  const opusConfig =
+    !aacConfig && !serverMuxAvailable
+      ? await resolveSupportedOpusConfig(preferMonoAac ? 1 : 2)
+      : null;
+  const clientAudioConfig = aacConfig || opusConfig;
+  const clientAudioMuxCodec: 'aac' | 'opus' | null = aacConfig
+    ? 'aac'
+    : opusConfig
+    ? 'opus'
+    : null;
 
   const candidates = await resolveSupportedVideoCandidates(
     params.renderOpts.width,
@@ -665,23 +790,23 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
   if (candidates.length === 0) return null;
 
   const usableCandidates = candidates.filter(
-    (c) => (!c.requiresServerH264Transcode && Boolean(aacConfig)) || serverMuxAvailable
+    (c) => (!c.requiresServerH264Transcode && Boolean(clientAudioConfig)) || serverMuxAvailable
   );
   if (usableCandidates.length === 0) {
     return null;
   }
 
   const audioSampleRate =
-    aacConfig && !usableCandidates[0].requiresServerH264Transcode
-      ? aacConfig.sampleRate || 48000
-      : totalSec > 900
+    clientAudioConfig && !usableCandidates[0].requiresServerH264Transcode
+      ? clientAudioConfig.sampleRate || 48000
+      : totalSec >= 300
       ? 24000
       : totalSec > 180
       ? 44100
       : 48000;
   const audioChannels =
-    aacConfig && !usableCandidates[0].requiresServerH264Transcode
-      ? aacConfig.numberOfChannels || 2
+    clientAudioConfig && !usableCandidates[0].requiresServerH264Transcode
+      ? clientAudioConfig.numberOfChannels || 2
       : totalSec > 180
       ? 1
       : 2;
@@ -696,6 +821,19 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
   );
   if (params.abortSignal.aborted) return null;
   params.onProgress(22, 0, 'Encodage des images MP4...');
+
+  const bgVideoCache = params.renderOpts.bgVideo
+    ? await prepareLoopingBgVideoCache(
+        params.renderOpts.bgVideo,
+        fps,
+        totalSec,
+        usableCandidates[0].encodeWidth,
+        usableCandidates[0].encodeHeight,
+        params.abortSignal,
+        params.onProgress
+      )
+    : null;
+  if (params.abortSignal.aborted) return null;
 
   const totalFrames = Math.max(1, Math.ceil(totalSec * fps));
   const frameDurationUs = Math.round(1_000_000 / fps);
@@ -748,7 +886,8 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
         }
       }
 
-      const useClientAudio = Boolean(aacConfig) && !requiresServerH264Transcode;
+      const useClientAudio =
+        Boolean(clientAudioConfig && clientAudioMuxCodec) && !requiresServerH264Transcode;
       const target = new ArrayBufferTarget();
       const muxer = new Muxer({
         target,
@@ -757,13 +896,14 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           width: encodeWidth,
           height: encodeHeight,
         },
-        audio: useClientAudio
-          ? {
-              codec: 'aac',
-              numberOfChannels: renderedAudio.numberOfChannels,
-              sampleRate: renderedAudio.sampleRate,
-            }
-          : undefined,
+        audio:
+          useClientAudio && clientAudioMuxCodec
+            ? {
+                codec: clientAudioMuxCodec,
+                numberOfChannels: renderedAudio.numberOfChannels,
+                sampleRate: renderedAudio.sampleRate,
+              }
+            : undefined,
         fastStart: 'in-memory',
       });
 
@@ -790,10 +930,11 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
         } catch {}
       }
 
+      let activeBgBitmap: { idx: number; bitmap: ImageBitmap } | null = null;
       try {
         videoEncoder.configure(videoConfig);
 
-        if (useClientAudio && aacConfig) {
+        if (useClientAudio && clientAudioConfig) {
           audioEncoder = new AudioEncoder({
             output: (chunk, meta) => {
               lastAudioOutputAt = Date.now();
@@ -803,7 +944,7 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
               encoderError = err instanceof Error ? err : new Error(String(err));
             },
           });
-          audioEncoder.configure(aacConfig);
+          audioEncoder.configure(clientAudioConfig);
 
           const sampleRate = renderedAudio.sampleRate;
           const numChannels = renderedAudio.numberOfChannels;
@@ -853,29 +994,65 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
         }
 
         const isUhdEncode = encodeWidth >= 2160 || encodeHeight >= 2160;
-        const maxVideoQueue = isUhdEncode ? 4 : 10;
+        const maxVideoQueue = isUhdEncode ? 5 : 14;
+        const encodeLoopStartedAt = Date.now();
         let firstEncodeAt = 0;
         let lastYieldAt = Date.now();
         let lastProgressEmitAt = 0;
         lastChunkAdvanceAt = Date.now();
 
+        const bgSeekThreshold = totalSec >= 180 ? 0.06 : 0.032;
+        const bgSeekMaxWait = totalSec >= 180 ? 45 : 75;
+
         for (let f = 0; f < totalFrames; f++) {
           if (params.abortSignal.aborted || encoderError || videoEncoder.state === 'closed') break;
           const tSec = f / fps;
+          let frameRenderOpts = effectiveRenderOpts;
 
-          if (effectiveRenderOpts.bgVideo) {
-            await seekVideoToTime(effectiveRenderOpts.bgVideo, tSec);
+          if (bgVideoCache) {
+            const wrapped = computeVideoSeekTime(tSec, bgVideoCache.durationSec);
+            const idx = Math.min(
+              bgVideoCache.frames.length - 1,
+              Math.max(0, Math.floor((wrapped / bgVideoCache.durationSec) * bgVideoCache.frames.length))
+            );
+            if (!activeBgBitmap || activeBgBitmap.idx !== idx) {
+              if (activeBgBitmap) {
+                try {
+                  activeBgBitmap.bitmap.close();
+                } catch {}
+                activeBgBitmap = null;
+              }
+              const decodedBmp = await createImageBitmap(bgVideoCache.frames[idx]);
+              activeBgBitmap = { idx, bitmap: decodedBmp };
+            }
+            frameRenderOpts = {
+              ...effectiveRenderOpts,
+              bgVideo: null,
+              bgVideoFrameOverride: {
+                source: activeBgBitmap.bitmap,
+                width: activeBgBitmap.bitmap.width,
+                height: activeBgBitmap.bitmap.height,
+              },
+            };
+          } else if (effectiveRenderOpts.bgVideo) {
+            const bgTargetTime = totalSec >= 180 ? Math.round(tSec * 12) / 12 : tSec;
+            await seekVideoToTime(
+              effectiveRenderOpts.bgVideo,
+              bgTargetTime,
+              bgSeekThreshold,
+              bgSeekMaxWait
+            );
           }
 
           if (params.renderFrameFn) {
-            params.renderFrameFn(params.canvasCtx, tSec, effectiveRenderOpts);
+            params.renderFrameFn(params.canvasCtx, tSec, frameRenderOpts);
           } else {
             renderVideoCanvasFrame(
               params.canvasCtx,
               effectiveLayout,
               params.timeline,
               tSec,
-              effectiveRenderOpts
+              frameRenderOpts
             );
           }
 
@@ -911,14 +1088,27 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           const nowMs = Date.now();
           if (f === 0 || f === totalFrames - 1 || nowMs - lastProgressEmitAt >= 250) {
             lastProgressEmitAt = nowMs;
+            const framePct = Math.round(((f + 1) / totalFrames) * 100);
             const pct = 25 + Math.round(((f + 1) / totalFrames) * 65);
+            const elapsedWallSec = (nowMs - encodeLoopStartedAt) / 1000;
+            let etaSuffix = '';
+            if (elapsedWallSec >= 4 && f > 12 && f < totalFrames - 1) {
+              const remainSec = Math.max(
+                1,
+                Math.round((elapsedWallSec / (f + 1)) * (totalFrames - (f + 1)))
+              );
+              etaSuffix =
+                remainSec >= 60
+                  ? ` (~${Math.ceil(remainSec / 60)} min)`
+                  : ` (~${remainSec} s)`;
+            }
             params.onProgress(
               Math.min(90, pct),
               tSec,
-              `Génération MP4 (${encodeWidth}×${encodeHeight}) ${Math.round(((f + 1) / totalFrames) * 100)}%...`
+              `Génération MP4 (${encodeWidth}×${encodeHeight}) ${framePct}%${etaSuffix}...`
             );
           }
-          if (nowMs - lastYieldAt >= 16) {
+          if (nowMs - lastYieldAt >= 48) {
             lastYieldAt = Date.now();
             await yieldViaMessageChannel();
           }
@@ -972,7 +1162,7 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           { type: 'application/octet-stream' }
         );
 
-        const muxTimeoutMs = Math.max(45_000, Math.min(300_000, Math.round(totalSec * 3000)));
+        const muxTimeoutMs = Math.max(45_000, Math.min(600_000, Math.round(totalSec * 3000)));
         const resp = await fetchWithTimeoutAndRetry(
           '/api/video/mux-mp4',
           {
@@ -1012,6 +1202,12 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           err
         );
       } finally {
+        if (activeBgBitmap) {
+          try {
+            activeBgBitmap.bitmap.close();
+          } catch {}
+          activeBgBitmap = null;
+        }
         videoEncoder.ondequeue = null;
         try {
           if (videoEncoder.state !== 'closed') {
@@ -1090,7 +1286,10 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     renderVideoCanvasFrame(canvasCtx, effectiveLayout, timeline, 0, renderOpts);
   }
 
-  const videoStream: MediaStream = (canvas as any).captureStream(30);
+  const totalSec = Math.max(2, timeline.totalDurationSec);
+  const isLongVideo = totalSec > 180;
+  const captureFps = totalSec >= 540 ? 16 : isLongVideo ? 20 : 30;
+  const videoStream: MediaStream = (canvas as any).captureStream(captureFps);
   const videoTrack = videoStream.getVideoTracks()[0] as
     | (MediaStreamTrack & { requestFrame?: () => void })
     | undefined;
@@ -1117,8 +1316,6 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     MediaRecorder.isTypeSupported(m)
   );
 
-  const totalSec = Math.max(2, timeline.totalDurationSec);
-  const isLongVideo = totalSec > 180;
   const pixelCount = renderOpts.width * renderOpts.height;
   const isUhd = pixelCount >= 3_800_000;
   const isSd = pixelCount <= 500_000;
@@ -1477,7 +1674,7 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
 
   // Convert WebM capture to H.264 + AAC MP4 via server FFmpeg
   params.onProgress(92, totalSec, 'Conversion en MP4 H.264 + AAC haute qualité...');
-  const convTimeoutMs = Math.max(45_000, Math.min(300_000, Math.round(totalSec * 3500)));
+  const convTimeoutMs = Math.max(45_000, Math.min(600_000, Math.round(totalSec * 3500)));
   const convRes = await fetchWithTimeoutAndRetry(
     '/api/video/convert-mp4',
     {
