@@ -32,6 +32,7 @@ import { GuestAccountReminderToast } from './components/GuestAccountReminderToas
 import { AdhanAlertModal } from './components/AdhanAlertModal';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
 import { MobileVerseVideoStudio } from './components/MobileVerseVideoStudio';
+import { StudioVideosHubModal } from './components/StudioVideosHubModal';
 import { VideoPlansModal } from './components/VideoPlansModal';
 import { ReportIssueModal } from './components/ReportIssueModal';
 import {
@@ -214,6 +215,7 @@ export default function App() {
   const [isPrayerSettingsOpen, setIsPrayerSettingsOpen] = useState<boolean>(false);
   const [isDonationOpen, setIsDonationOpen] = useState<boolean>(false);
   const [isAdhanModalOpen, setIsAdhanModalOpen] = useState<boolean>(false);
+  const [isVideoStudioHubOpen, setIsVideoStudioHubOpen] = useState<boolean>(false);
   const [isVideoStudioOpen, setIsVideoStudioOpen] = useState<boolean>(false);
   const [isVideoPlansOpen, setIsVideoPlansOpen] = useState<boolean>(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
@@ -236,6 +238,7 @@ export default function App() {
     isPrayerSettingsOpen,
     isDonationOpen,
     isAdhanModalOpen,
+    isVideoStudioHubOpen,
     isVideoStudioOpen,
     isVideoPlansOpen,
     isReportModalOpen,
@@ -253,6 +256,7 @@ export default function App() {
       isPrayerSettingsOpen,
       isDonationOpen,
       isAdhanModalOpen,
+      isVideoStudioHubOpen,
       isVideoStudioOpen,
       isVideoPlansOpen,
       isReportModalOpen,
@@ -268,6 +272,7 @@ export default function App() {
     isPrayerSettingsOpen,
     isDonationOpen,
     isAdhanModalOpen,
+    isVideoStudioHubOpen,
     isVideoStudioOpen,
     isVideoPlansOpen,
     isReportModalOpen,
@@ -294,6 +299,7 @@ export default function App() {
             isPrayerSettingsOpen ||
             isDonationOpen ||
             isAdhanModalOpen ||
+            isVideoStudioHubOpen ||
             isVideoStudioOpen ||
             isVideoPlansOpen ||
             isReportModalOpen ||
@@ -314,6 +320,7 @@ export default function App() {
     isPrayerSettingsOpen,
     isDonationOpen,
     isAdhanModalOpen,
+    isVideoStudioHubOpen,
     isVideoStudioOpen,
     isVideoPlansOpen,
     isReportModalOpen,
@@ -353,6 +360,11 @@ export default function App() {
       }
       if (s.isVideoStudioOpen) {
         setIsVideoStudioOpen(false);
+        return true;
+      }
+      if (s.isVideoStudioHubOpen) {
+        setIsVideoStudioHubOpen(false);
+        window.dispatchEvent(new Event('sanctuaire-studio-hub-closed'));
         return true;
       }
       if (s.isAdhanModalOpen) {
@@ -1145,7 +1157,7 @@ export default function App() {
             currentUser={currentUser}
             isDarkMode={isDarkMode}
             onNavigateHome={() => setCurrentView('home')}
-            onOpenVideoStudio={() => setIsVideoStudioOpen(true)}
+            onOpenVideoStudio={() => setIsVideoStudioHubOpen(true)}
           />
         );
 
@@ -1191,7 +1203,7 @@ export default function App() {
               isDarkMode={isDarkMode}
               onToggleDarkMode={handleToggleDarkMode}
               subscriptionStatus={subscriptionStatus}
-              onOpenVideoStudio={() => setIsVideoStudioOpen(true)}
+              onOpenVideoStudio={() => setIsVideoStudioHubOpen(true)}
               onOpenVideoPlans={() => setIsVideoPlansOpen(true)}
               onOpenAdminDashboard={() => setCurrentView('admin')}
               onOpenReportModal={() => setIsReportModalOpen(true)}
@@ -1260,7 +1272,7 @@ export default function App() {
                   onGoToHome={handleAccederAuSite}
                   onOpenPrayerSettings={() => setIsPrayerSettingsOpen(true)}
                   onOpenAdminDashboard={() => setCurrentView('admin')}
-                  onOpenVideoStudio={() => setIsVideoStudioOpen(true)}
+                  onOpenVideoStudio={() => setIsVideoStudioHubOpen(true)}
                   onOpenVideoPlans={() => setIsVideoPlansOpen(true)}
                   onOpenReportModal={() => setIsReportModalOpen(true)}
                   isLanding={true}
@@ -1471,7 +1483,19 @@ export default function App() {
         />
       )}
 
-      {/* Global Video Creation Studio (accessible from Accueil & Header) */}
+      {/* Studio Videos Hub (lists all created videos before entering the editor) */}
+      <StudioVideosHubModal
+        isOpen={isVideoStudioHubOpen}
+        onClose={() => {
+          setIsVideoStudioHubOpen(false);
+          window.dispatchEvent(new Event('sanctuaire-studio-hub-closed'));
+        }}
+        onOpenEditor={() => setIsVideoStudioOpen(true)}
+        onOpenPlansModal={() => setIsVideoPlansOpen(true)}
+        subscriptionStatus={subscriptionStatus}
+      />
+
+      {/* Global Video Creation Studio (opened from Studio Hub) */}
       <MobileVerseVideoStudio
         isOpen={isVideoStudioOpen}
         onClose={() => setIsVideoStudioOpen(false)}
@@ -1482,6 +1506,7 @@ export default function App() {
         subscriptionStatus={subscriptionStatus}
         onOpenAuth={() => {
           setIsVideoStudioOpen(false);
+          setIsVideoStudioHubOpen(false);
           setCurrentView('login');
         }}
         onOpenPlansModal={() => setIsVideoPlansOpen(true)}

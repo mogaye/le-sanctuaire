@@ -74,10 +74,6 @@ import {
   VOICE_EFFECT_PRESETS,
   VoiceEffectPresetId,
 } from '../../utils/studioVoiceEffects';
-import {
-  StudioAudioAnalyzerCard,
-  StudioAudioAnalyzerCardProps,
-} from './StudioAudioAnalyzerCard';
 
 const cachedSfxPeaks = new Map<StudioSfxId, number[]>();
 function getCachedSfxPeaks(id: StudioSfxId): number[] {
@@ -208,14 +204,6 @@ export interface StudioMediaBrowserPanelProps {
   onTriggerImportImageOverlay?: () => void;
   onInsertImageOverlay?: (url: string, label: string, startSec?: number) => void;
   imageOverlaysCount?: number;
-  audioAnalyzer?: Omit<
-    StudioAudioAnalyzerCardProps,
-    | 'previewingSfxId'
-    | 'onChangePreviewingSfxId'
-    | 'previewingAmbientId'
-    | 'onChangePreviewingAmbientId'
-    | 'onSeek'
-  >;
 }
 
 export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = ({
@@ -284,7 +272,6 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   onTriggerImportImageOverlay,
   onInsertImageOverlay,
   imageOverlaysCount = 0,
-  audioAnalyzer,
 }) => {
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
@@ -1171,21 +1158,9 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
           </div>
         ))}
 
-      {/* ==================== SUB-TAB: AUDIO / ANALYZER / 180 SFX / 61 AMBIENTS ==================== */}
+      {/* ==================== SUB-TAB: AUDIO / 180 SFX / 61 AMBIENTS ==================== */}
       {browserTab === 'audio' && (
         <div data-testid="studio-audio-browser-panel" className="space-y-3">
-          {/* Deterministic Non-AI Audio Analyzer & Auto-Staging Card */}
-          {audioAnalyzer && (
-            <StudioAudioAnalyzerCard
-              {...audioAnalyzer}
-              onSeek={onSeek}
-              previewingSfxId={previewingSfxId}
-              onChangePreviewingSfxId={setPreviewingSfxId}
-              previewingAmbientId={previewingAmbientId}
-              onChangePreviewingAmbientId={setPreviewingAmbientId}
-            />
-          )}
-
           {/* Destination Track & Time Interval Placement Bar */}
           <div className="rounded-2xl studio-input-inset p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">

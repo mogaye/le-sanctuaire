@@ -39,6 +39,7 @@ import {
   shouldAbortOnPageHide,
 } from './backgroundExportUtils';
 import { recordCreatedVideo } from '../lib/supabase';
+import { saveCreatedVideoToLibrary } from './studioVideoLibrary';
 import { QuizQuestionItem } from '../data/islamicQuizBank';
 import {
   StudioContentMode,
@@ -1600,6 +1601,23 @@ export async function startBackgroundVideoExport(
     updateMediaSessionProgress(100, params.summaryLabel, 'ready');
     void pushPhoneTopBarNotification(true);
 
+    // Save completed video in the persistent on-device Studio Videos Library
+    const totalDur = Math.round(exactTimeline.totalDurationSec || 0);
+    const createdMode = isQuizMode
+      ? 'quiz'
+      : isVoiceNoteMode
+      ? 'voice_note'
+      : 'quran';
+    void saveCreatedVideoToLibrary({
+      title: params.summaryLabel || linkState.filename,
+      filename: linkState.filename,
+      mode: createdMode,
+      qualityLabel: params.qualityLabel || actualQualityId.toUpperCase(),
+      aspectLabel: params.aspectLabel,
+      durationSec: totalDur,
+      blob: exportResult.blob,
+    }).catch(() => {});
+
     // Record completed video export in subscription ledger (decrements quota countdown)
     if (params.userEmail) {
       const verseCount = isQuizMode
@@ -1607,7 +1625,6 @@ export async function startBackgroundVideoExport(
         : isVoiceNoteMode && !isVoiceNoteQuranMode
         ? 1
         : params.baseVideoSequence.filter((v) => !v.isBismillah).length || params.baseVideoSequence.length;
-      const totalDur = Math.round(exactTimeline.totalDurationSec || 0);
       void recordCreatedVideo({
         email: params.userEmail,
         userName: params.userName,

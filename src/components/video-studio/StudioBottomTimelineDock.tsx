@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   Bell,
   ChevronDown,
   ChevronUp,
@@ -47,11 +46,6 @@ import {
   normalizeVoiceEffectSegments,
   resolveEffectiveVoicePitchSemitones,
 } from '../../utils/studioVoiceEffects';
-import {
-  AudioHighlightMoment,
-  AudioPauseMarker,
-  mapOriginalTimeToPausedTime,
-} from '../../utils/studioAudioAnalyzer';
 
 export interface StudioOptionalTimelineTracks {
   textOverlay: boolean;
@@ -119,11 +113,6 @@ interface StudioBottomTimelineDockProps {
   activeColorPresetLabel: string;
   activeBgAnimationLabel: string | null;
   onJumpToFx: () => void;
-  audioHighlights?: AudioHighlightMoment[];
-  audioPauses?: AudioPauseMarker[];
-  pausesAppliedToAudio?: boolean;
-  originalAudioDurationSec?: number;
-  onTriggerAnalyzeAudio?: () => void;
 }
 
 interface ClipDragState {
@@ -179,11 +168,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   activeColorPresetLabel,
   activeBgAnimationLabel,
   onJumpToFx,
-  audioHighlights = [],
-  audioPauses = [],
-  pausesAppliedToAudio = false,
-  originalAudioDurationSec,
-  onTriggerAnalyzeAudio,
 }) => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1);
@@ -596,19 +580,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               </div>
             )}
           </div>
-
-          {onTriggerAnalyzeAudio && (
-            <button
-              type="button"
-              data-testid="studio-timeline-analyze-btn"
-              onClick={onTriggerAnalyzeAudio}
-              title="Analyser l’audio pour détecter les moments forts, ajouter des pauses, effets sonores et ambiance"
-              className="h-6 px-2 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] ring-1 ring-[#3B82F6]/45 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-            >
-              <Activity className="w-3 h-3" />
-              <span className="hidden sm:inline">Analyser</span>
-            </button>
-          )}
 
           <div className="flex items-center gap-0.5 p-0.5 rounded-lg studio-well-inset text-[10px] font-mono font-bold">
             {([1, 2, 4] as const).map((z) => (
@@ -1055,7 +1026,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   })}
                 </div>
 
-                {/* Track A1: Main Audio Waveform + Highlight & Pause Markers */}
+                {/* Track A1: Main Audio Waveform */}
                 <div className="relative h-8 border-b border-[#DCD9D0] bg-[#F3F1EB] flex items-center px-0.5 gap-[1.5px]">
                   {effectivePeaks.map((amp, i) => {
                     const barPct = ((i + 0.5) / effectivePeaks.length) * 100;
@@ -1073,68 +1044,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       />
                     );
                   })}
-
-                  {/* Auto-detected pause markers */}
-                  {audioPauses
-                    .filter((p) => p.enabled)
-                    .map((p) => {
-                      const mappedAt = pausesAppliedToAudio
-                        ? mapOriginalTimeToPausedTime(
-                            p.atSec,
-                            audioPauses,
-                            originalAudioDurationSec ?? totalDur,
-                            'before'
-                          )
-                        : p.atSec;
-                      const leftPct = Math.max(0, Math.min(99, (mappedAt / totalDur) * 100));
-                      const widthPct = Math.max(0.7, (p.durationSec / totalDur) * 100);
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            onSeek(mappedAt);
-                          }}
-                          title={`Pause ${p.durationSec.toFixed(1)}s — ${p.reason}`}
-                          className="absolute inset-y-0 bg-[#475569]/30 border-x border-[#334155]/60 cursor-pointer z-10"
-                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                        />
-                      );
-                    })}
-
-                  {/* Auto-detected highlight pins */}
-                  {audioHighlights
-                    .filter((h) => h.kind === 'climax' || h.kind === 'peak')
-                    .map((h) => {
-                      const mappedAt = pausesAppliedToAudio
-                        ? mapOriginalTimeToPausedTime(
-                            h.atSec,
-                            audioPauses,
-                            originalAudioDurationSec ?? totalDur,
-                            'after'
-                          )
-                        : h.atSec;
-                      const leftPct = Math.max(1, Math.min(99, (mappedAt / totalDur) * 100));
-                      const isClimax = h.kind === 'climax';
-                      return (
-                        <button
-                          key={h.id}
-                          type="button"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            onSeek(mappedAt);
-                          }}
-                          title={`${h.label} (${formatTimeMMSS(mappedAt)})`}
-                          className={`absolute top-0.5 -translate-x-1/2 rounded-full ring-1 ring-white cursor-pointer z-20 ${
-                            isClimax
-                              ? 'w-2.5 h-2.5 bg-[#D97706]'
-                              : 'w-2 h-2 bg-[#1D4ED8]'
-                          }`}
-                          style={{ left: `${leftPct}%` }}
-                        />
-                      );
-                    })}
                 </div>
 
                 {/* Extra Unlimited Multi-Clip Audio Tracks (A2, A3, A4, ...) */}

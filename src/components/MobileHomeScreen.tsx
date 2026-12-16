@@ -46,6 +46,7 @@ import { CitySelectorModal } from './CitySelectorModal';
 import { getPrayerLog, formatDateKey, pushSettingToCloud } from '../utils/prayerTrackerUtils';
 import { SubscriptionStatusDTO } from '../lib/supabase';
 import { getPlanRules, isSuperAdminEmail } from '../utils/subscriptionPlans';
+import { StudioEntryPill } from './StudioEntryPill';
 import portraitSereinVertBg from '../assets/images/hero/portrait_serein_vert.webp';
 
 export interface MobileHomeScreenProps {
@@ -646,54 +647,15 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
         </div>
 
         {/* ========================================================
-            5B. BANNIÈRES ACCUEIL : STUDIO VIDÉO & LECTURE PLEIN ÉCRAN
+            5B. BANNIÈRE ACCUEIL : LECTURE PLEIN ÉCRAN
            ======================================================== */}
         {onOpenVideoStudio && (
-          <div className="rounded-2xl p-3.5 bg-white dark:bg-[#193226] border border-emerald-500/30 shadow-xs space-y-2.5">
-            <div className="flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
-                  <Film className="w-5 h-5 stroke-[2.2]" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h4 className="text-sm font-black text-neutral-900 dark:text-white tracking-tight">
-                      Studio Vidéo · Coran &amp; Quiz
-                    </h4>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border border-emerald-300/60 dark:border-emerald-700/60">
-                      {planRules.name}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-semibold text-neutral-600 dark:text-emerald-200/80 tabular-nums truncate">
-                    {quotaBadgeLabel} • Max {planRules.maxQuality.toUpperCase()}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="mobile-home-create-video-btn"
-                onClick={onOpenVideoStudio}
-                className="flex-1 py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer active:scale-98 transition"
-              >
-                <Film className="w-4 h-4" />
-                <span>Créer une vidéo</span>
-              </button>
-              {onOpenVideoPlans && (
-                <button
-                  type="button"
-                  data-testid="mobile-home-video-plans-btn"
-                  onClick={onOpenVideoPlans}
-                  className="py-2 px-3 rounded-xl bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 text-amber-900 dark:text-amber-200 border border-amber-300/60 dark:border-amber-600/40 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <Crown className="w-3.5 h-3.5" />
-                  <span>Forfaits</span>
-                </button>
-              )}
-            </div>
-          </div>
+          <StudioEntryPill
+            compact
+            testId="mobile-home-create-video-btn"
+            onOpenStudio={onOpenVideoStudio}
+            className="fixed bottom-24 right-4 z-40"
+          />
         )}
 
         <div
