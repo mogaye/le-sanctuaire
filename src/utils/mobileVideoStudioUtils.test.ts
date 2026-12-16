@@ -14,6 +14,7 @@ import {
   computeContinuousScrollY,
   computeCoverDrawRect,
   computeFluidScrollYForBlocks,
+  computeRecordingClockState,
   computeVideoSeekTime,
   extendSequenceToTargetDuration,
   findActiveTimelineEntry,
@@ -729,4 +730,46 @@ test('getDeviceSimulationMeta maps 16:9 -> PC, 9:16 -> Phone, and 1:1 -> Tablet'
   assert.equal(tablet.defaultFormatId, 'square_1080');
   assert.equal(tablet.shortLabel, 'Tablette 1:1');
 });
+
+test('computeRecordingClockState tracks audio clock normally and recovers monotonically if AudioContext suspends or freezes', () => {
+  // 1. Healthy running audio clock drives elapsed directly
+  const step1 = computeRecordingClockState({
+    audioElapsedSec: 1.5,
+    wallElapsedSec: 1.52,
+    lastAudioElapsedSec: 1.0,
+    lastWallElapsedSec: 1.0,
+    lastEffectiveElapsedSec: 1.0,
+    lastAudioAdvanceWallSec: 1.0,
+    audioContextRunning: true,
+  });
+  assert.equal(step1.audioClockStalled, false);
+  assert.equal(step1.effectiveElapsedSec, 1.5);
+
+  // 2. Audio clock freezes at 1.5s while wall clock passes 2.6s -> seamlessly advances via wall delta
+  const step2 = computeRecordingClockState({
+    audioElapsedSec: 1.5,
+    wallElapsedSec: 2.6,
+    lastAudioElapsedSec: step1.lastAudioElapsedSec,
+    lastWallElapsedSec: step1.lastWallElapsedSec,
+    lastEffectiveElapsedSec: step1.lastEffectiveElapsedSec,
+    lastAudioAdvanceWallSec: step1.lastAudioAdvanceWallSec,
+    audioContextRunning: true,
+  });
+  assert.equal(step2.audioClockStalled, true);
+  assert.ok(step2.effectiveElapsedSec > 2.5);
+
+  // 3. Suspended AudioContext from t=0 -> immediately advances monotonically via wall clock
+  const suspended1 = computeRecordingClockState({
+    audioElapsedSec: 0,
+    wallElapsedSec: 0.5,
+    lastAudioElapsedSec: 0,
+    lastWallElapsedSec: 0,
+    lastEffectiveElapsedSec: 0,
+    lastAudioAdvanceWallSec: 0,
+    audioContextRunning: false,
+  });
+  assert.equal(suspended1.audioClockStalled, true);
+  assert.equal(suspended1.effectiveElapsedSec, 0.5);
+});
+
 

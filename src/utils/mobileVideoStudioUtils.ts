@@ -1282,3 +1282,59 @@ export function getDeviceSimulationMeta(
     defaultFormatId: 'shorts_916',
   };
 }
+
+export interface RecordingClockInput {
+  audioElapsedSec: number;
+  wallElapsedSec: number;
+  lastAudioElapsedSec: number;
+  lastWallElapsedSec: number;
+  lastEffectiveElapsedSec: number;
+  lastAudioAdvanceWallSec: number;
+  audioContextRunning: boolean;
+}
+
+export interface RecordingClockOutput {
+  effectiveElapsedSec: number;
+  lastAudioElapsedSec: number;
+  lastWallElapsedSec: number;
+  lastEffectiveElapsedSec: number;
+  lastAudioAdvanceWallSec: number;
+  audioClockStalled: boolean;
+}
+
+/**
+ * Computes monotonic recording elapsed time for MediaRecorder export.
+ * Tracks WebAudio currentTime when running smoothly, and seamlessly falls back
+ * to wall-clock delta if the OS/browser suspends or freezes AudioContext.
+ */
+export function computeRecordingClockState(input: RecordingClockInput): RecordingClockOutput {
+  const safeAudio = Number.isFinite(input.audioElapsedSec) ? Math.max(0, input.audioElapsedSec) : 0;
+  const safeWall = Number.isFinite(input.wallElapsedSec) ? Math.max(0, input.wallElapsedSec) : 0;
+  const deltaWall = Math.max(0, safeWall - Math.max(0, input.lastWallElapsedSec));
+  const audioDelta = safeAudio - Math.max(0, input.lastAudioElapsedSec);
+
+  const audioAdvanced = input.audioContextRunning && audioDelta > 0.002;
+  const lastAudioAdvanceWallSec = audioAdvanced ? safeWall : input.lastAudioAdvanceWallSec;
+  const stalledDuration = safeWall - lastAudioAdvanceWallSec;
+  const audioClockStalled = !input.audioContextRunning || stalledDuration >= 0.9;
+
+  let effectiveElapsedSec = Math.max(0, input.lastEffectiveElapsedSec);
+  if (audioAdvanced) {
+    effectiveElapsedSec = Math.max(effectiveElapsedSec, safeAudio);
+  } else if (audioClockStalled) {
+    effectiveElapsedSec = Math.max(effectiveElapsedSec + deltaWall, safeAudio);
+  } else {
+    // Brief jitter window (<0.9s): nudge gently if wall time moved significantly ahead
+    effectiveElapsedSec = Math.max(effectiveElapsedSec, safeAudio);
+  }
+
+  return {
+    effectiveElapsedSec,
+    lastAudioElapsedSec: Math.max(input.lastAudioElapsedSec, safeAudio),
+    lastWallElapsedSec: Math.max(input.lastWallElapsedSec, safeWall),
+    lastEffectiveElapsedSec: effectiveElapsedSec,
+    lastAudioAdvanceWallSec,
+    audioClockStalled,
+  };
+}
+

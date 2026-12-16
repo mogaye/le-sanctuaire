@@ -193,6 +193,39 @@ export function computeAudioTrimBounds(buffer: AudioBuffer): {
   return { trimStartSec, effectiveDurationSec };
 }
 
+async function decodeAudioDataWithTimeout(
+  audioCtx: BaseAudioContext,
+  arrayBuffer: ArrayBuffer,
+  timeoutMs = 10000
+): Promise<AudioBuffer | null> {
+  return new Promise<AudioBuffer | null>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, timeoutMs);
+
+    audioCtx.decodeAudioData(arrayBuffer).then(
+      (buf) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(buf);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
 async function fetchAndDecodeSingleAyah(
   audioCtx: AudioContext,
   surahNum: number,
@@ -206,7 +239,7 @@ async function fetchAndDecodeSingleAyah(
   // so browser fetch must rely on the same-origin proxy first and retry cleanly on transient hiccups.
   const urlsToTry =
     reciterId === 'leclerc_fr'
-      ? [proxyUrl, proxyUrl, proxyUrl]
+      ? [proxyUrl]
       : [proxyUrl, getAyahAudioUrl(surahNum, ayahNum, reciterId)];
 
   // Up to 2 passes across fallback URLs for resilience on long full-surah exports
@@ -214,7 +247,7 @@ async function fetchAndDecodeSingleAyah(
     for (const url of urlsToTry) {
       if (signal?.aborted || decoded) break;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
+      const timer = setTimeout(() => controller.abort(), 9000);
       const onOuterAbort = () => controller.abort();
       signal?.addEventListener('abort', onOuterAbort, { once: true });
 
@@ -222,8 +255,8 @@ async function fetchAndDecodeSingleAyah(
         const resp = await fetch(url, { signal: controller.signal });
         if (resp.ok) {
           const arr = await resp.arrayBuffer();
-          if (arr.byteLength > 256) {
-            decoded = await audioCtx.decodeAudioData(arr.slice(0));
+          if (arr.byteLength > 256 && !signal?.aborted) {
+            decoded = await decodeAudioDataWithTimeout(audioCtx, arr.slice(0), 10000);
           }
         }
       } catch {

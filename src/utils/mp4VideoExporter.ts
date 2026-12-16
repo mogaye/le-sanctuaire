@@ -2,6 +2,7 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import {
   ContinuousTimeline,
   StudioAyahItem,
+  computeRecordingClockState,
   computeVideoSeekTime,
   getResolutionFallbackTiers,
   selectPreferredVideoMimeType,
@@ -310,7 +311,12 @@ async function renderTimelineOfflineAudio(
     );
   }
 
-  return offlineCtx.startRendering();
+  const renderTimeoutMs = Math.max(25_000, Math.min(180_000, Math.round(totalSec * 1500)));
+  return withTimeout(
+    offlineCtx.startRendering(),
+    renderTimeoutMs,
+    'offlineAudio.startRendering'
+  );
 }
 
 
@@ -397,12 +403,17 @@ async function muxVideoBlobWithOfflineAudio(
     { type: 'application/octet-stream' }
   );
 
-  const resp = await fetch('/api/video/mux-mp4', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
-    body: packetBlob,
-    signal: abortSignal,
-  });
+  const fetchTimeoutMs = Math.max(45_000, Math.min(300_000, Math.round(durSec * 3000)));
+  const resp = await fetchWithTimeoutAndRetry(
+    '/api/video/mux-mp4',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: packetBlob,
+    },
+    abortSignal,
+    fetchTimeoutMs
+  );
 
   if (!resp.ok) {
     throw new Error(`Muxage MP4 échoué (${resp.status})`);
@@ -462,13 +473,20 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
 async function waitForEncoderSlot(
   encoder: VideoEncoder,
   maxQueueSize: number,
-  getLastProgressAt: () => number,
+  getLastOutputAt: () => number,
   abortSignal: AbortSignal,
   getEncoderError: () => Error | null
 ): Promise<void> {
-  while (encoder.encodeQueueSize >= maxQueueSize && !abortSignal.aborted && !getEncoderError()) {
-    if (Date.now() - getLastProgressAt() > 60_000) {
-      throw new Error('Encodeur vidéo bloqué sans progression pendant 60s');
+  const waitStartedAt = Date.now();
+  while (
+    encoder.state !== 'closed' &&
+    encoder.encodeQueueSize >= maxQueueSize &&
+    !abortSignal.aborted &&
+    !getEncoderError()
+  ) {
+    const idleMs = Date.now() - Math.max(waitStartedAt, getLastOutputAt());
+    if (idleMs > 15_000) {
+      throw new Error('Encodeur vidéo bloqué sans progression pendant 15s');
     }
     await new Promise<void>((resolve) => {
       let done = false;
@@ -483,7 +501,7 @@ async function waitForEncoderSlot(
       };
       const onDequeue = () => finish();
       encoder.ondequeue = onDequeue;
-      const timer = setTimeout(finish, 300);
+      const timer = setTimeout(finish, 250);
     });
   }
 }
@@ -502,6 +520,98 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
       }
     );
   });
+}
+
+async function flushWithIdleWatchdog(
+  flushPromise: Promise<void>,
+  getLastActivityAt: () => number,
+  abortSignal: AbortSignal,
+  idleTimeoutMs: number,
+  maxTotalMs: number,
+  label: string
+): Promise<void> {
+  const startMs = Date.now();
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finishOk = () => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      abortSignal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const finishErr = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      abortSignal.removeEventListener('abort', onAbort);
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+    const onAbort = () => finishErr(new Error('Export annulé.'));
+    abortSignal.addEventListener('abort', onAbort, { once: true });
+
+    const poll = setInterval(() => {
+      if (abortSignal.aborted) {
+        finishErr(new Error('Export annulé.'));
+        return;
+      }
+      const now = Date.now();
+      const lastAct = Math.max(startMs, getLastActivityAt());
+      if (now - lastAct > idleTimeoutMs) {
+        finishErr(new Error(`Timeout inactif: ${label}`));
+        return;
+      }
+      if (now - startMs > maxTotalMs) {
+        finishErr(new Error(`Timeout total: ${label}`));
+      }
+    }, 500);
+
+    flushPromise.then(finishOk, finishErr);
+  });
+}
+
+async function fetchWithTimeoutAndRetry(
+  url: string,
+  init: RequestInit,
+  outerSignal: AbortSignal,
+  timeoutMs: number
+): Promise<Response> {
+  const maxAttempts = 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (outerSignal.aborted) {
+      throw new Error('Export annulé.');
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const onOuterAbort = () => ctrl.abort();
+    outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    try {
+      const resp = await fetch(url, { ...init, signal: ctrl.signal });
+      if (resp.status === 503 && attempt === 0 && !outerSignal.aborted) {
+        const retryAfterRaw = Number(resp.headers.get('Retry-After'));
+        const delayMs =
+          Number.isFinite(retryAfterRaw) && retryAfterRaw > 0
+            ? Math.min(6000, retryAfterRaw * 1000)
+            : 2500;
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      if (outerSignal.aborted) {
+        throw new Error('Export annulé.');
+      }
+      if (attempt === maxAttempts - 1) {
+        throw err instanceof Error && err.name === 'AbortError'
+          ? new Error('Délai serveur dépassé lors de la finalisation MP4.')
+          : err;
+      }
+    } finally {
+      clearTimeout(timer);
+      outerSignal.removeEventListener('abort', onOuterAbort);
+    }
+  }
+  throw new Error('Requête serveur MP4 échouée.');
 }
 
 /**
@@ -576,9 +686,12 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
   layoutCache.set(requestedLayoutKey, params.layout);
 
   let lastCandidateErr: unknown = null;
+  // Cap sequential WebCodecs fallbacks to at most 3 distinct candidates so a buggy GPU/codec driver
+  // drops cleanly to Tier 2 MediaRecorder instead of retrying 8+ profiles for minutes.
+  const candidatesToTry = usableCandidates.slice(0, 3);
 
   try {
-    for (const candidate of usableCandidates) {
+    for (const candidate of candidatesToTry) {
       if (params.abortSignal.aborted) return null;
       const {
         config: videoConfig,
@@ -638,6 +751,7 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
       let encoderError: Error | null = null;
       let videoChunkCount = 0;
       let lastChunkAdvanceAt = Date.now();
+      let lastAudioOutputAt = Date.now();
       const videoEncoder = new VideoEncoder({
         output: (chunk, meta) => {
           videoChunkCount++;
@@ -662,7 +776,10 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
 
         if (useClientAudio && aacConfig) {
           audioEncoder = new AudioEncoder({
-            output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+            output: (chunk, meta) => {
+              lastAudioOutputAt = Date.now();
+              muxer.addAudioChunk(chunk, meta);
+            },
             error: (err) => {
               encoderError = err instanceof Error ? err : new Error(String(err));
             },
@@ -676,8 +793,9 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           const ch1 = numChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
 
           let chunkIdx = 0;
+          lastAudioOutputAt = Date.now();
           for (let startFrame = 0; startFrame < renderedAudio.length; startFrame += chunkFrames) {
-            if (params.abortSignal.aborted || encoderError) break;
+            if (params.abortSignal.aborted || encoderError || audioEncoder.state === 'closed') break;
             const count = Math.min(chunkFrames, renderedAudio.length - startFrame);
             const planar = new Float32Array(count * numChannels);
             planar.set(ch0.subarray(startFrame, startFrame + count), 0);
@@ -698,10 +816,21 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
             chunkIdx++;
             if (audioEncoder.encodeQueueSize >= 24 || chunkIdx % 48 === 0) {
               await yieldViaMessageChannel();
+              if (audioEncoder.encodeQueueSize >= 48 && Date.now() - lastAudioOutputAt > 12_000) {
+                throw new Error('AudioEncoder bloqué sans progression');
+              }
             }
           }
-          const audioFlushTimeoutMs = Math.max(60_000, Math.round(totalSec * 250));
-          await withTimeout(audioEncoder.flush(), audioFlushTimeoutMs, 'audioEncoder.flush');
+          if (encoderError) throw encoderError;
+          lastAudioOutputAt = Date.now();
+          await flushWithIdleWatchdog(
+            audioEncoder.flush(),
+            () => lastAudioOutputAt,
+            params.abortSignal,
+            12_000,
+            Math.max(30_000, Math.round(totalSec * 250)),
+            'audioEncoder.flush'
+          );
         }
 
         const isUhdEncode = encodeWidth >= 2160 || encodeHeight >= 2160;
@@ -711,7 +840,7 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
         lastChunkAdvanceAt = Date.now();
 
         for (let f = 0; f < totalFrames; f++) {
-          if (params.abortSignal.aborted || encoderError) break;
+          if (params.abortSignal.aborted || encoderError || videoEncoder.state === 'closed') break;
           const tSec = f / fps;
 
           if (effectiveRenderOpts.bgVideo) {
@@ -730,10 +859,7 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
             );
           }
 
-          // Reset stall clock right before queuing so canvas drawing time isn't mistaken for encoder stall
-          if (videoEncoder.encodeQueueSize < maxVideoQueue) {
-            lastChunkAdvanceAt = Date.now();
-          } else {
+          if (videoEncoder.encodeQueueSize >= maxVideoQueue) {
             await waitForEncoderSlot(
               videoEncoder,
               maxVideoQueue,
@@ -743,6 +869,8 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
             );
           }
 
+          if (params.abortSignal.aborted || encoderError || (videoEncoder.state as string) === 'closed') break;
+
           const frame = new VideoFrame(params.canvas, {
             timestamp: f * frameDurationUs,
             duration: frameDurationUs,
@@ -751,12 +879,13 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           const keyFrame = f % (fps * 2) === 0;
           if (firstEncodeAt === 0) {
             firstEncodeAt = Date.now();
+            lastChunkAdvanceAt = Date.now();
           }
           videoEncoder.encode(frame, { keyFrame });
           frame.close();
 
-          if (videoChunkCount === 0 && f >= 120 && Date.now() - firstEncodeAt > 20_000) {
-            throw new Error('VideoEncoder produced no initial output within 20s');
+          if (videoChunkCount === 0 && Date.now() - firstEncodeAt > 12_000) {
+            throw new Error('VideoEncoder produced no initial output within 12s');
           }
 
           if (f % progressStride === 0 || f === totalFrames - 1) {
@@ -777,8 +906,16 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           throw encoderError;
         }
 
-        const videoFlushTimeoutMs = Math.max(120_000, Math.round(totalSec * 500));
-        await withTimeout(videoEncoder.flush(), videoFlushTimeoutMs, 'videoEncoder.flush');
+        params.onProgress(91, totalSec, 'Finalisation des images MP4...');
+        lastChunkAdvanceAt = Date.now();
+        await flushWithIdleWatchdog(
+          videoEncoder.flush(),
+          () => lastChunkAdvanceAt,
+          params.abortSignal,
+          15_000,
+          Math.max(45_000, Math.round(totalSec * 500)),
+          'videoEncoder.flush'
+        );
         if (videoChunkCount === 0) {
           throw new Error('VideoEncoder produced 0 video chunks');
         }
@@ -810,15 +947,20 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
           { type: 'application/octet-stream' }
         );
 
-        const resp = await fetch('/api/video/mux-mp4', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            ...(requiresServerH264Transcode ? { 'x-video-transcode': 'h264' } : {}),
+        const muxTimeoutMs = Math.max(45_000, Math.min(300_000, Math.round(totalSec * 3000)));
+        const resp = await fetchWithTimeoutAndRetry(
+          '/api/video/mux-mp4',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              ...(requiresServerH264Transcode ? { 'x-video-transcode': 'h264' } : {}),
+            },
+            body: packetBlob,
           },
-          body: packetBlob,
-          signal: params.abortSignal,
-        });
+          params.abortSignal,
+          muxTimeoutMs
+        );
 
         if (!resp.ok) {
           throw new Error(`Muxage MP4 échoué (${resp.status})`);
@@ -847,11 +989,15 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
       } finally {
         videoEncoder.ondequeue = null;
         try {
-          videoEncoder.close();
+          if (videoEncoder.state !== 'closed') {
+            videoEncoder.close();
+          }
         } catch {}
         if (audioEncoder) {
           try {
-            audioEncoder.close();
+            if (audioEncoder.state !== 'closed') {
+              audioEncoder.close();
+            }
           } catch {}
         }
       }
@@ -887,7 +1033,7 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
   }
 
   if (audioCtx.state !== 'running') {
-    await audioCtx.resume().catch(() => {});
+    await withTimeout(audioCtx.resume(), 1500, 'audioCtx.resume').catch(() => {});
   }
 
   // Real-time MediaRecorder at 4K frequently stalls or drops frames; cap Tier 2 fallback safely to 1080p
@@ -999,6 +1145,8 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
   let rafId: number | null = null;
   let pumpIntervalId: ReturnType<typeof setInterval> | null = null;
   let stopWorkerHeartbeat: (() => void) | null = null;
+  let hardDeadlineTimerId: ReturnType<typeof setTimeout> | null = null;
+  let stopFlushTimerId: ReturnType<typeof setTimeout> | null = null;
   let playbackHandle: ReturnType<typeof scheduleContinuousAudioSequence> | null = null;
   let extraAudioHandle: ReturnType<typeof scheduleExtraAudioTracks> | null = null;
   let recorderStopped = false;
@@ -1013,6 +1161,10 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
       clearInterval(pumpIntervalId);
       pumpIntervalId = null;
     }
+    if (hardDeadlineTimerId !== null) {
+      clearTimeout(hardDeadlineTimerId);
+      hardDeadlineTimerId = null;
+    }
     if (stopWorkerHeartbeat) {
       stopWorkerHeartbeat();
       stopWorkerHeartbeat = null;
@@ -1021,6 +1173,10 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
 
   const releaseAllMedia = () => {
     cleanupStreamsAndTimers();
+    if (stopFlushTimerId !== null) {
+      clearTimeout(stopFlushTimerId);
+      stopFlushTimerId = null;
+    }
     playbackHandle?.stop();
     extraAudioHandle?.stop();
     keepalive.dispose();
@@ -1036,8 +1192,11 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     }
   };
 
+  let stopSettled = false;
   const stopPromise = new Promise<{ rawBlob: Blob; rawMime: string }>((resolve, reject) => {
-    recorder.onstop = () => {
+    const finalizeRecordedChunks = () => {
+      if (stopSettled) return;
+      stopSettled = true;
       releaseAllMedia();
       const rawMime = recorder.mimeType || chosenMime || 'video/webm';
       const rawBlob = new Blob(chunks, { type: rawMime });
@@ -1047,11 +1206,40 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
         reject(new Error('La vidéo enregistrée est vide.'));
       }
     };
+
+    recorder.onstop = () => {
+      finalizeRecordedChunks();
+    };
     recorder.onerror = () => {
+      if (stopSettled) return;
+      stopSettled = true;
       releaseAllMedia();
       reject(new Error('Erreur MediaRecorder lors de la création vidéo.'));
     };
+
+    // Guard called whenever stopping recorder so a stuck MediaRecorder.onstop never hangs forever
+    (recorder as any).__forceFinalizeTimeout = () => {
+      if (stopFlushTimerId !== null) return;
+      stopFlushTimerId = setTimeout(() => {
+        finalizeRecordedChunks();
+      }, 6000);
+    };
   });
+
+  const stopRecorderSafely = () => {
+    cleanupStreamsAndTimers();
+    try {
+      if (recorder.state === 'recording') {
+        try {
+          recorder.requestData();
+        } catch {}
+        recorder.stop();
+      }
+    } catch {}
+    try {
+      (recorder as any).__forceFinalizeTimeout?.();
+    } catch {}
+  };
 
   if (renderOpts.bgVideo) {
     await seekVideoToTime(renderOpts.bgVideo, 0);
@@ -1091,6 +1279,14 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
   }
 
   const startAudioClock = audioCtx.currentTime;
+  const startWallMs = Date.now();
+  let clockState = {
+    lastAudioElapsedSec: 0,
+    lastWallElapsedSec: 0,
+    lastEffectiveElapsedSec: 0,
+    lastAudioAdvanceWallSec: 0,
+  };
+  let lastResumeTryMs = 0;
 
   const onAbort = () => {
     cleanupStreamsAndTimers();
@@ -1103,6 +1299,12 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     }
   };
   params.abortSignal.addEventListener('abort', onAbort, { once: true });
+
+  hardDeadlineTimerId = setTimeout(() => {
+    if (!recorderStopped && !params.abortSignal.aborted) {
+      stopRecorderSafely();
+    }
+  }, Math.round((totalSec + 8) * 1000));
 
   let lastFrameWallMs = 0;
   let isDrawingStep = false;
@@ -1117,7 +1319,29 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
     }
     isDrawingStep = true;
     try {
-      const elapsed = Math.max(0, audioCtx.currentTime - startAudioClock);
+      const audioElapsed = Math.max(0, audioCtx.currentTime - startAudioClock);
+      const wallElapsed = Math.max(0, (Date.now() - startWallMs) / 1000);
+      const nextClock = computeRecordingClockState({
+        audioElapsedSec: audioElapsed,
+        wallElapsedSec: wallElapsed,
+        lastAudioElapsedSec: clockState.lastAudioElapsedSec,
+        lastWallElapsedSec: clockState.lastWallElapsedSec,
+        lastEffectiveElapsedSec: clockState.lastEffectiveElapsedSec,
+        lastAudioAdvanceWallSec: clockState.lastAudioAdvanceWallSec,
+        audioContextRunning: audioCtx.state === 'running',
+      });
+      clockState = {
+        lastAudioElapsedSec: nextClock.lastAudioElapsedSec,
+        lastWallElapsedSec: nextClock.lastWallElapsedSec,
+        lastEffectiveElapsedSec: nextClock.lastEffectiveElapsedSec,
+        lastAudioAdvanceWallSec: nextClock.lastAudioAdvanceWallSec,
+      };
+      if (nextClock.audioClockStalled && Date.now() - lastResumeTryMs > 1500) {
+        lastResumeTryMs = Date.now();
+        audioCtx.resume().catch(() => {});
+      }
+
+      const elapsed = Math.min(totalSec, nextClock.effectiveElapsedSec);
       if (renderOpts.bgVideo) {
         const bgDur = renderOpts.bgVideo.duration;
         if (renderOpts.bgVideo.paused && elapsed < totalSec) {
@@ -1149,11 +1373,8 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
         elapsed,
         `Génération MP4 (${renderOpts.width}×${renderOpts.height}) ${Math.round((elapsed / totalSec) * 100)}%...`
       );
-      if (elapsed >= totalSec) {
-        cleanupStreamsAndTimers();
-        if (recorder.state === 'recording') {
-          recorder.stop();
-        }
+      if (nextClock.effectiveElapsedSec >= totalSec || wallElapsed >= totalSec + 5) {
+        stopRecorderSafely();
       }
     } finally {
       isDrawingStep = false;
@@ -1231,12 +1452,17 @@ async function exportViaMediaRecorderToMp4(params: Mp4ExportParams): Promise<Mp4
 
   // Convert WebM capture to H.264 + AAC MP4 via server FFmpeg
   params.onProgress(92, totalSec, 'Conversion en MP4 H.264 + AAC haute qualité...');
-  const convRes = await fetch('/api/video/convert-mp4', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
-    body: rawBlob,
-    signal: params.abortSignal,
-  });
+  const convTimeoutMs = Math.max(45_000, Math.min(300_000, Math.round(totalSec * 3500)));
+  const convRes = await fetchWithTimeoutAndRetry(
+    '/api/video/convert-mp4',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: rawBlob,
+    },
+    params.abortSignal,
+    convTimeoutMs
+  );
 
   if (!convRes.ok) {
     throw new Error(

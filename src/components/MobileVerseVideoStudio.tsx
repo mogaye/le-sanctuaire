@@ -5215,13 +5215,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 )
               : null;
           if (ctx) {
-            const modulatedBuffer = await applyVoiceEffectTimelineToAudioBufferAsync(
-              ctx,
-              activeVoiceAudio.buffer,
-              voiceNoteConfig.voiceEffectId,
-              voiceNoteConfig.voicePitchSemitones,
-              activeSegments
-            );
+            const modulatedBuffer = await Promise.race([
+              applyVoiceEffectTimelineToAudioBufferAsync(
+                ctx,
+                activeVoiceAudio.buffer,
+                voiceNoteConfig.voiceEffectId,
+                voiceNoteConfig.voicePitchSemitones,
+                activeSegments
+              ),
+              new Promise<AudioBuffer>((_, reject) =>
+                setTimeout(() => reject(new Error('Voice FX timeout')), 15000)
+              ),
+            ]);
             exportVoiceAudio = {
               ...activeVoiceAudio,
               buffer: modulatedBuffer,

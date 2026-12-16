@@ -745,6 +745,39 @@ export function getLastQuizTtsError(): string | null {
   return lastQuizTtsError;
 }
 
+function decodeTtsAudioWithTimeout(
+  audioCtx: BaseAudioContext,
+  arrayBuffer: ArrayBuffer,
+  timeoutMs = 8000
+): Promise<AudioBuffer | null> {
+  return new Promise<AudioBuffer | null>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, timeoutMs);
+
+    audioCtx.decodeAudioData(arrayBuffer).then(
+      (buf) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(buf);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
 export async function fetchQuizTtsAudioBuffer(
   audioCtx: BaseAudioContext,
   rawText: string,
@@ -766,13 +799,18 @@ export async function fetchQuizTtsAudioBuffer(
   if (inflight) return inflight;
 
   const run = (async (): Promise<AudioBuffer | null> => {
+    const controller = new AbortController();
+    const fetchTimer = setTimeout(() => controller.abort(), 14000);
+    const onOuterAbort = () => controller.abort();
+    signal?.addEventListener('abort', onOuterAbort, { once: true });
+
     try {
       lastQuizTtsError = null;
       const res = await fetch('/api/quiz-tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: normalized, voiceId }),
-        signal,
+        signal: controller.signal,
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -792,7 +830,7 @@ export async function fetchQuizTtsAudioBuffer(
         if (!b64 || typeof b64 !== 'string') continue;
         const arr = decodeBase64ToArrayBuffer(b64);
         if (arr.byteLength < 128) continue;
-        const buf = await audioCtx.decodeAudioData(arr.slice(0));
+        const buf = await decodeTtsAudioWithTimeout(audioCtx, arr.slice(0), 8000);
         if (buf && buf.length > 0) {
           decodedChunks.push(buf);
         }
@@ -810,6 +848,8 @@ export async function fetchQuizTtsAudioBuffer(
     } catch {
       return null;
     } finally {
+      clearTimeout(fetchTimer);
+      signal?.removeEventListener('abort', onOuterAbort);
       inflightTtsFetches.delete(cacheKey);
     }
   })();

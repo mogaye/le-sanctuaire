@@ -321,9 +321,10 @@ async function stageVideoBlobOnServer(
   if (!blob || blob.size === 0 || blob.size > MAX_STAGE_DOWNLOAD_BYTES) {
     return null;
   }
+  // Keep server staging snappy (10s–25s max) so export never stalls at 98%
   const timeoutMs = Math.min(
-    180_000,
-    Math.max(20_000, Math.round(blob.size / (3 * 1024 * 1024)) * 1000)
+    25_000,
+    Math.max(10_000, Math.round(blob.size / (1024 * 1024)) * 750)
   );
   const localCtrl = new AbortController();
   const timer = setTimeout(() => localCtrl.abort(), timeoutMs);
@@ -1523,9 +1524,11 @@ export async function startBackgroundVideoExport(
         });
 
     const inIframe = isRunningInIframe();
+    // Only block before `ready` for server staging when inside an iframe or small files (<= 16 MB);
+    // larger top-level blobs download instantaneously from local objectUrl without an HTTP round-trip stall at 98%.
     const shouldStageHere =
       shouldStageVideoDownload(exportResult.blob.size, inIframe, MAX_STAGE_DOWNLOAD_BYTES) &&
-      (inIframe || exportResult.blob.size <= 32 * 1024 * 1024);
+      (inIframe ? exportResult.blob.size <= 96 * 1024 * 1024 : exportResult.blob.size <= 16 * 1024 * 1024);
     let readyStagedUrl: string | null = null;
     if (shouldStageHere) {
       updateSnapshot({
@@ -1560,7 +1563,7 @@ export async function startBackgroundVideoExport(
       stagedUrl: readyStagedUrl,
       filename: linkState.filename,
       sizeBytes: exportResult.blob.size,
-      downloaded: isVisibleNow,
+      downloaded: false,
     };
 
     disposeActiveRuntimeResources();
