@@ -710,18 +710,18 @@ function drawMovingGirihLattice(
   ctx.lineWidth = lineWidth;
   const half = cellSize / 2;
 
+  ctx.beginPath();
   for (let gx = -cellSize + offsetX; gx < width + cellSize; gx += cellSize) {
     for (let gy = -cellSize + offsetY; gy < height + cellSize; gy += cellSize) {
-      // Subtle diamond lattice tile
-      ctx.beginPath();
+      // Subtle diamond lattice tile batched into a single path for fast frame rasterization
       ctx.moveTo(gx, gy - half);
       ctx.lineTo(gx + half, gy);
       ctx.lineTo(gx, gy + half);
       ctx.lineTo(gx - half, gy);
       ctx.closePath();
-      ctx.stroke();
     }
   }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -776,7 +776,7 @@ export function renderQuizAnimatedIslamicBackground(
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = width >= 1080 || height >= 1080 ? 'medium' : 'high';
 
   // 1. Rich color-field base
   ctx.fillStyle = preset.baseColor;

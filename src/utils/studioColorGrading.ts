@@ -446,16 +446,34 @@ function getCachedFilmGrainTile(): HTMLCanvasElement | null {
   }
 }
 
-export function renderColorGradingCompositeOverlays(
+export function hasTonalOrGrainGrading(
+  grading?: Partial<StudioColorGradingConfig> | null
+): boolean {
+  if (!grading) return false;
+  const g = normalizeStudioColorGrading(grading);
+  return (
+    g.shadows > 4 ||
+    g.shadows < -4 ||
+    g.blacks < -4 ||
+    Math.abs(g.highlights) > 4 ||
+    Math.abs(g.temperature) > 1 ||
+    Math.abs(g.tint) > 1 ||
+    g.shadowsAmount > 2 ||
+    g.midtonesAmount > 2 ||
+    g.highlightsAmount > 2 ||
+    g.grain > 2
+  );
+}
+
+export function renderColorGradingTonalAndGrainOverlays(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  grading?: Partial<StudioColorGradingConfig> | null,
-  resScale: number = 1
+  grading?: Partial<StudioColorGradingConfig> | null
 ): void {
   if (!grading) return;
   const g = normalizeStudioColorGrading(grading);
-  if (!isColorGradingModified(g)) return;
+  if (!hasTonalOrGrainGrading(g)) return;
 
   ctx.save();
 
@@ -565,26 +583,36 @@ export function renderColorGradingCompositeOverlays(
     }
   }
 
-  // 6. Optical Vignette
-  if (g.vignette > 1 && typeof ctx.createRadialGradient === 'function') {
+  ctx.restore();
+}
+
+let cachedVignetteOverlay: { key: string; canvas: HTMLCanvasElement } | null = null;
+
+function drawVignettePrimitives(
+  targetCtx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  g: StudioColorGradingConfig,
+  resScale: number
+): void {
+  if (g.vignette > 1 && typeof targetCtx.createRadialGradient === 'function') {
     const cx = width / 2;
     const cy = height / 2;
     const innerR = Math.min(width, height) * 0.28;
     const outerR = Math.hypot(width / 2, height / 2) * 1.02;
-    const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    const grad = targetCtx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
     const edgeAlpha = Math.min(0.82, (g.vignette / 100) * 0.78);
     grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
     grad.addColorStop(0.55, `rgba(0, 0, 0, ${(edgeAlpha * 0.25).toFixed(3)})`);
     grad.addColorStop(1, `rgba(0, 0, 0, ${edgeAlpha.toFixed(3)})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(0, 0, width, height);
   }
 
-  // Subtle edge clarity boost for very high dehaze on larger resolutions
-  if (g.dehaze > 35 && resScale > 0 && typeof ctx.createRadialGradient === 'function') {
+  if (g.dehaze > 35 && resScale > 0 && typeof targetCtx.createRadialGradient === 'function') {
     const cx = width / 2;
     const cy = height / 2;
-    const grad = ctx.createRadialGradient(
+    const grad = targetCtx.createRadialGradient(
       cx,
       cy,
       Math.min(width, height) * 0.2,
@@ -594,9 +622,62 @@ export function renderColorGradingCompositeOverlays(
     );
     grad.addColorStop(0, 'rgba(255,255,255,0)');
     grad.addColorStop(1, `rgba(2, 6, 23, ${((g.dehaze - 35) / 65 * 0.14).toFixed(3)})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(0, 0, width, height);
+  }
+}
+
+export function renderColorGradingVignetteOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  grading?: Partial<StudioColorGradingConfig> | null,
+  resScale: number = 1
+): void {
+  if (!grading) return;
+  const g = normalizeStudioColorGrading(grading);
+  const hasVignette = g.vignette > 1;
+  const hasEdgeDehaze = g.dehaze > 35 && resScale > 0;
+  if (!hasVignette && !hasEdgeDehaze) return;
+
+  if (typeof document !== 'undefined') {
+    const key = `${width}x${height}|${g.vignette}|${g.dehaze}|${resScale > 0 ? 1 : 0}`;
+    if (cachedVignetteOverlay && cachedVignetteOverlay.key === key) {
+      ctx.drawImage(cachedVignetteOverlay.canvas, 0, 0, width, height);
+      return;
+    }
+    try {
+      const c = cachedVignetteOverlay?.canvas || document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const vCtx = c.getContext('2d');
+      if (vCtx) {
+        vCtx.clearRect(0, 0, width, height);
+        drawVignettePrimitives(vCtx, width, height, g, resScale);
+        cachedVignetteOverlay = { key, canvas: c };
+        ctx.drawImage(c, 0, 0, width, height);
+        return;
+      }
+    } catch {
+      // fallback to direct draw
+    }
   }
 
+  ctx.save();
+  drawVignettePrimitives(ctx, width, height, g, resScale);
   ctx.restore();
+}
+
+export function renderColorGradingCompositeOverlays(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  grading?: Partial<StudioColorGradingConfig> | null,
+  resScale: number = 1
+): void {
+  if (!grading) return;
+  const g = normalizeStudioColorGrading(grading);
+  if (!isColorGradingModified(g)) return;
+  renderColorGradingTonalAndGrainOverlays(ctx, width, height, g);
+  renderColorGradingVignetteOverlay(ctx, width, height, g, resScale);
 }

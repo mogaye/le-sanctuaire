@@ -166,7 +166,7 @@ export function renderVoiceNoteCanvasFrame(
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = width >= 1080 || height >= 1080 ? 'medium' : 'high';
 
   // 1. Background rendering
   drawVoiceNoteBackground(ctx, theme, width, height, currentSec, opts, useMediaBackdrop);
@@ -463,7 +463,7 @@ export function renderVoiceNoteCanvasFrame(
   const applyLegibilityShadow = (enable: boolean) => {
     if (enable) {
       ctx.shadowColor = theme.isDark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(255, 255, 255, 0.85)';
-      ctx.shadowBlur = Math.round(12 * resScale);
+      ctx.shadowBlur = Math.min(10, Math.round(9 * resScale));
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = Math.round(2 * resScale);
     } else {

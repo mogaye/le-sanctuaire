@@ -150,39 +150,48 @@ async function resolveSupportedVideoCandidates(
     let foundTierH264 = false;
     for (const hardwareAcceleration of tierHwModes) {
       for (const codec of avcCodecs) {
-        try {
-          const candidate: VideoEncoderConfig = {
-            codec,
-            width: tier.w,
-            height: tier.h,
-            bitrate: tier.bitrate,
-            framerate: fps,
-            hardwareAcceleration,
-            avc: { format: 'avc' },
-          };
-          const support = await VideoEncoder.isConfigSupported(candidate);
-          if (support.supported) {
-            const key = `avc:${tier.w}x${tier.h}:${hardwareAcceleration}:${codec}`;
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              const resolvedConfig: VideoEncoderConfig = {
-                ...(support.config || candidate),
-                avc: (support.config as VideoEncoderConfig | undefined)?.avc || { format: 'avc' },
-              };
-              candidates.push({
-                config: resolvedConfig,
-                muxCodec: 'avc',
-                requiresServerH264Transcode: false,
-                encodeWidth: tier.w,
-                encodeHeight: tier.h,
-              });
-              foundTierH264 = true;
-              break;
+        const baseCandidate: VideoEncoderConfig = {
+          codec,
+          width: tier.w,
+          height: tier.h,
+          bitrate: tier.bitrate,
+          framerate: fps,
+          hardwareAcceleration,
+          avc: { format: 'avc' },
+        };
+        const variants: VideoEncoderConfig[] = [
+          { ...baseCandidate, latencyMode: 'realtime' },
+          baseCandidate,
+        ];
+        let matched = false;
+        for (const candidate of variants) {
+          try {
+            const support = await VideoEncoder.isConfigSupported(candidate);
+            if (support.supported) {
+              const key = `avc:${tier.w}x${tier.h}:${hardwareAcceleration}:${codec}`;
+              if (!seenKeys.has(key)) {
+                seenKeys.add(key);
+                const resolvedConfig: VideoEncoderConfig = {
+                  ...(support.config || candidate),
+                  avc: (support.config as VideoEncoderConfig | undefined)?.avc || { format: 'avc' },
+                };
+                candidates.push({
+                  config: resolvedConfig,
+                  muxCodec: 'avc',
+                  requiresServerH264Transcode: false,
+                  encodeWidth: tier.w,
+                  encodeHeight: tier.h,
+                });
+                foundTierH264 = true;
+                matched = true;
+                break;
+              }
             }
+          } catch {
+            // try next profile/latencyMode
           }
-        } catch {
-          // try next profile
         }
+        if (matched) break;
       }
       if (foundTierH264 && hardwareAcceleration !== 'prefer-software') {
         // Keep one fallback mode for the same tier in case GPU driver fails mid-encode
@@ -206,8 +215,23 @@ async function resolveSupportedVideoCandidates(
             bitrate: tier.bitrate,
             framerate: fps,
             hardwareAcceleration: 'no-preference',
+            latencyMode: 'realtime',
           };
-          const support = await VideoEncoder.isConfigSupported(candidate);
+          let support = await VideoEncoder.isConfigSupported(candidate).catch(() => ({
+            supported: false,
+            config: undefined,
+          }));
+          if (!support.supported) {
+            const fallbackCandidate: VideoEncoderConfig = {
+              codec,
+              width: tier.w,
+              height: tier.h,
+              bitrate: tier.bitrate,
+              framerate: fps,
+              hardwareAcceleration: 'no-preference',
+            };
+            support = await VideoEncoder.isConfigSupported(fallbackCandidate);
+          }
           if (support.supported) {
             candidates.push({
               config: support.config || candidate,
@@ -431,7 +455,7 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
   if (duration <= 0) return;
   const wrapped = computeVideoSeekTime(targetTime, duration);
   if (
-    Math.abs(videoEl.currentTime - wrapped) < 0.025 &&
+    Math.abs(videoEl.currentTime - wrapped) < 0.032 &&
     videoEl.readyState >= 2 &&
     !videoEl.seeking
   ) {
@@ -445,22 +469,12 @@ async function seekVideoToTime(videoEl: HTMLVideoElement, targetTime: number): P
       settled = true;
       clearTimeout(timer);
       videoEl.removeEventListener('seeked', onSeeked);
-      videoEl.removeEventListener('canplay', onCanPlay);
       resolve();
     };
-    const onCanPlay = () => {
-      if (!videoEl.seeking && videoEl.readyState >= 2) {
-        finish();
-      }
-    };
     const onSeeked = () => {
-      if (videoEl.readyState >= 2) {
-        finish();
-      } else {
-        videoEl.addEventListener('canplay', onCanPlay, { once: true });
-      }
+      finish();
     };
-    const timer = setTimeout(finish, 150);
+    const timer = setTimeout(finish, 75);
     videoEl.addEventListener('seeked', onSeeked, { once: true });
     try {
       videoEl.currentTime = wrapped;
@@ -625,8 +639,13 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     return null;
   }
-  const fps = 30;
   const totalSec = Math.max(1.5, params.timeline.totalDurationSec);
+  const isHeavyOrLongExport =
+    params.renderOpts.width >= 1920 ||
+    params.renderOpts.height >= 1920 ||
+    totalSec > 45 ||
+    Boolean(params.renderOpts.bgVideo);
+  const fps = isHeavyOrLongExport ? 24 : 30;
 
   const preferMonoAac = totalSec > 600;
   const aacConfig =
@@ -834,9 +853,10 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
         }
 
         const isUhdEncode = encodeWidth >= 2160 || encodeHeight >= 2160;
-        const maxVideoQueue = isUhdEncode ? 3 : 6;
-        const progressStride = isUhdEncode ? 2 : 6;
+        const maxVideoQueue = isUhdEncode ? 4 : 10;
         let firstEncodeAt = 0;
+        let lastYieldAt = Date.now();
+        let lastProgressEmitAt = 0;
         lastChunkAdvanceAt = Date.now();
 
         for (let f = 0; f < totalFrames; f++) {
@@ -888,13 +908,18 @@ async function tryWebCodecsMp4Export(params: Mp4ExportParams): Promise<Mp4Export
             throw new Error('VideoEncoder produced no initial output within 12s');
           }
 
-          if (f % progressStride === 0 || f === totalFrames - 1) {
+          const nowMs = Date.now();
+          if (f === 0 || f === totalFrames - 1 || nowMs - lastProgressEmitAt >= 250) {
+            lastProgressEmitAt = nowMs;
             const pct = 25 + Math.round(((f + 1) / totalFrames) * 65);
             params.onProgress(
               Math.min(90, pct),
               tSec,
               `Génération MP4 (${encodeWidth}×${encodeHeight}) ${Math.round(((f + 1) / totalFrames) * 100)}%...`
             );
+          }
+          if (nowMs - lastYieldAt >= 16) {
+            lastYieldAt = Date.now();
             await yieldViaMessageChannel();
           }
         }

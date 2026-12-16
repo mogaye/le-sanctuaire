@@ -1186,7 +1186,12 @@ export function renderQuizCanvasFrame(
     opts
   );
 
-  if (opts.colorGrading) {
+  const hasCustomMediaBg = Boolean(
+    (opts.bgVideo && opts.bgVideo.readyState >= 2 && opts.bgVideo.videoWidth > 0) ||
+      (opts.bgImage && ((opts.bgImage as any).naturalWidth || opts.bgImage.width) > 0) ||
+      (Array.isArray(opts.bgSlideshowImages) && opts.bgSlideshowImages.length > 0)
+  );
+  if (!hasCustomMediaBg && opts.colorGrading) {
     renderColorGradingCompositeOverlays(ctx, width, height, opts.colorGrading, resScale);
   }
 

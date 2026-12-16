@@ -297,7 +297,7 @@ export async function decodeVerseAudioSequence(
   if (ayahs.length === 0) return [];
 
   const results: DecodedVerseBuffer[] = new Array(ayahs.length);
-  const concurrency = Math.min(4, ayahs.length);
+  const concurrency = Math.min(6, ayahs.length);
   let nextIndex = 0;
   let completed = 0;
 

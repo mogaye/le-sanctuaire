@@ -27,8 +27,11 @@ import {
 import {
   StudioColorGradingConfig,
   buildAdvancedCanvasFilter,
+  hasTonalOrGrainGrading,
   normalizeStudioColorGrading,
   renderColorGradingCompositeOverlays,
+  renderColorGradingTonalAndGrainOverlays,
+  renderColorGradingVignetteOverlay,
   serializeColorGradingSignature,
 } from './studioColorGrading';
 import {
@@ -404,7 +407,7 @@ function drawVerseLuminousText(
     );
     const intensity = intensityPct / 100;
     const strokePx = Math.max(1.2, widthLvl * 0.42 * resScale * Math.max(0.75, fontPx / 32));
-    const glowBlur = Math.round((4 + intensity * 26) * resScale);
+    const glowBlur = Math.min(22, Math.round((4 + intensity * 18) * resScale));
 
     ctx.save();
     ctx.lineJoin = 'round';
@@ -434,7 +437,11 @@ function drawVerseLuminousText(
     ctx.restore();
   }
 
-  fillSafeText(ctx, text, x, y, maxWidth);
+  if (constrained && maxWidth) {
+    ctx.fillText(text, x, y, maxWidth);
+  } else {
+    ctx.fillText(text, x, y);
+  }
 }
 
 function drawRtlTajweedLine(
@@ -688,7 +695,7 @@ function drawFittedVerseInBox(
   const applyLegibleShadow = (textColor: string | null | undefined) => {
     if (!boostShadow && !hasMediaBg) return;
     ctx.shadowColor = resolveLegibleShadowColor(textColor, isLightSurface, opts.bgBlackBackdrop);
-    ctx.shadowBlur = Math.round((boostShadow ? 12 : 6) * resScale);
+    ctx.shadowBlur = Math.min(10, Math.round((boostShadow ? 8 : 5) * resScale));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = Math.round((boostShadow ? 1.5 : 1) * resScale);
   };
@@ -892,39 +899,29 @@ export function computeBottomRightLogoRect(
   return { x: drawX, y: drawY, w: drawW, h: drawH, footerCenterY };
 }
 
-/**
- * Draws the mandatory, non-removable "Le Sanctuaire" watermark and optional custom image logo
- * centered horizontally & vertically together at the bottom of the video.
- */
-export function drawMandatoryBottomWatermark(
+const watermarkFooterLogoCache =
+  typeof WeakMap !== 'undefined'
+    ? new WeakMap<object, { key: string; canvas: HTMLCanvasElement; bandTopY: number }>()
+    : null;
+let standaloneWatermarkFooterCache: {
+  key: string;
+  canvas: HTMLCanvasElement;
+  bandTopY: number;
+} | null = null;
+
+function drawWatermarkFooterPrimitives(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
+  yShift: number,
   resScale: number,
   isLightSurface: boolean,
-  logoImage?: HTMLImageElement | null,
-  showWatermark: boolean = true,
-  elementTransform?: Partial<CanvasElementTransform> | null
+  logoImage: HTMLImageElement | null | undefined,
+  hasLogo: boolean,
+  rawLogoW: number,
+  rawLogoH: number,
+  showWatermark: boolean
 ) {
-  if (elementTransform && elementTransform.visible === false) {
-    return;
-  }
-
-  const rawLogoW = logoImage ? (logoImage as any).naturalWidth || logoImage.width || 0 : 0;
-  const rawLogoH = logoImage ? (logoImage as any).naturalHeight || logoImage.height || 0 : 0;
-  const hasLogo = Boolean(logoImage && rawLogoW > 0 && rawLogoH > 0);
-
-  if (!showWatermark && !hasLogo) {
-    return;
-  }
-
-  ctx.save();
-  if (elementTransform) {
-    const { dx, dy } = resolveElementTranslationPx(elementTransform, width, height);
-    if (dx !== 0 || dy !== 0) {
-      ctx.translate(dx, dy);
-    }
-  }
   const m = computeBottomFooterMetrics(width, height, resScale);
 
   const brandFont = `800 ${m.brandFontPx}px 'Plus Jakarta Sans', system-ui, sans-serif`;
@@ -949,18 +946,16 @@ export function drawMandatoryBottomWatermark(
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.72)' : 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = Math.round(6 * resScale);
+    ctx.shadowBlur = Math.min(9, Math.round(6 * resScale));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = Math.round(1 * resScale);
-    ctx.drawImage(logoImage, centeredLogoX, logoRect.y, logoRect.w, logoRect.h);
-    ctx.restore();
+    ctx.drawImage(logoImage, centeredLogoX, logoRect.y - yShift, logoRect.w, logoRect.h);
     ctx.restore();
     return;
   }
 
-  const footerCenterY = logoRect
-    ? logoRect.footerCenterY
-    : height - m.bottomPad - m.watermarkH / 2;
+  const footerCenterY =
+    (logoRect ? logoRect.footerCenterY : height - m.bottomPad - m.watermarkH / 2) - yShift;
 
   const wmCenterX = logoRect
     ? Math.max(
@@ -988,7 +983,7 @@ export function drawMandatoryBottomWatermark(
 
   // Soft legibility shadow over any custom background
   ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.88)' : 'rgba(0, 0, 0, 0.84)';
-  ctx.shadowBlur = Math.round(8 * resScale);
+  ctx.shadowBlur = Math.min(10, Math.round(7 * resScale));
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = Math.round(1 * resScale);
 
@@ -1036,13 +1031,109 @@ export function drawMandatoryBottomWatermark(
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.72)' : 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = Math.round(6 * resScale);
+    ctx.shadowBlur = Math.min(9, Math.round(6 * resScale));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = Math.round(1 * resScale);
-    ctx.drawImage(logoImage, logoRect.x, logoRect.y, logoRect.w, logoRect.h);
+    ctx.drawImage(logoImage, logoRect.x, logoRect.y - yShift, logoRect.w, logoRect.h);
     ctx.restore();
   }
+}
 
+/**
+ * Draws the mandatory, non-removable "Le Sanctuaire" watermark and optional custom image logo
+ * centered horizontally & vertically together at the bottom of the video.
+ */
+export function drawMandatoryBottomWatermark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  resScale: number,
+  isLightSurface: boolean,
+  logoImage?: HTMLImageElement | null,
+  showWatermark: boolean = true,
+  elementTransform?: Partial<CanvasElementTransform> | null
+) {
+  if (elementTransform && elementTransform.visible === false) {
+    return;
+  }
+
+  const rawLogoW = logoImage ? (logoImage as any).naturalWidth || logoImage.width || 0 : 0;
+  const rawLogoH = logoImage ? (logoImage as any).naturalHeight || logoImage.height || 0 : 0;
+  const hasLogo = Boolean(logoImage && rawLogoW > 0 && rawLogoH > 0);
+
+  if (!showWatermark && !hasLogo) {
+    return;
+  }
+
+  const { dx, dy } = elementTransform
+    ? resolveElementTranslationPx(elementTransform, width, height)
+    : { dx: 0, dy: 0 };
+
+  if (typeof document !== 'undefined') {
+    const m = computeBottomFooterMetrics(width, height, resScale);
+    const bandH = Math.min(height, Math.max(Math.round(90 * resScale), Math.round(Math.max(m.watermarkH, m.logoMaxH) + m.bottomPad + 36 * resScale)));
+    const bandTopY = Math.max(0, height - bandH);
+    const cacheKey = `${width}x${height}|${bandH}|${resScale.toFixed(3)}|${isLightSurface ? 1 : 0}|${showWatermark ? 1 : 0}|${rawLogoW}x${rawLogoH}`;
+    const existing = hasLogo && logoImage
+      ? watermarkFooterLogoCache?.get(logoImage)
+      : standaloneWatermarkFooterCache;
+
+    if (existing && existing.key === cacheKey) {
+      ctx.drawImage(existing.canvas, dx, existing.bandTopY + dy);
+      return;
+    }
+
+    try {
+      const bandCanvas = existing?.canvas || document.createElement('canvas');
+      bandCanvas.width = width;
+      bandCanvas.height = bandH;
+      const bCtx = bandCanvas.getContext('2d');
+      if (bCtx) {
+        bCtx.clearRect(0, 0, width, bandH);
+        drawWatermarkFooterPrimitives(
+          bCtx,
+          width,
+          height,
+          bandTopY,
+          resScale,
+          isLightSurface,
+          logoImage,
+          hasLogo,
+          rawLogoW,
+          rawLogoH,
+          showWatermark
+        );
+        const entry = { key: cacheKey, canvas: bandCanvas, bandTopY };
+        if (hasLogo && logoImage && watermarkFooterLogoCache) {
+          watermarkFooterLogoCache.set(logoImage, entry);
+        } else if (!hasLogo) {
+          standaloneWatermarkFooterCache = entry;
+        }
+        ctx.drawImage(bandCanvas, dx, bandTopY + dy);
+        return;
+      }
+    } catch {
+      // fall through to direct canvas drawing
+    }
+  }
+
+  ctx.save();
+  if (dx !== 0 || dy !== 0) {
+    ctx.translate(dx, dy);
+  }
+  drawWatermarkFooterPrimitives(
+    ctx,
+    width,
+    height,
+    0,
+    resScale,
+    isLightSurface,
+    logoImage,
+    hasLogo,
+    rawLogoW,
+    rawLogoH,
+    showWatermark
+  );
   ctx.restore();
 }
 
@@ -2136,7 +2227,7 @@ function getSharpenedImageSource(
 
 function composeFilterWithBrightness(baseFilter: string, brightnessFactor: number): string {
   const cleanBase = baseFilter && baseFilter !== 'none' ? baseFilter.trim() : '';
-  if (Math.abs(brightnessFactor - 1) <= 0.004) {
+  if (Math.abs(brightnessFactor - 1) <= 0.015) {
     return cleanBase || 'none';
   }
   const extra = `brightness(${brightnessFactor.toFixed(3)})`;
@@ -2159,9 +2250,10 @@ function drawMotionTransformedBackground(
   const zoomedX = rect.x - (zoomedW - rect.w) / 2 + motion.offsetXNorm * width;
   const zoomedY = rect.y - (zoomedH - rect.h) / 2 + motion.offsetYNorm * height;
   const combinedFilter = composeFilterWithBrightness(baseFilter, motion.brightnessFactor);
+  const hasActiveFilter = combinedFilter !== 'none' && 'filter' in ctx;
 
   ctx.save();
-  if ('filter' in ctx) {
+  if (hasActiveFilter) {
     ctx.filter = combinedFilter;
   }
   if (Math.abs(motion.rotationRad) > 0.0002) {
@@ -2170,7 +2262,7 @@ function drawMotionTransformedBackground(
     ctx.translate(-width / 2, -height / 2);
   }
   ctx.drawImage(source, zoomedX, zoomedY, zoomedW, zoomedH);
-  if ('filter' in ctx) {
+  if (hasActiveFilter) {
     ctx.filter = 'none';
   }
   ctx.restore();
@@ -2178,7 +2270,10 @@ function drawMotionTransformedBackground(
 
 const preFilteredBgImageCache =
   typeof WeakMap !== 'undefined'
-    ? new WeakMap<HTMLImageElement, { key: string; source: HTMLCanvasElement; width: number; height: number }>()
+    ? new WeakMap<
+        HTMLImageElement,
+        { key: string; source: HTMLCanvasElement; width: number; height: number; gradingBaked: boolean }
+      >()
     : null;
 
 function resolveOptimizedImageSource(
@@ -2186,8 +2281,16 @@ function resolveOptimizedImageSource(
   cssFilter: string,
   sharpenAmount: number,
   targetW: number,
-  targetH: number
-): { source: CanvasImageSource; width: number; height: number; cssFilter: string } {
+  targetH: number,
+  normGrading?: StudioColorGradingConfig | null,
+  gradingSig: string = 'none'
+): {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cssFilter: string;
+  gradingBaked: boolean;
+} {
   const sharpened =
     sharpenAmount > 0.04 ? getSharpenedImageSource(img, sharpenAmount) : img;
 
@@ -2197,18 +2300,31 @@ function resolveOptimizedImageSource(
     !img.width ||
     !img.height
   ) {
-    return { source: sharpened, width: img.width, height: img.height, cssFilter };
+    return {
+      source: sharpened,
+      width: img.width,
+      height: img.height,
+      cssFilter,
+      gradingBaked: false,
+    };
   }
 
   const needsFilter = Boolean(cssFilter && cssFilter !== 'none');
+  const needsTonalGrading = Boolean(normGrading && hasTonalOrGrainGrading(normGrading));
   const maxSrcDim = Math.max(img.width, img.height);
   const targetMaxDim = Math.max(targetW, targetH);
   const needsDownscale = maxSrcDim > Math.max(2560, targetMaxDim * 1.45);
-  if (!needsFilter && !needsDownscale) {
-    return { source: sharpened, width: img.width, height: img.height, cssFilter };
+  if (!needsFilter && !needsDownscale && !needsTonalGrading) {
+    return {
+      source: sharpened,
+      width: img.width,
+      height: img.height,
+      cssFilter,
+      gradingBaked: false,
+    };
   }
 
-  // Pre-bake cover-sized (with 1.32x motion overscan) filtered bitmap once per slide + filter
+  // Pre-bake cover-sized (with 1.32x motion overscan) filtered + tonal-graded bitmap once per slide
   const baseCover = computeCoverDrawRect(img.width, img.height, targetW, targetH);
   const overscan = 1.32;
   const maxDim = 4096;
@@ -2218,10 +2334,16 @@ function resolveOptimizedImageSource(
   const outW = Math.max(64, Math.round(rawOutW * capScale));
   const outH = Math.max(64, Math.round(rawOutH * capScale));
 
-  const key = `${img.width}x${img.height}|${outW}x${outH}|${cssFilter}|${sharpenAmount.toFixed(2)}`;
+  const key = `${img.width}x${img.height}|${outW}x${outH}|${cssFilter}|${sharpenAmount.toFixed(2)}|${needsTonalGrading ? gradingSig : 'no_tg'}`;
   const cached = preFilteredBgImageCache.get(img);
   if (cached && cached.key === key) {
-    return { source: cached.source, width: cached.width, height: cached.height, cssFilter: 'none' };
+    return {
+      source: cached.source,
+      width: cached.width,
+      height: cached.height,
+      cssFilter: 'none',
+      gradingBaked: cached.gradingBaked,
+    };
   }
 
   try {
@@ -2230,20 +2352,50 @@ function resolveOptimizedImageSource(
     offCanvas.height = outH;
     const offCtx = offCanvas.getContext('2d');
     if (!offCtx) {
-      return { source: sharpened, width: img.width, height: img.height, cssFilter };
+      return {
+        source: sharpened,
+        width: img.width,
+        height: img.height,
+        cssFilter,
+        gradingBaked: false,
+      };
     }
     offCtx.save();
     offCtx.imageSmoothingEnabled = true;
-    offCtx.imageSmoothingQuality = 'high';
+    offCtx.imageSmoothingQuality = outW >= 1400 || outH >= 1400 ? 'medium' : 'high';
     if (needsFilter && 'filter' in offCtx) {
       offCtx.filter = cssFilter;
     }
     offCtx.drawImage(sharpened, 0, 0, outW, outH);
+    if (needsFilter && 'filter' in offCtx) {
+      offCtx.filter = 'none';
+    }
     offCtx.restore();
-    preFilteredBgImageCache.set(img, { key, source: offCanvas, width: outW, height: outH });
-    return { source: offCanvas, width: outW, height: outH, cssFilter: 'none' };
+    if (needsTonalGrading && normGrading) {
+      renderColorGradingTonalAndGrainOverlays(offCtx, outW, outH, normGrading);
+    }
+    preFilteredBgImageCache.set(img, {
+      key,
+      source: offCanvas,
+      width: outW,
+      height: outH,
+      gradingBaked: needsTonalGrading,
+    });
+    return {
+      source: offCanvas,
+      width: outW,
+      height: outH,
+      cssFilter: 'none',
+      gradingBaked: needsTonalGrading,
+    };
   } catch {
-    return { source: sharpened, width: img.width, height: img.height, cssFilter };
+    return {
+      source: sharpened,
+      width: img.width,
+      height: img.height,
+      cssFilter,
+      gradingBaked: false,
+    };
   }
 }
 
@@ -2335,9 +2487,10 @@ export function renderVideoBackgroundLayer(
   const { width, height, isLightSurface } = opts;
   const resScale = getEffectiveResScale(width, height);
   const normGrading = opts.colorGrading ? normalizeStudioColorGrading(opts.colorGrading) : null;
+  const gradingSig = normGrading ? serializeColorGradingSignature(normGrading) : 'none';
 
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = width >= 2160 || height >= 2160 ? 'medium' : 'high';
+  ctx.imageSmoothingQuality = width >= 1080 || height >= 1080 ? 'medium' : 'high';
 
   // 1. Solid base
   const solidFill = opts.bgSurfaceColor || (isLightSurface ? '#FCFCFB' : '#000000');
@@ -2477,6 +2630,7 @@ export function renderVideoBackgroundLayer(
   };
 
   let hasDrawnVisualBg = false;
+  let tonalGradingAlreadyBaked = false;
 
   if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     try {
@@ -2492,9 +2646,9 @@ export function renderVideoBackgroundLayer(
         ctx.rotate(manualRotRad);
         ctx.translate(-width / 2, -height / 2);
       }
-      applyBgFilter();
+      if (bgFilter.cssFilter !== 'none') applyBgFilter();
       ctx.drawImage(videoEl, dx, dy, dw, dh);
-      resetBgFilter();
+      if (bgFilter.cssFilter !== 'none') resetBgFilter();
       ctx.restore();
       snapshotLastVideoFrame(videoEl);
       hasDrawnVisualBg = true;
@@ -2519,9 +2673,9 @@ export function renderVideoBackgroundLayer(
           ctx.rotate(manualRotRad);
           ctx.translate(-width / 2, -height / 2);
         }
-        applyBgFilter();
+        if (bgFilter.cssFilter !== 'none') applyBgFilter();
         ctx.drawImage(cachedFrame, dx, dy, dw, dh);
-        resetBgFilter();
+        if (bgFilter.cssFilter !== 'none') resetBgFilter();
         ctx.restore();
         hasDrawnVisualBg = true;
       } catch {
@@ -2546,7 +2700,9 @@ export function renderVideoBackgroundLayer(
       bgFilter.cssFilter,
       bgFilter.sharpenAmount,
       width,
-      height
+      height,
+      normGrading,
+      gradingSig
     );
     const motionTimeSec =
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
@@ -2574,7 +2730,9 @@ export function renderVideoBackgroundLayer(
         bgFilter.cssFilter,
         bgFilter.sharpenAmount,
         width,
-        height
+        height,
+        normGrading,
+        gradingSig
       );
       const toMotion = applyManualTransform(
         computeBackgroundAnimationTransform({
@@ -2604,6 +2762,7 @@ export function renderVideoBackgroundLayer(
         progress: slideState.transitionProgress,
         transitionId: slideState.transitionId,
       });
+      tonalGradingAlreadyBaked = fromPrep.gradingBaked && toPrep.gradingBaked;
     } else {
       drawMotionTransformedBackground(
         ctx,
@@ -2615,6 +2774,7 @@ export function renderVideoBackgroundLayer(
         fromPrep.cssFilter,
         fromMotion
       );
+      tonalGradingAlreadyBaked = fromPrep.gradingBaked;
     }
     hasDrawnVisualBg = true;
   } else if (singleFallbackImg) {
@@ -2623,7 +2783,9 @@ export function renderVideoBackgroundLayer(
       bgFilter.cssFilter,
       bgFilter.sharpenAmount,
       width,
-      height
+      height,
+      normGrading,
+      gradingSig
     );
     const motionTimeSec =
       typeof opts.bgMotionTimeSec === 'number' && Number.isFinite(opts.bgMotionTimeSec)
@@ -2648,12 +2810,16 @@ export function renderVideoBackgroundLayer(
       prep.cssFilter,
       singleMotion
     );
+    tonalGradingAlreadyBaked = prep.gradingBaked;
     hasDrawnVisualBg = true;
   }
 
-  // Advanced Color Grading composite layer (Temperature, Tint, Shadows/Highlights, 3-Way Wheels, Film Grain, Vignette)
+  // Advanced Color Grading composite layer (tonal/grain skipped when already pre-baked into bitmap; vignette is cached)
   if (normGrading) {
-    renderColorGradingCompositeOverlays(ctx, width, height, normGrading, resScale);
+    if (!tonalGradingAlreadyBaked) {
+      renderColorGradingTonalAndGrainOverlays(ctx, width, height, normGrading);
+    }
+    renderColorGradingVignetteOverlay(ctx, width, height, normGrading, resScale);
   }
 
   // Veil OR Black Counter-Backdrop ("Contre-fond noir") to tame bright photos/videos cleanly
@@ -2686,6 +2852,12 @@ export function renderVideoBackgroundLayer(
 
   return resScale;
 }
+
+let surahHeaderStripCache: { key: string; canvas: HTMLCanvasElement } | null = null;
+const customOverlayWrapCache = new Map<
+  string,
+  { allLines: string[]; pages: ReturnType<typeof splitLongTextIntoTimedPages> | null }
+>();
 
 export function renderVideoCanvasFrame(
   ctx: CanvasRenderingContext2D,
@@ -2834,7 +3006,7 @@ export function renderVideoCanvasFrame(
           isLightSurface,
           opts.bgBlackBackdrop
         );
-        ctx.shadowBlur = Math.round((opts.textShadowBoost ? 12 : 6) * resScale);
+        ctx.shadowBlur = Math.min(10, Math.round((opts.textShadowBoost ? 8 : 5) * resScale));
         ctx.shadowOffsetY = Math.round((opts.textShadowBoost ? 1.5 : 1) * resScale);
       }
 
@@ -2999,18 +3171,8 @@ export function renderVideoCanvasFrame(
   ctx.restore();
   }
 
-  // 5. Optional top Surah header
+  // 5. Optional top Surah header (offscreen-cached strip in browser)
   if (opts.showSurahHeader && headerEl.visible) {
-    ctx.save();
-    if (headerEl.dx !== 0 || headerEl.dy !== 0) {
-      ctx.translate(headerEl.dx, headerEl.dy);
-    }
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    if (hasMediaBg) {
-      ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.75)' : 'rgba(0, 0, 0, 0.75)';
-      ctx.shadowBlur = Math.round(6 * resScale);
-    }
     const headerTitleY = Math.round((isPortrait ? 88 : 46) * resScale);
     const headerSubY = Math.round((isPortrait ? 116 : 72) * resScale);
     const headerMaxW = width - Math.round(64 * resScale);
@@ -3024,13 +3186,62 @@ export function renderVideoCanvasFrame(
         }`
       : `Sourate ${activeSurahName} (${activeSurahNum})  •  Versets ${opts.startAyah}–${opts.endAyah}`;
 
-    ctx.font = `700 ${Math.round((isLandscape ? 19 : 20) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-    ctx.fillStyle = isLightSurface ? 'rgba(23, 23, 23, 0.88)' : 'rgba(251, 191, 36, 0.96)';
-    fillSafeText(ctx, headerText, width / 2, headerTitleY, headerMaxW);
-    ctx.font = `500 ${Math.round((isLandscape ? 14 : 15) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
-    ctx.fillStyle = isLightSurface ? 'rgba(82, 82, 82, 0.82)' : 'rgba(226, 232, 240, 0.78)';
-    fillSafeText(ctx, opts.reciterName, width / 2, headerSubY, headerMaxW);
-    ctx.restore();
+    let drewCachedHeader = false;
+    if (typeof document !== 'undefined') {
+      const stripH = Math.min(height, headerSubY + Math.round(42 * resScale));
+      const hKey = `${width}x${stripH}|${resScale.toFixed(3)}|${isLightSurface ? 1 : 0}|${hasMediaBg ? 1 : 0}|${headerText}|${opts.reciterName}`;
+      if (surahHeaderStripCache && surahHeaderStripCache.key === hKey) {
+        ctx.drawImage(surahHeaderStripCache.canvas, headerEl.dx, headerEl.dy);
+        drewCachedHeader = true;
+      } else {
+        try {
+          const hc = surahHeaderStripCache?.canvas || document.createElement('canvas');
+          hc.width = width;
+          hc.height = stripH;
+          const hCtx = hc.getContext('2d');
+          if (hCtx) {
+            hCtx.clearRect(0, 0, width, stripH);
+            hCtx.textAlign = 'center';
+            hCtx.textBaseline = 'middle';
+            if (hasMediaBg) {
+              hCtx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.75)' : 'rgba(0, 0, 0, 0.75)';
+              hCtx.shadowBlur = Math.min(8, Math.round(6 * resScale));
+            }
+            hCtx.font = `700 ${Math.round((isLandscape ? 19 : 20) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+            hCtx.fillStyle = isLightSurface ? 'rgba(23, 23, 23, 0.88)' : 'rgba(251, 191, 36, 0.96)';
+            fillSafeText(hCtx, headerText, width / 2, headerTitleY, headerMaxW);
+            hCtx.font = `500 ${Math.round((isLandscape ? 14 : 15) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+            hCtx.fillStyle = isLightSurface ? 'rgba(82, 82, 82, 0.82)' : 'rgba(226, 232, 240, 0.78)';
+            fillSafeText(hCtx, opts.reciterName, width / 2, headerSubY, headerMaxW);
+            surahHeaderStripCache = { key: hKey, canvas: hc };
+            ctx.drawImage(hc, headerEl.dx, headerEl.dy);
+            drewCachedHeader = true;
+          }
+        } catch {
+          drewCachedHeader = false;
+        }
+      }
+    }
+
+    if (!drewCachedHeader) {
+      ctx.save();
+      if (headerEl.dx !== 0 || headerEl.dy !== 0) {
+        ctx.translate(headerEl.dx, headerEl.dy);
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (hasMediaBg) {
+        ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.75)' : 'rgba(0, 0, 0, 0.75)';
+        ctx.shadowBlur = Math.min(8, Math.round(6 * resScale));
+      }
+      ctx.font = `700 ${Math.round((isLandscape ? 19 : 20) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+      ctx.fillStyle = isLightSurface ? 'rgba(23, 23, 23, 0.88)' : 'rgba(251, 191, 36, 0.96)';
+      fillSafeText(ctx, headerText, width / 2, headerTitleY, headerMaxW);
+      ctx.font = `500 ${Math.round((isLandscape ? 14 : 15) * resScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+      ctx.fillStyle = isLightSurface ? 'rgba(82, 82, 82, 0.82)' : 'rgba(226, 232, 240, 0.78)';
+      fillSafeText(ctx, opts.reciterName, width / 2, headerSubY, headerMaxW);
+      ctx.restore();
+    }
   }
 
   // 5b. Optional unlimited-length unobtrusive custom text overlay
@@ -3058,7 +3269,28 @@ export function renderVideoCanvasFrame(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const allLines = wrapUnlimitedVideoTextLines(rawOverlay, ovMaxW, (t) => ctx.measureText(t).width);
+    const ovCacheKey = `${rawOverlay}|${ovMaxW}|${ovMaxLines}|${ovFontPx}|${ovMode}|${totalTimelineDur.toFixed(2)}`;
+    let cachedOv = customOverlayWrapCache.get(ovCacheKey);
+    if (!cachedOv) {
+      const allLines = wrapUnlimitedVideoTextLines(rawOverlay, ovMaxW, (t) => ctx.measureText(t).width);
+      const pages =
+        allLines.length > ovMaxLines && ovMode !== 'scroll' && ovMode !== 'static'
+          ? splitLongTextIntoTimedPages(
+              rawOverlay,
+              ovMaxW,
+              (t) => ctx.measureText(t).width,
+              ovMaxLines,
+              totalTimelineDur
+            )
+          : null;
+      if (customOverlayWrapCache.size > 16) {
+        customOverlayWrapCache.clear();
+      }
+      cachedOv = { allLines, pages };
+      customOverlayWrapCache.set(ovCacheKey, cachedOv);
+    }
+
+    const { allLines, pages } = cachedOv;
     const maxViewportH = ovMaxLines * ovLineH;
     let drawLines = allLines;
     let drawAlpha = ovDiscretion === 'discreet' ? 0.88 : 0.96;
@@ -3069,14 +3301,7 @@ export function renderVideoCanvasFrame(
         isScrolling = true;
       } else if (ovMode === 'static') {
         drawLines = allLines.slice(0, ovMaxLines);
-      } else {
-        const pages = splitLongTextIntoTimedPages(
-          rawOverlay,
-          ovMaxW,
-          (t) => ctx.measureText(t).width,
-          ovMaxLines,
-          totalTimelineDur
-        );
+      } else if (pages) {
         const { activePage, alpha: pageAlpha } = resolvePagedTextFrame(pages, clampedSec);
         drawLines = activePage ? activePage.lines : allLines.slice(0, ovMaxLines);
         drawAlpha *= pageAlpha;
@@ -3092,7 +3317,7 @@ export function renderVideoCanvasFrame(
 
     ctx.globalAlpha = drawAlpha;
     ctx.shadowColor = isLightSurface ? 'rgba(255, 255, 255, 0.9)' : 'rgba(0, 0, 0, 0.88)';
-    ctx.shadowBlur = Math.round(10 * resScale);
+    ctx.shadowBlur = Math.min(10, Math.round(8 * resScale));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = Math.round(1.5 * resScale);
     ctx.fillStyle = isLightSurface ? '#111827' : '#FFFFFF';

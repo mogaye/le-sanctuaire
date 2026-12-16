@@ -1459,6 +1459,10 @@ export async function startBackgroundVideoExport(
       statusLabel: 'Démarrage de l’encodage MP4...',
     });
 
+    let lastSnapshotEmitAt = 0;
+    let lastMediaNotifyAt = 0;
+    let lastEmittedPct = -1;
+
     const exportResult = await exportQuranVideoToMp4({
       canvas,
       canvasCtx,
@@ -1476,12 +1480,23 @@ export async function startBackgroundVideoExport(
       onProgress: (pct, _elapsedSec, statusText) => {
         if (abortCtrl.signal.aborted) return;
         const clamped = Math.max(22, Math.min(99, Math.round(pct)));
-        updateSnapshot({
-          progressPct: clamped,
-          statusLabel: statusText,
-        });
-        updateMediaSessionProgress(clamped, params.summaryLabel, 'preparing');
-        void pushPhoneTopBarNotification(false);
+        const now = Date.now();
+        if (
+          clamped !== lastEmittedPct &&
+          (now - lastSnapshotEmitAt >= 240 || clamped >= 91 || lastEmittedPct < 0)
+        ) {
+          lastSnapshotEmitAt = now;
+          lastEmittedPct = clamped;
+          updateSnapshot({
+            progressPct: clamped,
+            statusLabel: statusText,
+          });
+        }
+        if (now - lastMediaNotifyAt >= 1000 || clamped >= 95) {
+          lastMediaNotifyAt = now;
+          updateMediaSessionProgress(clamped, params.summaryLabel, 'preparing');
+          void pushPhoneTopBarNotification(false);
+        }
       },
       onKeepaliveReady: (ka) => {
         activeKeepalive = ka;
