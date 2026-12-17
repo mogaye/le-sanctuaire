@@ -74,6 +74,7 @@ import {
   VOICE_EFFECT_PRESETS,
   VoiceEffectPresetId,
 } from '../../utils/studioVoiceEffects';
+import type { ImportedVoiceAudioItem } from '../../utils/voiceNoteUtils';
 
 const cachedSfxPeaks = new Map<StudioSfxId, number[]>();
 function getCachedSfxPeaks(id: StudioSfxId): number[] {
@@ -199,6 +200,14 @@ export interface StudioMediaBrowserPanelProps {
     startSec: number,
     voiceEffectId?: VoiceEffectPresetId
   ) => void;
+  voiceAudioLibrary?: ImportedVoiceAudioItem[];
+  onInsertVoiceLibraryClip?: (
+    trackId: string | null,
+    item: ImportedVoiceAudioItem,
+    startSec: number,
+    durationSec?: number,
+    voiceEffectId?: VoiceEffectPresetId
+  ) => void;
   extraAudioImportError?: string | null;
   onClearExtraAudioImportError?: () => void;
   onTriggerImportImageOverlay?: () => void;
@@ -267,6 +276,8 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   onInsertSfxClip,
   onInsertAmbientClip,
   onTriggerImportAudio,
+  voiceAudioLibrary = [],
+  onInsertVoiceLibraryClip,
   extraAudioImportError,
   onClearExtraAudioImportError,
   onTriggerImportImageOverlay,
@@ -1317,6 +1328,72 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
               </div>
             )}
           </div>
+
+          {/* Hub & Imported Audios for Multi-Audio Placement on Same Track / Video */}
+          {voiceAudioLibrary.length > 0 && onInsertVoiceLibraryClip && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-bold text-[#1F2421]">
+                  Mes audios importés ({voiceAudioLibrary.length})
+                </div>
+                <span className="text-[9.5px] font-semibold text-[#565C58]">
+                  Multi-audio sur la même vidéo
+                </span>
+              </div>
+              <div
+                data-testid="studio-imported-audio-library-list"
+                className="space-y-1.5 max-h-[210px] overflow-y-auto no-scrollbar pr-0.5"
+              >
+                {voiceAudioLibrary.map((audioItem) => (
+                  <div
+                    key={audioItem.id}
+                    data-testid={`studio-voice-lib-item-${audioItem.id}`}
+                    className="rounded-xl p-2 bg-white/85 ring-1 ring-[#D4D1C8] hover:ring-[#3B82F6]/60 flex items-center gap-2 transition-all"
+                  >
+                    <div className="w-7 h-7 rounded-full studio-pill-raised text-[#1D4ED8] flex items-center justify-center shrink-0">
+                      <Music className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-bold text-[#1F2421] truncate">
+                          {audioItem.name}
+                        </span>
+                        <span className="text-[9.5px] font-mono font-bold text-[#1D4ED8] tabular-nums shrink-0">
+                          {formatTimeMMSS(audioItem.durationSec)}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 flex items-end gap-[2px] opacity-75" aria-hidden="true">
+                        {(audioItem.peaks || []).slice(0, 20).map((pk, idx) => (
+                          <span
+                            key={idx}
+                            className="flex-1 rounded-full bg-[#3B82F6]/70"
+                            style={{ height: `${Math.max(18, Math.round(pk * 100))}%` }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`studio-voice-lib-add-${audioItem.id}`}
+                      onClick={() =>
+                        onInsertVoiceLibraryClip(
+                          targetAudioTrackId,
+                          audioItem,
+                          resolvedInsertStartSec,
+                          resolvedCustomDurationSec,
+                          importVoiceEffectId
+                        )
+                      }
+                      className="h-7 px-2.5 rounded-full studio-pill-mint text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Sur piste</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 180 Diverse Procedural Sound Effects */}
           <div className="space-y-2">

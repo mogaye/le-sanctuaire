@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   Copy,
   Film,
   Image as ImageIcon,
@@ -14,6 +15,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Type,
   Upload,
   Volume2,
   VolumeX,
@@ -35,6 +37,12 @@ import {
   StudioImageOverlayItem,
   StudioImageOverlayTransition,
 } from '../../utils/studioImageOverlays';
+import {
+  StudioTextOverlayItem,
+  TextOverlayAlignId,
+  TextOverlayBgStyleId,
+  TextOverlayTransitionId,
+} from '../../utils/studioTextOverlays';
 import {
   VOICE_EFFECT_CATEGORIES,
   VOICE_EFFECT_PRESETS,
@@ -100,6 +108,18 @@ interface StudioBottomTimelineDockProps {
   onRemoveImageOverlay?: (id: string) => void;
   onTriggerImportImageOverlay?: () => void;
   onOpenImageOverlayLibrary?: () => void;
+  // Timed Text Overlays
+  textOverlays?: StudioTextOverlayItem[];
+  selectedTextOverlayId?: string | null;
+  onSelectTextOverlay?: (id: string | null) => void;
+  onAddTextOverlay?: (
+    initialText?: string,
+    opts?: { startInlineEdit?: boolean }
+  ) => string | null;
+  onUpdateTextOverlay?: (id: string, patch: Partial<StudioTextOverlayItem>) => void;
+  onDuplicateTextOverlay?: (id: string) => void;
+  onSplitTextOverlay?: (id: string, atSec: number) => void;
+  onRemoveTextOverlay?: (id: string) => void;
   optionalTracks: StudioOptionalTimelineTracks;
   onToggleOptionalTrack: (
     key: keyof StudioOptionalTimelineTracks,
@@ -116,7 +136,7 @@ interface StudioBottomTimelineDockProps {
 }
 
 interface ClipDragState {
-  targetType: 'audio' | 'image';
+  targetType: 'audio' | 'image' | 'text';
   mode: 'move' | 'resize_left' | 'resize_right';
   trackId: string;
   clipId: string;
@@ -158,6 +178,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   onRemoveImageOverlay,
   onTriggerImportImageOverlay,
   onOpenImageOverlayLibrary,
+  textOverlays = [],
+  selectedTextOverlayId = null,
+  onSelectTextOverlay,
+  onAddTextOverlay,
+  onUpdateTextOverlay,
+  onDuplicateTextOverlay,
+  onSplitTextOverlay,
+  onRemoveTextOverlay,
   optionalTracks,
   onToggleOptionalTrack,
   customOverlayText,
@@ -172,6 +200,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1);
   const [addTrackMenuOpen, setAddTrackMenuOpen] = useState(false);
+  const [showAdvancedInspector, setShowAdvancedInspector] = useState(false);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<ClipDragState | null>(null);
   const suppressNextTrackSeekRef = useRef<boolean>(false);
@@ -215,6 +244,35 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         drag.moved = true;
       }
       const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * totalDur;
+
+      if (drag.targetType === 'text') {
+        if (!onUpdateTextOverlay) return;
+        if (drag.mode === 'move') {
+          const maxStart = Math.max(0, totalDur - drag.initialDurationSec);
+          const nextStart = Math.max(0, Math.min(maxStart, drag.initialStartSec + deltaSec));
+          onUpdateTextOverlay(drag.clipId, {
+            startSec: Number(nextStart.toFixed(2)),
+          });
+        } else if (drag.mode === 'resize_right') {
+          const maxDur = Math.max(0.2, totalDur - drag.initialStartSec);
+          const nextDur = Math.max(0.2, Math.min(maxDur, drag.initialDurationSec + deltaSec));
+          onUpdateTextOverlay(drag.clipId, {
+            durationSec: Number(nextDur.toFixed(2)),
+          });
+        } else if (drag.mode === 'resize_left') {
+          const origEnd = drag.initialStartSec + drag.initialDurationSec;
+          const clampedStart = Math.max(
+            0,
+            Math.min(origEnd - 0.2, drag.initialStartSec + deltaSec)
+          );
+          const nextDur = Math.max(0.2, origEnd - clampedStart);
+          onUpdateTextOverlay(drag.clipId, {
+            startSec: Number(clampedStart.toFixed(2)),
+            durationSec: Number(nextDur.toFixed(2)),
+          });
+        }
+        return;
+      }
 
       if (drag.targetType === 'image') {
         if (!onUpdateImageOverlay) return;
@@ -294,7 +352,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [totalDur, onUpdateAudioClip, onUpdateImageOverlay]);
+  }, [totalDur, onUpdateAudioClip, onUpdateImageOverlay, onUpdateTextOverlay]);
 
   const startClipDrag = (
     ev: React.PointerEvent,
@@ -305,6 +363,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     ev.stopPropagation();
     const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
     onSelectImageOverlay?.(null);
+    onSelectTextOverlay?.(null);
     onSelectAudioClip({ trackId, clipId: clip.id });
     dragStateRef.current = {
       targetType: 'audio',
@@ -328,11 +387,36 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     ev.stopPropagation();
     const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
     onSelectAudioClip(null);
+    onSelectTextOverlay?.(null);
     onSelectImageOverlay?.(item.id);
     dragStateRef.current = {
       targetType: 'image',
       mode,
       trackId: 'image_overlays',
+      clipId: item.id,
+      startClientX: ev.clientX,
+      initialStartSec: item.startSec,
+      initialDurationSec: item.durationSec,
+      initialTrimStartSec: 0,
+      containerWidthPx: containerW,
+      moved: false,
+    };
+  };
+
+  const startTextOverlayDrag = (
+    ev: React.PointerEvent,
+    mode: ClipDragState['mode'],
+    item: StudioTextOverlayItem
+  ) => {
+    ev.stopPropagation();
+    const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
+    onSelectAudioClip(null);
+    onSelectImageOverlay?.(null);
+    onSelectTextOverlay?.(item.id);
+    dragStateRef.current = {
+      targetType: 'text',
+      mode,
+      trackId: 'text_overlays',
       clipId: item.id,
       startClientX: ev.clientX,
       initialStartSec: item.startSec,
@@ -370,8 +454,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     return imageOverlays.find((o) => o.id === selectedImageOverlayId) || null;
   }, [imageOverlays, selectedImageOverlayId]);
 
+  const activeTextOverlay = useMemo(() => {
+    if (!selectedTextOverlayId) return null;
+    return textOverlays.find((t) => t.id === selectedTextOverlayId) || null;
+  }, [textOverlays, selectedTextOverlayId]);
+
   const activeTrackCount =
-    4 +
+    5 +
     extraAudioTracks.length +
     (optionalTracks.textOverlay ? 1 : 0) +
     (optionalTracks.logo ? 1 : 0) +
@@ -400,6 +489,21 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {onAddTextOverlay && (
+            <button
+              type="button"
+              data-testid="studio-quick-add-text-overlay-btn"
+              onClick={() => {
+                setTimelineCollapsed(false);
+                onAddTextOverlay('Votre texte ici', { startInlineEdit: true });
+              }}
+              className="h-6 px-2.5 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Type className="w-3 h-3 shrink-0" />
+              <span>+ Texte</span>
+            </button>
+          )}
+
           {onTriggerImportImageOverlay && (
             <button
               type="button"
@@ -427,7 +531,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             className="h-6 px-2.5 rounded-full bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#F59E0B]/45 text-[#92400E] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
           >
             <Bell className="w-3 h-3 shrink-0" />
-            <span>40 Bruits &amp; SFX</span>
+            <span>+ Audio / SFX</span>
           </button>
 
           <button
@@ -440,7 +544,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             className="h-6 px-2.5 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
           >
             <Music className="w-3 h-3 shrink-0" />
-            <span>+ Piste audio</span>
+            <span>+ Piste</span>
           </button>
 
           <div className="relative">
@@ -455,7 +559,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               className="h-6 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3 h-3 shrink-0" />
-              <span>Ajouter piste</span>
+              <span>Options</span>
             </button>
 
             {addTrackMenuOpen && (
@@ -666,6 +770,29 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               )}
 
               <div
+                data-testid="studio-text-overlays-label"
+                className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#DCD9D0] bg-[#EFF6FF]/45 shrink-0"
+              >
+                <span className="truncate text-[#1E3A8A]">Textes</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-[9px] font-mono text-[#1D4ED8] tabular-nums">
+                    {textOverlays.length}
+                  </span>
+                  {onAddTextOverlay && (
+                    <button
+                      type="button"
+                      title="Ajouter un texte sur la vidéo"
+                      aria-label="Ajouter un texte"
+                      onClick={() => onAddTextOverlay('Votre texte ici', { startInlineEdit: true })}
+                      className="w-5 h-5 rounded hover:bg-white text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div
                 data-testid="studio-image-overlays-label"
                 className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#DCD9D0] bg-[#EFF6FF]/45 shrink-0"
               >
@@ -860,6 +987,80 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   </div>
                 )}
 
+                {/* Track: Multi-Clip Timed Text Overlays */}
+                <div
+                  data-testid="studio-text-overlays-lane"
+                  className="relative h-8 border-b border-[#DCD9D0] bg-[#EFF6FF]/35"
+                >
+                  {textOverlays.length === 0 ? (
+                    <div
+                      onClick={(ev) => ev.stopPropagation()}
+                      className="absolute inset-y-0.5 left-1.5 flex items-center gap-1.5"
+                    >
+                      {onAddTextOverlay && (
+                        <button
+                          type="button"
+                          onClick={() => onAddTextOverlay('Votre texte ici', { startInlineEdit: true })}
+                          className="h-6 px-2 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[9.5px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Type className="w-3 h-3" />
+                          <span>+ Ajouter texte sur la vidéo</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    textOverlays.map((txt) => {
+                      const leftPct = Math.max(0, Math.min(98, (txt.startSec / totalDur) * 100));
+                      const widthPct = Math.max(
+                        2.4,
+                        Math.min(100 - leftPct, (txt.durationSec / totalDur) * 100)
+                      );
+                      const isSel = selectedTextOverlayId === txt.id;
+                      const previewText = txt.text.replace(/\s+/g, ' ').trim() || 'Texte';
+                      return (
+                        <div
+                          key={txt.id}
+                          data-testid={`studio-text-overlay-clip-${txt.id}`}
+                          onPointerDown={(ev) => startTextOverlayDrag(ev, 'move', txt)}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onSelectAudioClip(null);
+                            onSelectImageOverlay?.(null);
+                            onSelectTextOverlay?.(txt.id);
+                          }}
+                          title={`${previewText} (${txt.startSec.toFixed(1)}s → ${(
+                            txt.startSec + txt.durationSec
+                          ).toFixed(1)}s) • Glisser pour déplacer`}
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          className={`group absolute top-1 bottom-1 rounded-md border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                            isSel
+                              ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-[#93C5FD] z-10 shadow-sm'
+                              : 'bg-[#DBEAFE] text-[#1E3A8A] border-[#93C5FD] hover:border-[#2563EB]'
+                          }`}
+                        >
+                          <div
+                            onPointerDown={(ev) => startTextOverlayDrag(ev, 'resize_left', txt)}
+                            title="Ajuster le début"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                          />
+                          <div className="flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
+                            <Type className="w-3 h-3 shrink-0 opacity-80" />
+                            <span className="text-[9px] font-bold truncate">{previewText}</span>
+                            <span className="ml-auto text-[8px] font-mono tabular-nums opacity-80 shrink-0 hidden sm:inline">
+                              {txt.durationSec.toFixed(1)}s
+                            </span>
+                          </div>
+                          <div
+                            onPointerDown={(ev) => startTextOverlayDrag(ev, 'resize_right', txt)}
+                            title="Modifier la durée"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                          />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
                 {/* Track: Free Image Overlays */}
                 <div
                   data-testid="studio-image-overlays-lane"
@@ -906,6 +1107,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           onClick={(ev) => {
                             ev.stopPropagation();
                             onSelectAudioClip(null);
+                            onSelectTextOverlay?.(null);
                             onSelectImageOverlay?.(ov.id);
                           }}
                           title={`${ov.label} (${ov.startSec.toFixed(1)}s → ${(
@@ -1068,7 +1270,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             className="h-7 px-2.5 rounded-lg bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-[9.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Bell className="w-3 h-3" />
-                            <span>+ Ajouter un bruit (40 SFX)</span>
+                            <span>+ Bibliothèque Audio &amp; SFX</span>
                           </button>
                           <button
                             type="button"
@@ -1111,6 +1313,8 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                               }
                               onClick={(ev) => {
                                 ev.stopPropagation();
+                                onSelectImageOverlay?.(null);
+                                onSelectTextOverlay?.(null);
                                 onSelectAudioClip({ trackId: track.id, clipId: clip.id });
                               }}
                               title={`${clip.label} (${clip.startSec.toFixed(1)}s → ${(
@@ -1204,14 +1408,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             </div>
           </div>
 
-          {/* Selected Clip Interval, Length, Modulation & Split Editor Bar */}
+          {/* Selected Audio Clip Compact Editor Bar */}
           {activeClipInfo && (
             <div
               data-testid="studio-selected-clip-inspector"
-              className="px-3 py-2 border-t border-[#D4D1C8] bg-[#EFECE5] space-y-2 text-[10.5px]"
+              className="px-3 py-1.5 border-t border-[#D4D1C8] bg-[#EFECE5] space-y-1.5 text-[10.5px]"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-[150px]">
                   <span className="px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-mono font-bold text-[9.5px] shrink-0">
                     A{activeClipInfo.trackIndex + 2}
                   </span>
@@ -1244,7 +1448,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         durationSec: Number(nextDur.toFixed(2)),
                       });
                     }}
-                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
                   />
                   <span className="text-[9.5px] text-[#6D736E]">s</span>
                 </label>
@@ -1272,7 +1476,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
 
                 {/* Clip Duration / Length */}
                 <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                  <span>Longueur</span>
+                  <span>Durée</span>
                   <input
                     type="number"
                     data-testid="studio-clip-duration-input"
@@ -1292,7 +1496,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         durationSec: Number(nextDur.toFixed(2)),
                       });
                     }}
-                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
                   />
                   <span className="text-[9.5px] text-[#6D736E]">s</span>
                 </label>
@@ -1321,7 +1525,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         durationSec: Number(nextDur.toFixed(2)),
                       });
                     }}
-                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
                   />
                   <span className="text-[9.5px] text-[#6D736E]">s</span>
                 </label>
@@ -1343,128 +1547,12 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         muted: v === 0,
                       });
                     }}
-                    className="w-16 studio-range-mint cursor-pointer"
+                    className="w-14 studio-range-mint cursor-pointer"
                   />
                   <span className="tabular-nums w-7 text-right">
                     {activeClipInfo.clip.muted ? '0%' : `${activeClipInfo.clip.volumePct}%`}
                   </span>
                 </label>
-
-                {/* Voice / Sound Modulation Model (available for ALL clips: custom, ambient, SFX!) */}
-                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                  <span>Voix / Ton</span>
-                  <select
-                    data-testid="studio-clip-voice-effect-select"
-                    aria-label="Modèle de modulation du son"
-                    value={activeClipInfo.clip.voiceEffectId || 'original'}
-                    onChange={(ev) =>
-                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                        voiceEffectId: ev.target.value as VoiceEffectPresetId,
-                        voicePitchSemitones: null,
-                      })
-                    }
-                    className="h-6 px-1.5 rounded-md studio-input-inset text-[10px] font-bold text-[#1D4ED8] cursor-pointer max-w-[148px]"
-                  >
-                    {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
-                      <optgroup key={cat.id} label={cat.groupLabel}>
-                        {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
-                          (preset) => (
-                            <option key={preset.id} value={preset.id}>
-                              {preset.label}
-                              {preset.defaultPitchSemitones !== 0
-                                ? ` (${preset.defaultPitchSemitones > 0 ? '+' : ''}${preset.defaultPitchSemitones} st)`
-                                : ''}
-                            </option>
-                          )
-                        )}
-                      </optgroup>
-                    ))}
-                  </select>
-                </label>
-
-                {/* Fine Pitch Shift for active clip */}
-                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1D4ED8]">
-                  <span className="text-[9.5px] text-[#565C58] font-sans">Ton</span>
-                  <input
-                    type="range"
-                    aria-label="Hauteur tonale du clip"
-                    min={-10}
-                    max={10}
-                    step={0.5}
-                    value={resolveEffectiveVoicePitchSemitones(
-                      activeClipInfo.clip.voiceEffectId,
-                      activeClipInfo.clip.voicePitchSemitones
-                    )}
-                    onChange={(ev) =>
-                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                        voicePitchSemitones: clampVoicePitchSemitones(Number(ev.target.value)),
-                      })
-                    }
-                    className="w-16 studio-range-mint cursor-pointer"
-                  />
-                  <span className="tabular-nums text-[9.5px] w-8">
-                    {resolveEffectiveVoicePitchSemitones(
-                      activeClipInfo.clip.voiceEffectId,
-                      activeClipInfo.clip.voicePitchSemitones
-                    )}
-                    st
-                  </span>
-                </label>
-
-                {/* Loop Toggle */}
-                <button
-                  type="button"
-                  aria-pressed={activeClipInfo.clip.loop}
-                  title="Répéter le son en boucle sur toute la longueur choisie"
-                  onClick={() =>
-                    onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
-                      loop: !activeClipInfo.clip.loop,
-                    })
-                  }
-                  className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                    activeClipInfo.clip.loop
-                      ? 'studio-pill-mint'
-                      : 'studio-pill-raised text-[#4F5551]'
-                  }`}
-                >
-                  <Repeat className="w-3 h-3" />
-                  <span>Boucle</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="studio-clip-add-fx-period-btn"
-                  title="Rendre ce son grave ou modulé uniquement entre deux instants précis"
-                  onClick={() => {
-                    const clip = activeClipInfo.clip;
-                    const existing = clip.voiceEffectSegments || [];
-                    const clipEnd = clip.startSec + clip.durationSec;
-                    const s = Number(
-                      Math.max(
-                        clip.startSec,
-                        Math.min(clipEnd - 0.3, simTimeSec >= clip.startSec && simTimeSec < clipEnd - 0.3 ? simTimeSec : clip.startSec)
-                      ).toFixed(2)
-                    );
-                    const e = Number(Math.min(clipEnd, s + Math.min(4, Math.max(0.5, clip.durationSec / 2))).toFixed(2));
-                    const nextSeg: VoiceEffectSegment = {
-                      id: createVoiceEffectSegmentId(),
-                      startSec: s,
-                      endSec: e,
-                      voiceEffectId:
-                        clip.voiceEffectId && clip.voiceEffectId !== 'original'
-                          ? clip.voiceEffectId
-                          : 'gentle_grave_2',
-                      voicePitchSemitones: null,
-                    };
-                    onUpdateAudioClip(activeClipInfo.track.id, clip.id, {
-                      voiceEffectSegments: normalizeVoiceEffectSegments([...existing, nextSeg]),
-                    });
-                  }}
-                  className="h-6 px-2 rounded-md studio-pill-raised text-[#1D4ED8] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <SlidersHorizontal className="w-3 h-3" />
-                  <span>+ Période grave</span>
-                </button>
 
                 <div className="flex items-center gap-1 ml-auto">
                   {onSplitAudioClip &&
@@ -1489,7 +1577,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     )}
                   <button
                     type="button"
-                    title="Ajouter un autre son sur cette même piste"
+                    title="Ajouter un autre audio ou SFX sur cette piste"
                     onClick={() => onOpenAudioLibrary(activeClipInfo.track.id)}
                     className="h-6 px-2 rounded-md bg-[#FFFBEB] border border-[#F59E0B]/40 text-[#92400E] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
@@ -1506,7 +1594,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     className="h-6 px-2 rounded-md studio-pill-raised text-[#1F2421] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Copy className="w-3 h-3" />
-                    <span className="hidden md:inline">Dupliquer</span>
                   </button>
                   <button
                     type="button"
@@ -1521,6 +1608,20 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   </button>
                   <button
                     type="button"
+                    data-testid="studio-inspector-more-btn"
+                    aria-expanded={showAdvancedInspector}
+                    onClick={() => setShowAdvancedInspector((v) => !v)}
+                    className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                      showAdvancedInspector
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#1D4ED8]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>{showAdvancedInspector ? 'Moins' : '+ Réglages'}</span>
+                  </button>
+                  <button
+                    type="button"
                     aria-label="Fermer l'éditeur de clip"
                     onClick={() => onSelectAudioClip(null)}
                     className="w-6 h-6 rounded-md studio-pill-raised text-[#565C58] flex items-center justify-center cursor-pointer"
@@ -1529,6 +1630,123 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   </button>
                 </div>
               </div>
+
+              {showAdvancedInspector && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#D4D1C8]/80">
+                  <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                    <span>Voix / Ton</span>
+                    <select
+                      data-testid="studio-clip-voice-effect-select"
+                      aria-label="Modèle de modulation du son"
+                      value={activeClipInfo.clip.voiceEffectId || 'original'}
+                      onChange={(ev) =>
+                        onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                          voiceEffectId: ev.target.value as VoiceEffectPresetId,
+                          voicePitchSemitones: null,
+                        })
+                      }
+                      className="h-6 px-1.5 rounded-md studio-input-inset text-[10px] font-bold text-[#1D4ED8] cursor-pointer max-w-[148px]"
+                    >
+                      {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                        <optgroup key={cat.id} label={cat.groupLabel}>
+                          {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
+                            (preset) => (
+                              <option key={preset.id} value={preset.id}>
+                                {preset.label}
+                                {preset.defaultPitchSemitones !== 0
+                                  ? ` (${preset.defaultPitchSemitones > 0 ? '+' : ''}${preset.defaultPitchSemitones} st)`
+                                  : ''}
+                              </option>
+                            )
+                          )}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1D4ED8]">
+                    <span className="text-[9.5px] text-[#565C58] font-sans">Ton</span>
+                    <input
+                      type="range"
+                      aria-label="Hauteur tonale du clip"
+                      min={-10}
+                      max={10}
+                      step={0.5}
+                      value={resolveEffectiveVoicePitchSemitones(
+                        activeClipInfo.clip.voiceEffectId,
+                        activeClipInfo.clip.voicePitchSemitones
+                      )}
+                      onChange={(ev) =>
+                        onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                          voicePitchSemitones: clampVoicePitchSemitones(Number(ev.target.value)),
+                        })
+                      }
+                      className="w-16 studio-range-mint cursor-pointer"
+                    />
+                    <span className="tabular-nums text-[9.5px] w-8">
+                      {resolveEffectiveVoicePitchSemitones(
+                        activeClipInfo.clip.voiceEffectId,
+                        activeClipInfo.clip.voicePitchSemitones
+                      )}
+                      st
+                    </span>
+                  </label>
+
+                  <button
+                    type="button"
+                    aria-pressed={activeClipInfo.clip.loop}
+                    title="Répéter le son en boucle sur toute la longueur choisie"
+                    onClick={() =>
+                      onUpdateAudioClip(activeClipInfo.track.id, activeClipInfo.clip.id, {
+                        loop: !activeClipInfo.clip.loop,
+                      })
+                    }
+                    className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                      activeClipInfo.clip.loop
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#4F5551]'
+                    }`}
+                  >
+                    <Repeat className="w-3 h-3" />
+                    <span>Boucle</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-clip-add-fx-period-btn"
+                    title="Rendre ce son grave ou modulé uniquement entre deux instants précis"
+                    onClick={() => {
+                      const clip = activeClipInfo.clip;
+                      const existing = clip.voiceEffectSegments || [];
+                      const clipEnd = clip.startSec + clip.durationSec;
+                      const s = Number(
+                        Math.max(
+                          clip.startSec,
+                          Math.min(clipEnd - 0.3, simTimeSec >= clip.startSec && simTimeSec < clipEnd - 0.3 ? simTimeSec : clip.startSec)
+                        ).toFixed(2)
+                      );
+                      const e = Number(Math.min(clipEnd, s + Math.min(4, Math.max(0.5, clip.durationSec / 2))).toFixed(2));
+                      const nextSeg: VoiceEffectSegment = {
+                        id: createVoiceEffectSegmentId(),
+                        startSec: s,
+                        endSec: e,
+                        voiceEffectId:
+                          clip.voiceEffectId && clip.voiceEffectId !== 'original'
+                            ? clip.voiceEffectId
+                            : 'gentle_grave_2',
+                        voicePitchSemitones: null,
+                      };
+                      onUpdateAudioClip(activeClipInfo.track.id, clip.id, {
+                        voiceEffectSegments: normalizeVoiceEffectSegments([...existing, nextSeg]),
+                      });
+                    }}
+                    className="h-6 px-2 rounded-md studio-pill-raised text-[#1D4ED8] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>+ Période grave</span>
+                  </button>
+                </div>
+              )}
 
               {/* Timed Modulation Periods for this Audio Clip */}
               {(activeClipInfo.clip.voiceEffectSegments || []).length > 0 && (
@@ -1628,14 +1846,272 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             </div>
           )}
 
-          {/* Selected Image Overlay Editor Bar */}
+          {/* Selected Timed Text Overlay Compact Editor Bar */}
+          {activeTextOverlay && onUpdateTextOverlay && (
+            <div
+              data-testid="studio-selected-text-inspector"
+              className="px-3 py-1.5 border-t border-[#D4D1C8] bg-[#EFF6FF]/90 space-y-1.5 text-[10.5px]"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-bold text-[9.5px] inline-flex items-center gap-1 shrink-0">
+                  <Type className="w-3 h-3" />
+                  <span>Texte</span>
+                </span>
+
+                <input
+                  type="text"
+                  data-testid="studio-text-content-input"
+                  value={activeTextOverlay.text}
+                  onChange={(ev) =>
+                    onUpdateTextOverlay(activeTextOverlay.id, { text: ev.target.value })
+                  }
+                  placeholder="Écrire ou coller le texte..."
+                  className="h-6 px-2 rounded-md studio-input-inset text-[10.5px] text-[#1F2421] min-w-[140px] max-w-[240px] flex-1"
+                />
+
+                <button
+                  type="button"
+                  title="Coller du texte depuis le presse-papiers"
+                  onClick={async () => {
+                    try {
+                      const pasted = await navigator.clipboard?.readText?.();
+                      if (pasted && pasted.trim()) {
+                        onUpdateTextOverlay(activeTextOverlay.id, { text: pasted.trim() });
+                      }
+                    } catch {}
+                  }}
+                  className="h-6 px-2 rounded-md studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3 h-3" />
+                  <span className="hidden sm:inline">Coller</span>
+                </button>
+
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Début</span>
+                  <input
+                    type="number"
+                    data-testid="studio-text-start-input"
+                    step={0.1}
+                    min={0}
+                    max={Math.max(0, Number((totalDur - 0.2).toFixed(2)))}
+                    value={Number(activeTextOverlay.startSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const maxStart = Math.max(0, totalDur - 0.2);
+                      const nextStart = Math.max(0, Math.min(maxStart, val));
+                      const nextDur = Math.min(
+                        activeTextOverlay.durationSec,
+                        Math.max(0.2, totalDur - nextStart)
+                      );
+                      onUpdateTextOverlay(activeTextOverlay.id, {
+                        startSec: Number(nextStart.toFixed(2)),
+                        durationSec: Number(nextDur.toFixed(2)),
+                      });
+                    }}
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const maxStart = Math.max(0, totalDur - 0.2);
+                    const nextStart = Math.max(0, Math.min(maxStart, simTimeSec));
+                    const nextDur = Math.min(
+                      activeTextOverlay.durationSec,
+                      Math.max(0.2, totalDur - nextStart)
+                    );
+                    onUpdateTextOverlay(activeTextOverlay.id, {
+                      startSec: Number(nextStart.toFixed(2)),
+                      durationSec: Number(nextDur.toFixed(2)),
+                    });
+                  }}
+                  className="h-6 px-2 rounded-md studio-pill-raised text-[9.5px] font-bold text-[#1D4ED8] cursor-pointer"
+                >
+                  Caler ici
+                </button>
+
+                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                  <span>Durée</span>
+                  <input
+                    type="number"
+                    data-testid="studio-text-duration-input"
+                    step={0.1}
+                    min={0.2}
+                    max={Math.max(0.2, Number((totalDur - activeTextOverlay.startSec).toFixed(2)))}
+                    value={Number(activeTextOverlay.durationSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const val = Number(ev.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const maxDur = Math.max(0.2, totalDur - activeTextOverlay.startSec);
+                      onUpdateTextOverlay(activeTextOverlay.id, {
+                        durationSec: Number(Math.max(0.2, Math.min(maxDur, val)).toFixed(2)),
+                      });
+                    }}
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                  />
+                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                </label>
+
+                <div className="flex items-center gap-1 ml-auto">
+                  {onSplitTextOverlay &&
+                    simTimeSec > activeTextOverlay.startSec + 0.2 &&
+                    simTimeSec < activeTextOverlay.startSec + activeTextOverlay.durationSec - 0.2 && (
+                      <button
+                        type="button"
+                        onClick={() => onSplitTextOverlay(activeTextOverlay.id, simTimeSec)}
+                        className="h-6 px-2 rounded-md studio-pill-raised text-[#1D4ED8] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Scissors className="w-3 h-3" />
+                        <span>Scinder</span>
+                      </button>
+                    )}
+                  {onDuplicateTextOverlay && (
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateTextOverlay(activeTextOverlay.id)}
+                      className="h-6 px-2 rounded-md studio-pill-raised text-[#1F2421] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onRemoveTextOverlay && (
+                    <button
+                      type="button"
+                      data-testid="studio-text-delete-btn"
+                      onClick={() => onRemoveTextOverlay(activeTextOverlay.id)}
+                      className="h-6 px-2 rounded-md bg-[#FEE2E2] text-[#991B1B] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={showAdvancedInspector}
+                    onClick={() => setShowAdvancedInspector((v) => !v)}
+                    className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                      showAdvancedInspector
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#1D4ED8]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>{showAdvancedInspector ? 'Moins' : '+ Réglages'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Fermer l'éditeur de texte"
+                    onClick={() => onSelectTextOverlay?.(null)}
+                    className="w-6 h-6 rounded-md studio-pill-raised text-[#565C58] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              {showAdvancedInspector && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#BFDBFE]/60">
+                  <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                    <span className="font-sans text-[#4F5551] text-[9.5px]">Taille</span>
+                    <input
+                      type="range"
+                      min={18}
+                      max={96}
+                      step={1}
+                      value={activeTextOverlay.fontSizePx}
+                      onChange={(ev) =>
+                        onUpdateTextOverlay(activeTextOverlay.id, {
+                          fontSizePx: Number(ev.target.value),
+                        })
+                      }
+                      className="w-16 studio-range-mint cursor-pointer"
+                    />
+                    <span className="w-7 text-right tabular-nums">{Math.round(activeTextOverlay.fontSizePx)}</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
+                    <span>Couleur</span>
+                    <input
+                      type="color"
+                      value={activeTextOverlay.color}
+                      onChange={(ev) =>
+                        onUpdateTextOverlay(activeTextOverlay.id, { color: ev.target.value })
+                      }
+                      className="w-6 h-5 rounded border border-[#C6C3BA] cursor-pointer p-0 bg-transparent"
+                    />
+                  </label>
+
+                  <select
+                    aria-label="Style du fond du texte"
+                    value={activeTextOverlay.bgStyle}
+                    onChange={(ev) =>
+                      onUpdateTextOverlay(activeTextOverlay.id, {
+                        bgStyle: ev.target.value as TextOverlayBgStyleId,
+                      })
+                    }
+                    className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    <option value="dark_pill">Fond sombre</option>
+                    <option value="light_pill">Fond clair</option>
+                    <option value="accent_pill">Fond bleu</option>
+                    <option value="none">Sans fond</option>
+                  </select>
+
+                  <select
+                    aria-label="Alignement du texte"
+                    value={activeTextOverlay.align}
+                    onChange={(ev) =>
+                      onUpdateTextOverlay(activeTextOverlay.id, {
+                        align: ev.target.value as TextOverlayAlignId,
+                      })
+                    }
+                    className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    <option value="center">Centré</option>
+                    <option value="left">Gauche</option>
+                    <option value="right">Droite</option>
+                  </select>
+
+                  <select
+                    aria-label="Animation du texte"
+                    value={activeTextOverlay.transition}
+                    onChange={(ev) =>
+                      onUpdateTextOverlay(activeTextOverlay.id, {
+                        transition: ev.target.value as TextOverlayTransitionId,
+                      })
+                    }
+                    className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    <option value="fade">Fondu</option>
+                    <option value="zoom">Zoom doux</option>
+                    <option value="slide_up">Glisser haut</option>
+                    <option value="none">Direct</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateTextOverlay(activeTextOverlay.id, { xPct: 50, yPct: 50 })
+                    }
+                    className="h-5 px-2 rounded bg-white ring-1 ring-[#BFDBFE] text-[9.5px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                  >
+                    Centrer
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Selected Image Overlay Compact Editor Bar */}
           {activeImageOverlay && onUpdateImageOverlay && (
             <div
               data-testid="studio-selected-image-inspector"
-              className="px-3 py-2 border-t border-[#D4D1C8] bg-[#EFF6FF]/90 space-y-1.5 text-[10.5px]"
+              className="px-3 py-1.5 border-t border-[#D4D1C8] bg-[#EFF6FF]/90 space-y-1.5 text-[10.5px]"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-[150px]">
                   <img
                     src={activeImageOverlay.url}
                     alt=""
@@ -1669,7 +2145,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         durationSec: Number(nextDur.toFixed(2)),
                       });
                     }}
-                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
                   />
                   <span className="text-[9.5px] text-[#6D736E]">s</span>
                 </label>
@@ -1710,36 +2186,27 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         durationSec: Number(Math.max(0.2, Math.min(maxDur, val)).toFixed(2)),
                       });
                     }}
-                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                    className="w-14 h-6 px-1 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
                   />
                   <span className="text-[9.5px] text-[#6D736E]">s</span>
                 </label>
 
-                <label className="inline-flex items-center gap-1 font-semibold text-[#4F5551]">
-                  <span>Fin</span>
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                  <span className="font-sans text-[#4F5551] text-[9.5px]">Taille</span>
                   <input
-                    type="number"
-                    data-testid="studio-image-end-input"
-                    step={0.1}
-                    min={Number((activeImageOverlay.startSec + 0.2).toFixed(2))}
-                    max={Number(totalDur.toFixed(2))}
-                    value={Number(
-                      (activeImageOverlay.startSec + activeImageOverlay.durationSec).toFixed(2)
-                    )}
-                    onChange={(ev) => {
-                      const val = Number(ev.target.value);
-                      if (!Number.isFinite(val)) return;
-                      const clampedEnd = Math.max(
-                        activeImageOverlay.startSec + 0.2,
-                        Math.min(totalDur, val)
-                      );
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={1}
+                    value={activeImageOverlay.widthPct}
+                    onChange={(ev) =>
                       onUpdateImageOverlay(activeImageOverlay.id, {
-                        durationSec: Number((clampedEnd - activeImageOverlay.startSec).toFixed(2)),
-                      });
-                    }}
-                    className="w-16 h-6 px-1.5 rounded-md studio-input-inset text-[10.5px] font-mono tabular-nums text-[#1F2421]"
+                        widthPct: Number(ev.target.value),
+                      })
+                    }
+                    className="w-14 studio-range-mint cursor-pointer"
                   />
-                  <span className="text-[9.5px] text-[#6D736E]">s</span>
+                  <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.widthPct)}%</span>
                 </label>
 
                 <div className="flex items-center gap-1 ml-auto">
@@ -1762,7 +2229,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       className="h-6 px-2 rounded-md studio-pill-raised text-[#1F2421] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />
-                      <span className="hidden md:inline">Dupliquer</span>
                     </button>
                   )}
                   {onRemoveImageOverlay && (
@@ -1777,6 +2243,19 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   )}
                   <button
                     type="button"
+                    aria-expanded={showAdvancedInspector}
+                    onClick={() => setShowAdvancedInspector((v) => !v)}
+                    className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                      showAdvancedInspector
+                        ? 'studio-pill-mint'
+                        : 'studio-pill-raised text-[#1D4ED8]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>{showAdvancedInspector ? 'Moins' : '+ Réglages'}</span>
+                  </button>
+                  <button
+                    type="button"
                     aria-label="Fermer l'éditeur d'image"
                     onClick={() => onSelectImageOverlay?.(null)}
                     className="w-6 h-6 rounded-md studio-pill-raised text-[#565C58] flex items-center justify-center cursor-pointer"
@@ -1786,145 +2265,129 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#BFDBFE]/60">
-                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
-                  <span className="font-sans text-[#4F5551] text-[9.5px]">X</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={activeImageOverlay.xPct}
+              {showAdvancedInspector && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#BFDBFE]/60">
+                  <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                    <span className="font-sans text-[#4F5551] text-[9.5px]">X</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={activeImageOverlay.xPct}
+                      onChange={(ev) =>
+                        onUpdateImageOverlay(activeImageOverlay.id, {
+                          xPct: Number(ev.target.value),
+                        })
+                      }
+                      className="w-14 studio-range-mint cursor-pointer"
+                    />
+                    <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.xPct)}%</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                    <span className="font-sans text-[#4F5551] text-[9.5px]">Y</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={activeImageOverlay.yPct}
+                      onChange={(ev) =>
+                        onUpdateImageOverlay(activeImageOverlay.id, {
+                          yPct: Number(ev.target.value),
+                        })
+                      }
+                      className="w-14 studio-range-mint cursor-pointer"
+                    />
+                    <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.yPct)}%</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                    <span className="font-sans text-[#4F5551] text-[9.5px]">Opacité</span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={activeImageOverlay.opacityPct}
+                      onChange={(ev) =>
+                        onUpdateImageOverlay(activeImageOverlay.id, {
+                          opacityPct: Number(ev.target.value),
+                        })
+                      }
+                      className="w-14 studio-range-mint cursor-pointer"
+                    />
+                    <span className="w-8 text-right tabular-nums">{activeImageOverlay.opacityPct}%</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
+                    <span className="font-sans text-[#4F5551] text-[9.5px]">Arrondi</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={60}
+                      step={2}
+                      value={activeImageOverlay.cornerRadiusPx}
+                      onChange={(ev) =>
+                        onUpdateImageOverlay(activeImageOverlay.id, {
+                          cornerRadiusPx: Number(ev.target.value),
+                        })
+                      }
+                      className="w-12 studio-range-mint cursor-pointer"
+                    />
+                  </label>
+
+                  <select
+                    aria-label="Mode d'ajustement de l'image"
+                    value={activeImageOverlay.fitMode}
                     onChange={(ev) =>
                       onUpdateImageOverlay(activeImageOverlay.id, {
-                        xPct: Number(ev.target.value),
+                        fitMode: ev.target.value as StudioImageOverlayFitMode,
                       })
                     }
-                    className="w-14 studio-range-mint cursor-pointer"
-                  />
-                  <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.xPct)}%</span>
-                </label>
+                    className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    <option value="contain">Image entière</option>
+                    <option value="cover">Remplir cadre</option>
+                  </select>
 
-                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
-                  <span className="font-sans text-[#4F5551] text-[9.5px]">Y</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={activeImageOverlay.yPct}
+                  <select
+                    aria-label="Animation de l'image"
+                    value={activeImageOverlay.transition}
                     onChange={(ev) =>
                       onUpdateImageOverlay(activeImageOverlay.id, {
-                        yPct: Number(ev.target.value),
+                        transition: ev.target.value as StudioImageOverlayTransition,
                       })
                     }
-                    className="w-14 studio-range-mint cursor-pointer"
-                  />
-                  <span className="w-7 text-right tabular-nums">{Math.round(activeImageOverlay.yPct)}%</span>
-                </label>
+                    className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    <option value="fade">Fondu</option>
+                    <option value="zoom">Zoom doux</option>
+                    <option value="slide_up">Glisser haut</option>
+                    <option value="none">Direct</option>
+                  </select>
 
-                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
-                  <span className="font-sans text-[#4F5551] text-[9.5px]">Taille</span>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={1}
-                    value={activeImageOverlay.widthPct}
-                    onChange={(ev) =>
-                      onUpdateImageOverlay(activeImageOverlay.id, {
-                        widthPct: Number(ev.target.value),
-                      })
-                    }
-                    className="w-16 studio-range-mint cursor-pointer"
-                  />
-                  <span className="w-8 text-right tabular-nums">{Math.round(activeImageOverlay.widthPct)}%</span>
-                </label>
-
-                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
-                  <span className="font-sans text-[#4F5551] text-[9.5px]">Opacité</span>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={5}
-                    value={activeImageOverlay.opacityPct}
-                    onChange={(ev) =>
-                      onUpdateImageOverlay(activeImageOverlay.id, {
-                        opacityPct: Number(ev.target.value),
-                      })
-                    }
-                    className="w-14 studio-range-mint cursor-pointer"
-                  />
-                  <span className="w-8 text-right tabular-nums">{activeImageOverlay.opacityPct}%</span>
-                </label>
-
-                <label className="inline-flex items-center gap-1 font-mono font-bold text-[#1E3A8A]">
-                  <span className="font-sans text-[#4F5551] text-[9.5px]">Arrondi</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={60}
-                    step={2}
-                    value={activeImageOverlay.cornerRadiusPx}
-                    onChange={(ev) =>
-                      onUpdateImageOverlay(activeImageOverlay.id, {
-                        cornerRadiusPx: Number(ev.target.value),
-                      })
-                    }
-                    className="w-12 studio-range-mint cursor-pointer"
-                  />
-                </label>
-
-                <select
-                  aria-label="Mode d'ajustement de l'image"
-                  value={activeImageOverlay.fitMode}
-                  onChange={(ev) =>
-                    onUpdateImageOverlay(activeImageOverlay.id, {
-                      fitMode: ev.target.value as StudioImageOverlayFitMode,
-                    })
-                  }
-                  className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
-                >
-                  <option value="contain">Image entière</option>
-                  <option value="cover">Remplir cadre</option>
-                </select>
-
-                <select
-                  aria-label="Animation de l'image"
-                  value={activeImageOverlay.transition}
-                  onChange={(ev) =>
-                    onUpdateImageOverlay(activeImageOverlay.id, {
-                      transition: ev.target.value as StudioImageOverlayTransition,
-                    })
-                  }
-                  className="h-6 px-1.5 rounded-md bg-white ring-1 ring-[#C6C3BA] text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
-                >
-                  <option value="fade">Fondu</option>
-                  <option value="zoom">Zoom doux</option>
-                  <option value="slide_up">Glisser haut</option>
-                  <option value="none">Direct</option>
-                </select>
-
-                <div className="flex items-center gap-1 flex-wrap">
-                  {[
-                    { label: 'Centre', patch: { xPct: 50, yPct: 50, widthPct: 56, fitMode: 'contain' as const } },
-                    { label: 'Haut', patch: { xPct: 50, yPct: 24, widthPct: 48, fitMode: 'contain' as const } },
-                    { label: 'Bas', patch: { xPct: 50, yPct: 76, widthPct: 48, fitMode: 'contain' as const } },
-                    { label: 'Vignette', patch: { xPct: 78, yPct: 20, widthPct: 28, fitMode: 'cover' as const, cornerRadiusPx: 18 } },
-                    { label: 'Plein écran', patch: { xPct: 50, yPct: 50, widthPct: 100, fitMode: 'cover' as const, cornerRadiusPx: 0 } },
-                  ].map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => onUpdateImageOverlay(activeImageOverlay.id, preset.patch)}
-                      className="h-5 px-1.5 rounded bg-white ring-1 ring-[#BFDBFE] text-[9.5px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[
+                      { label: 'Centre', patch: { xPct: 50, yPct: 50, widthPct: 56, fitMode: 'contain' as const } },
+                      { label: 'Haut', patch: { xPct: 50, yPct: 24, widthPct: 48, fitMode: 'contain' as const } },
+                      { label: 'Bas', patch: { xPct: 50, yPct: 76, widthPct: 48, fitMode: 'contain' as const } },
+                      { label: 'Vignette', patch: { xPct: 78, yPct: 20, widthPct: 28, fitMode: 'cover' as const, cornerRadiusPx: 18 } },
+                      { label: 'Plein écran', patch: { xPct: 50, yPct: 50, widthPct: 100, fitMode: 'cover' as const, cornerRadiusPx: 0 } },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => onUpdateImageOverlay(activeImageOverlay.id, preset.patch)}
+                        className="h-5 px-1.5 rounded bg-white ring-1 ring-[#BFDBFE] text-[9.5px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </>

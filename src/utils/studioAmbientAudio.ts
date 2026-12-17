@@ -240,6 +240,7 @@ export interface StudioAudioClip {
   voiceEffectId?: VoiceEffectPresetId;
   voicePitchSemitones?: number | null;
   voiceEffectSegments?: VoiceEffectSegment[];
+  voiceAudioId?: string;
 }
 
 export interface StudioExtraAudioTrack {
@@ -384,7 +385,8 @@ export function createClipFromCustomAudio(
   peaks: number[],
   startSec = 0,
   maxTimelineSec?: number,
-  volumePct = 90
+  volumePct = 90,
+  voiceAudioId?: string
 ): StudioAudioClip {
   const safeRate = Math.max(8000, sampleRate || 44100);
   const srcDur = Number(Math.max(0.2, (channels[0]?.length || safeRate) / safeRate).toFixed(3));
@@ -407,6 +409,7 @@ export function createClipFromCustomAudio(
       channels,
       sampleRate: safeRate,
       peaks,
+      ...(voiceAudioId ? { voiceAudioId } : {}),
     },
     maxTimelineSec
   );

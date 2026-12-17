@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
   Download,
   Eye,
   Grid3x3,
@@ -15,6 +16,7 @@ import {
   MousePointer2,
   Move,
   Pause,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -23,6 +25,8 @@ import {
   Smartphone,
   Square,
   Tablet,
+  Trash2,
+  Type,
   Volume2,
   VolumeX,
   X,
@@ -67,6 +71,11 @@ import {
   renderImageOverlaysOnCanvas,
   resolveImageOverlayFrameState,
 } from '../../utils/studioImageOverlays';
+import {
+  StudioTextOverlayItem,
+  renderTextOverlaysOnCanvas,
+  resolveTextOverlayFrameState,
+} from '../../utils/studioTextOverlays';
 import {
   CanvasElementTransform,
   StudioCanvasElementId,
@@ -200,7 +209,19 @@ interface StudioLiveMonitorProps {
   selectedImageOverlayId?: string | null;
   onSelectImageOverlay?: (id: string | null) => void;
   onUpdateImageOverlay?: (id: string, patch: Partial<StudioImageOverlayItem>) => void;
+  onRemoveImageOverlay?: (id: string) => void;
   onOverlayImagesChange?: (map: Map<string, HTMLImageElement>) => void;
+  textOverlays?: StudioTextOverlayItem[];
+  selectedTextOverlayId?: string | null;
+  onSelectTextOverlay?: (id: string | null) => void;
+  onAddTextOverlay?: (
+    initialText?: string,
+    opts?: { xPct?: number; yPct?: number; startInlineEdit?: boolean }
+  ) => string | null;
+  onUpdateTextOverlay?: (id: string, patch: Partial<StudioTextOverlayItem>) => void;
+  onRemoveTextOverlay?: (id: string) => void;
+  editableBuiltinTexts?: Partial<Record<StudioCanvasElementId, string>>;
+  onUpdateBuiltinText?: (id: StudioCanvasElementId, nextText: string) => void;
   studioMode?: 'quran' | 'voice_note' | 'quiz';
   voiceNoteLayoutStyle?: string;
   voiceNoteTextPosition?: string;
@@ -320,7 +341,16 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   selectedImageOverlayId = null,
   onSelectImageOverlay,
   onUpdateImageOverlay,
+  onRemoveImageOverlay,
   onOverlayImagesChange,
+  textOverlays = [],
+  selectedTextOverlayId = null,
+  onSelectTextOverlay,
+  onAddTextOverlay,
+  onUpdateTextOverlay,
+  onRemoveTextOverlay,
+  editableBuiltinTexts,
+  onUpdateBuiltinText,
   studioMode = 'quran' as 'quran' | 'voice_note' | 'quiz',
   voiceNoteLayoutStyle,
   voiceNoteTextPosition,
@@ -350,6 +380,14 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     startYPct: number;
     moved: boolean;
   } | null>(null);
+  const textDragRef = useRef<{
+    id: string;
+    startClientX: number;
+    startClientY: number;
+    startXPct: number;
+    startYPct: number;
+    moved: boolean;
+  } | null>(null);
   const canvasElDragRef = useRef<
     | {
         kind: 'element';
@@ -372,6 +410,24 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   >(null);
   const pendingDirectDragRef = useRef<
     | {
+        kind: 'text_overlay';
+        id: string;
+        label: string;
+        startClientX: number;
+        startClientY: number;
+        startXPct: number;
+        startYPct: number;
+      }
+    | {
+        kind: 'image_overlay';
+        id: string;
+        label: string;
+        startClientX: number;
+        startClientY: number;
+        startXPct: number;
+        startYPct: number;
+      }
+    | {
         kind: 'element';
         id: StudioCanvasElementId;
         label: string;
@@ -391,6 +447,14 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     | null
   >(null);
   const suppressCanvasClickRef = useRef<boolean>(false);
+  const [inlineTextEditor, setInlineTextEditor] = useState<{
+    kind: 'text_overlay' | 'builtin';
+    id: string;
+    value: string;
+    xPct: number;
+    yPct: number;
+  } | null>(null);
+  const inlineTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeDragGuide, setActiveDragGuide] = useState<{
     label: string;
     offsetX: number;
@@ -879,6 +943,15 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         frameOpts.height
       );
     }
+    if (textOverlays.length > 0) {
+      renderTextOverlaysOnCanvas(
+        ctx,
+        textOverlays,
+        simTimeSec,
+        frameOpts.width,
+        frameOpts.height
+      );
+    }
   }, [
     simStatus,
     customRenderFrame,
@@ -891,6 +964,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     logoReadyTick,
     overlayImgReadyTick,
     imageOverlays,
+    textOverlays,
     format.previewWidth,
     format.previewHeight,
     isFullscreenSim,
@@ -947,6 +1021,15 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
                 frameOpts.height
               );
             }
+            if (textOverlays.length > 0) {
+              renderTextOverlaysOnCanvas(
+                ctx,
+                textOverlays,
+                simTimeSec,
+                frameOpts.width,
+                frameOpts.height
+              );
+            }
           }
         }
       }
@@ -965,6 +1048,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     simTimeSec,
     renderOpts,
     imageOverlays,
+    textOverlays,
     overlayImgReadyTick,
     isFullscreenSim,
   ]);
@@ -1073,28 +1157,91 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     return resolveImageOverlayFrameState(found, simTimeSec) ? found : null;
   }, [selectedImageOverlayId, imageOverlays, simTimeSec]);
 
+  const activeSelectedTextOverlay = useMemo(() => {
+    if (!selectedTextOverlayId || !textOverlays.length) return null;
+    const found = textOverlays.find((t) => t.id === selectedTextOverlayId);
+    if (!found) return null;
+    return resolveTextOverlayFrameState(found, simTimeSec).visible ? found : null;
+  }, [selectedTextOverlayId, textOverlays, simTimeSec]);
+
   useEffect(() => {
-    if (!onUpdateImageOverlay) return;
+    if (inlineTextEditor && inlineTextareaRef.current) {
+      inlineTextareaRef.current.focus();
+      inlineTextareaRef.current.select();
+    }
+  }, [inlineTextEditor?.id, inlineTextEditor?.kind]);
+
+  const commitInlineTextEditor = () => {
+    if (!inlineTextEditor) return;
+    const trimmed = inlineTextEditor.value;
+    if (inlineTextEditor.kind === 'text_overlay') {
+      if (trimmed.trim()) {
+        onUpdateTextOverlay?.(inlineTextEditor.id, { text: trimmed });
+      } else {
+        onRemoveTextOverlay?.(inlineTextEditor.id);
+      }
+    } else if (inlineTextEditor.kind === 'builtin') {
+      onUpdateBuiltinText?.(inlineTextEditor.id as StudioCanvasElementId, trimmed);
+    }
+    setInlineTextEditor(null);
+  };
+
+  useEffect(() => {
+    if (!onUpdateImageOverlay && !onUpdateTextOverlay) return;
+    const applySnap50 = (rawPct: number): { val: number; snapped: boolean } => {
+      if (Math.abs(rawPct - 50) <= 1.2) return { val: 50, snapped: true };
+      return { val: Number(rawPct.toFixed(1)), snapped: false };
+    };
     const onMove = (e: PointerEvent) => {
-      const drag = overlayDragRef.current;
       const canvas = canvasRef.current;
-      if (!drag || !canvas) return;
+      if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const dx = e.clientX - drag.startClientX;
-      const dy = e.clientY - drag.startClientY;
-      if (Math.hypot(dx, dy) > 4) {
-        drag.moved = true;
+
+      const imgDrag = overlayDragRef.current;
+      if (imgDrag && onUpdateImageOverlay) {
+        const dx = e.clientX - imgDrag.startClientX;
+        const dy = e.clientY - imgDrag.startClientY;
+        if (Math.hypot(dx, dy) > 4) imgDrag.moved = true;
+        const sx = applySnap50(Math.max(4, Math.min(96, imgDrag.startXPct + (dx / rect.width) * 100)));
+        const sy = applySnap50(Math.max(4, Math.min(96, imgDrag.startYPct + (dy / rect.height) * 100)));
+        onUpdateImageOverlay(imgDrag.id, { xPct: sx.val, yPct: sy.val });
+        setActiveDragGuide({
+          label: 'Image',
+          offsetX: Math.round((sx.val - 50) * 10) / 10,
+          offsetY: Math.round((sy.val - 50) * 10) / 10,
+          snapX: sx.snapped,
+          snapY: sy.snapped,
+        });
       }
-      const nextX = Math.max(0, Math.min(100, drag.startXPct + (dx / rect.width) * 100));
-      const nextY = Math.max(0, Math.min(100, drag.startYPct + (dy / rect.height) * 100));
-      onUpdateImageOverlay(drag.id, {
-        xPct: Number(nextX.toFixed(1)),
-        yPct: Number(nextY.toFixed(1)),
-      });
+
+      const txtDrag = textDragRef.current;
+      if (txtDrag && onUpdateTextOverlay) {
+        const dx = e.clientX - txtDrag.startClientX;
+        const dy = e.clientY - txtDrag.startClientY;
+        if (Math.hypot(dx, dy) > 4) txtDrag.moved = true;
+        const sx = applySnap50(Math.max(6, Math.min(94, txtDrag.startXPct + (dx / rect.width) * 100)));
+        const sy = applySnap50(Math.max(6, Math.min(94, txtDrag.startYPct + (dy / rect.height) * 100)));
+        onUpdateTextOverlay(txtDrag.id, { xPct: sx.val, yPct: sy.val });
+        setActiveDragGuide({
+          label: 'Texte',
+          offsetX: Math.round((sx.val - 50) * 10) / 10,
+          offsetY: Math.round((sy.val - 50) * 10) / 10,
+          snapX: sx.snapped,
+          snapY: sy.snapped,
+        });
+      }
     };
     const onUp = () => {
+      if (overlayDragRef.current?.moved || textDragRef.current?.moved) {
+        suppressCanvasClickRef.current = true;
+        setTimeout(() => {
+          suppressCanvasClickRef.current = false;
+        }, 60);
+      }
       overlayDragRef.current = null;
+      textDragRef.current = null;
+      setActiveDragGuide(null);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1104,7 +1251,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [onUpdateImageOverlay]);
+  }, [onUpdateImageOverlay, onUpdateTextOverlay]);
 
   const normalizedCanvasEls = useMemo(
     () => normalizeCanvasElementsConfig(canvasElements),
@@ -1141,10 +1288,14 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
   );
 
   useEffect(() => {
-    if (!onUpdateCanvasElement && !onUpdateSubtitleStyle) return;
+    if (!onUpdateCanvasElement && !onUpdateSubtitleStyle && !onUpdateTextOverlay && !onUpdateImageOverlay) return;
     const applySnapZero = (rawPct: number): { val: number; snapped: boolean } => {
       if (Math.abs(rawPct) <= 0.9) return { val: 0, snapped: true };
       return { val: Math.round(rawPct * 10) / 10, snapped: false };
+    };
+    const applySnapCenter50 = (rawPct: number): { val: number; snapped: boolean } => {
+      if (Math.abs(rawPct - 50) <= 1.2) return { val: 50, snapped: true };
+      return { val: Number(rawPct.toFixed(1)), snapped: false };
     };
 
     const onMove = (e: PointerEvent) => {
@@ -1155,12 +1306,46 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           e.clientX - pending.startClientX,
           e.clientY - pending.startClientY
         );
-        if (dist < 5) return;
+        if (dist < 4) return;
         suppressCanvasClickRef.current = true;
+        if (pending.kind === 'text_overlay') {
+          onSelectTextOverlay?.(pending.id);
+          onSelectImageOverlay?.(null);
+          onSelectCanvasElement?.(null);
+          textDragRef.current = {
+            id: pending.id,
+            startClientX: pending.startClientX,
+            startClientY: pending.startClientY,
+            startXPct: pending.startXPct,
+            startYPct: pending.startYPct,
+            moved: true,
+          };
+          pendingDirectDragRef.current = null;
+          return;
+        }
+        if (pending.kind === 'image_overlay') {
+          onSelectImageOverlay?.(pending.id);
+          onSelectTextOverlay?.(null);
+          onSelectCanvasElement?.(null);
+          overlayDragRef.current = {
+            id: pending.id,
+            startClientX: pending.startClientX,
+            startClientY: pending.startClientY,
+            startXPct: pending.startXPct,
+            startYPct: pending.startYPct,
+            moved: true,
+          };
+          pendingDirectDragRef.current = null;
+          return;
+        }
         if (pending.kind === 'element') {
           onSelectCanvasElement?.(pending.id);
+          onSelectTextOverlay?.(null);
+          onSelectImageOverlay?.(null);
         } else {
           onSelectCanvasElement?.('subtitles');
+          onSelectTextOverlay?.(null);
+          onSelectImageOverlay?.(null);
         }
         canvasElDragRef.current = pending;
         pendingDirectDragRef.current = null;
@@ -1198,6 +1383,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             : Math.max(3, Math.min(46, Math.round(100 - nextCenterY)));
         const rawX = Math.max(-45, Math.min(45, drag.startOffsetX + dxPct));
         const sx = applySnapZero(rawX);
+        const cySnap = applySnapCenter50(nextCenterY);
         onUpdateSubtitleStyle({
           position: nextPos,
           verticalOffsetPct: nextOffset,
@@ -1206,13 +1392,35 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         setActiveDragGuide({
           label: drag.label,
           offsetX: sx.val,
-          offsetY: Math.round((nextCenterY - 50) * 10) / 10,
+          offsetY: Math.round((cySnap.val - 50) * 10) / 10,
           snapX: sx.snapped,
-          snapY: false,
+          snapY: cySnap.snapped,
         });
       }
     };
     const onUp = () => {
+      const pending = pendingDirectDragRef.current;
+      // Single tap/click selects item immediately directly on the video!
+      if (pending && !canvasElDragRef.current) {
+        suppressCanvasClickRef.current = true;
+        if (pending.kind === 'text_overlay') {
+          onSelectTextOverlay?.(pending.id);
+          onSelectImageOverlay?.(null);
+          onSelectCanvasElement?.(null);
+        } else if (pending.kind === 'image_overlay') {
+          onSelectImageOverlay?.(pending.id);
+          onSelectTextOverlay?.(null);
+          onSelectCanvasElement?.(null);
+        } else if (pending.kind === 'element') {
+          onSelectCanvasElement?.(pending.id);
+          onSelectTextOverlay?.(null);
+          onSelectImageOverlay?.(null);
+        } else if (pending.kind === 'subtitles') {
+          onSelectCanvasElement?.('subtitles');
+          onSelectTextOverlay?.(null);
+          onSelectImageOverlay?.(null);
+        }
+      }
       canvasElDragRef.current = null;
       pendingDirectDragRef.current = null;
       setActiveDragGuide(null);
@@ -1230,7 +1438,15 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [onUpdateCanvasElement, onUpdateSubtitleStyle, onSelectCanvasElement]);
+  }, [
+    onUpdateCanvasElement,
+    onUpdateSubtitleStyle,
+    onSelectCanvasElement,
+    onSelectTextOverlay,
+    onSelectImageOverlay,
+    onUpdateTextOverlay,
+    onUpdateImageOverlay,
+  ]);
 
   const hiddenCanvasDescriptors = useMemo(
     () => canvasElementDescriptors.filter((d) => !normalizedCanvasEls[d.id].visible),
@@ -1245,18 +1461,43 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     [normalizedCanvasEls, subtitleStyle, subtitleCues.length]
   );
 
-  const handleDirectCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (isCanvasEditMode || isPreparingDownload) return;
-    if (!onUpdateCanvasElement && !onUpdateSubtitleStyle) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+  const selectedBuiltinDescriptor = useMemo(() => {
+    if (!selectedCanvasElementId || selectedCanvasElementId === 'subtitles') return null;
+    const desc = canvasElementDescriptors.find((d) => d.id === selectedCanvasElementId);
+    if (!desc) return null;
+    const tr = normalizedCanvasEls[desc.id];
+    if (!tr.visible) return null;
+    return { desc, tr };
+  }, [selectedCanvasElementId, canvasElementDescriptors, normalizedCanvasEls]);
 
-    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
-    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+  const hitTestCanvasAtPointer = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    const xPct = ((clientX - rect.left) / rect.width) * 100;
+    const yPct = ((clientY - rect.top) / rect.height) * 100;
 
     type HitCandidate =
+      | {
+          kind: 'text_overlay';
+          id: string;
+          label: string;
+          startXPct: number;
+          startYPct: number;
+          area: number;
+          normDist: number;
+        }
+      | {
+          kind: 'image_overlay';
+          id: string;
+          label: string;
+          startXPct: number;
+          startYPct: number;
+          area: number;
+          normDist: number;
+        }
       | {
           kind: 'element';
           id: StudioCanvasElementId;
@@ -1276,6 +1517,46 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         };
 
     const hits: HitCandidate[] = [];
+
+    for (const t of textOverlays) {
+      if (!t.text?.trim()) continue;
+      if (!resolveTextOverlayFrameState(t, simTimeSec).visible) continue;
+      const linesCount = Math.max(1, t.text.split('\n').length);
+      const hw = Math.max(12, Math.min(45, t.maxWidthPct * 0.45));
+      const hh = Math.max(6, Math.min(28, linesCount * t.fontSizePct * 1.15));
+      const nx = Math.abs(xPct - t.xPct) / hw;
+      const ny = Math.abs(yPct - t.yPct) / hh;
+      if (nx <= 1 && ny <= 1) {
+        hits.push({
+          kind: 'text_overlay',
+          id: t.id,
+          label: 'Texte',
+          startXPct: t.xPct,
+          startYPct: t.yPct,
+          area: hw * hh * 1.2,
+          normDist: nx * nx + ny * ny,
+        });
+      }
+    }
+
+    for (const o of imageOverlays) {
+      if (!resolveImageOverlayFrameState(o, simTimeSec)) continue;
+      const hw = Math.max(9, o.widthPct * 0.55);
+      const hh = Math.max(9, o.widthPct * 0.55);
+      const nx = Math.abs(xPct - o.xPct) / hw;
+      const ny = Math.abs(yPct - o.yPct) / hh;
+      if (nx <= 1 && ny <= 1) {
+        hits.push({
+          kind: 'image_overlay',
+          id: o.id,
+          label: o.label || 'Image',
+          startXPct: o.xPct,
+          startYPct: o.yPct,
+          area: hw * hh * 1.4,
+          normDist: nx * nx + ny * ny,
+        });
+      }
+    }
 
     if (onUpdateCanvasElement) {
       for (const desc of canvasElementDescriptors) {
@@ -1321,11 +1602,48 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       }
     }
 
-    if (hits.length === 0) return;
+    if (hits.length === 0) return null;
     hits.sort((a, b) => a.area - b.area || a.normDist - b.normDist);
-    const winner = hits[0];
+    return hits[0];
+  };
 
-    if (winner.kind === 'element') {
+  const handleDirectCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isCanvasEditMode || isPreparingDownload || inlineTextEditor) return;
+    const winner = hitTestCanvasAtPointer(e.clientX, e.clientY);
+    if (!winner) {
+      if (selectedTextOverlayId || selectedImageOverlayId || selectedCanvasElementId) {
+        onSelectTextOverlay?.(null);
+        onSelectImageOverlay?.(null);
+        onSelectCanvasElement?.(null);
+        suppressCanvasClickRef.current = true;
+        setTimeout(() => {
+          suppressCanvasClickRef.current = false;
+        }, 60);
+      }
+      return;
+    }
+
+    if (winner.kind === 'text_overlay') {
+      pendingDirectDragRef.current = {
+        kind: 'text_overlay',
+        id: winner.id,
+        label: winner.label,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startXPct: winner.startXPct,
+        startYPct: winner.startYPct,
+      };
+    } else if (winner.kind === 'image_overlay') {
+      pendingDirectDragRef.current = {
+        kind: 'image_overlay',
+        id: winner.id,
+        label: winner.label,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startXPct: winner.startXPct,
+        startYPct: winner.startYPct,
+      };
+    } else if (winner.kind === 'element') {
       pendingDirectDragRef.current = {
         kind: 'element',
         id: winner.id,
@@ -1347,6 +1665,106 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     }
   };
 
+  const handleDirectCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (isPreparingDownload || isPlaying) return;
+    const winner = hitTestCanvasAtPointer(e.clientX, e.clientY);
+    if (!winner) {
+      if (onAddTextOverlay) {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          const xPct = Math.max(15, Math.min(85, ((e.clientX - rect.left) / rect.width) * 100));
+          const yPct = Math.max(15, Math.min(85, ((e.clientY - rect.top) / rect.height) * 100));
+          const createdId = onAddTextOverlay('Votre texte ici', { xPct, yPct });
+          if (createdId) {
+            setInlineTextEditor({
+              kind: 'text_overlay',
+              id: createdId,
+              value: 'Votre texte ici',
+              xPct,
+              yPct,
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    if (winner.kind === 'text_overlay') {
+      const found = textOverlays.find((t) => t.id === winner.id);
+      if (found) {
+        onSelectTextOverlay?.(found.id);
+        setInlineTextEditor({
+          kind: 'text_overlay',
+          id: found.id,
+          value: found.text,
+          xPct: found.xPct,
+          yPct: found.yPct,
+        });
+      }
+    } else if (
+      winner.kind === 'element' &&
+      editableBuiltinTexts &&
+      typeof editableBuiltinTexts[winner.id] === 'string' &&
+      onUpdateBuiltinText
+    ) {
+      const desc = canvasElementDescriptors.find((d) => d.id === winner.id);
+      const tr = normalizedCanvasEls[winner.id];
+      const cx = desc ? Math.max(12, Math.min(88, desc.baseCenterXPct + tr.offsetX)) : 50;
+      const cy = desc ? Math.max(12, Math.min(88, desc.baseCenterYPct + tr.offsetY)) : 50;
+      onSelectCanvasElement?.(winner.id);
+      setInlineTextEditor({
+        kind: 'builtin',
+        id: winner.id,
+        value: editableBuiltinTexts[winner.id] || '',
+        xPct: cx,
+        yPct: cy,
+      });
+    }
+  };
+
+  const handlePasteAction = async (fallbackOpenEmpty = false) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        const txt = (await navigator.clipboard.readText()).trim();
+        if (txt) {
+          if (activeSelectedTextOverlay && onUpdateTextOverlay) {
+            onUpdateTextOverlay(activeSelectedTextOverlay.id, { text: txt });
+            return;
+          }
+          if (
+            selectedCanvasElementId &&
+            selectedCanvasElementId !== 'subtitles' &&
+            editableBuiltinTexts &&
+            typeof editableBuiltinTexts[selectedCanvasElementId] === 'string' &&
+            onUpdateBuiltinText
+          ) {
+            onUpdateBuiltinText(selectedCanvasElementId, txt);
+            return;
+          }
+          if (onAddTextOverlay) {
+            onAddTextOverlay(txt);
+            return;
+          }
+        }
+      }
+    } catch {
+      // Clipboard API denied or unavailable -> fallback to inline editor
+    }
+    if (fallbackOpenEmpty && onAddTextOverlay) {
+      const createdId = onAddTextOverlay('Collez ou écrivez votre texte');
+      if (createdId) {
+        setInlineTextEditor({
+          kind: 'text_overlay',
+          id: createdId,
+          value: 'Collez ou écrivez votre texte',
+          xPct: 50,
+          yPct: 50,
+        });
+      }
+    }
+  };
+
   const renderLiveCanvasElement = () => (
     <>
       <div
@@ -1359,8 +1777,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           width={format.previewWidth}
           height={format.previewHeight}
           onPointerDown={handleDirectCanvasPointerDown}
+          onDoubleClick={handleDirectCanvasDoubleClick}
           onClick={() => {
-            if (isCanvasEditMode || suppressCanvasClickRef.current) return;
+            if (isCanvasEditMode || suppressCanvasClickRef.current || inlineTextEditor) return;
             if (!isLoadingVerses && effectiveSegmentCount > 0 && !isPreparingDownload) {
               onTogglePlay();
             }
@@ -1388,7 +1807,181 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           </div>
         )}
 
-        {activeSelectedImageOverlay && onUpdateImageOverlay && !isPlaying && (
+        {/* Selected Timed Text Overlay: drag box + instant floating contextual toolbar */}
+        {activeSelectedTextOverlay && onUpdateTextOverlay && !isPlaying && !inlineTextEditor && (
+          <div
+            data-testid="studio-monitor-text-drag-handle"
+            title="Glisser pour déplacer le texte · Double-cliquer pour modifier"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onSelectTextOverlay?.(activeSelectedTextOverlay.id);
+              textDragRef.current = {
+                id: activeSelectedTextOverlay.id,
+                startClientX: e.clientX,
+                startClientY: e.clientY,
+                startXPct: activeSelectedTextOverlay.xPct,
+                startYPct: activeSelectedTextOverlay.yPct,
+                moved: false,
+              };
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setInlineTextEditor({
+                kind: 'text_overlay',
+                id: activeSelectedTextOverlay.id,
+                value: activeSelectedTextOverlay.text,
+                xPct: activeSelectedTextOverlay.xPct,
+                yPct: activeSelectedTextOverlay.yPct,
+              });
+            }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              left: `${activeSelectedTextOverlay.xPct}%`,
+              top: `${activeSelectedTextOverlay.yPct}%`,
+              width: `${Math.max(24, Math.min(88, activeSelectedTextOverlay.maxWidthPct * 0.85))}%`,
+              minHeight: '11%',
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-30 border-2 border-dashed border-[#38BDF8] rounded-xl bg-[#2563EB]/10 cursor-move flex items-center justify-center shadow-[0_0_0_1px_rgba(255,255,255,0.65)] py-2 px-3"
+          >
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-1 rounded-full bg-slate-950/90 text-white shadow-lg border border-white/15 whitespace-nowrap z-40 ${
+                activeSelectedTextOverlay.yPct < 24 ? '-bottom-8' : '-top-8'
+              }`}
+            >
+              <button
+                type="button"
+                data-testid="studio-canvas-inline-edit-text-btn"
+                onClick={() =>
+                  setInlineTextEditor({
+                    kind: 'text_overlay',
+                    id: activeSelectedTextOverlay.id,
+                    value: activeSelectedTextOverlay.text,
+                    xPct: activeSelectedTextOverlay.xPct,
+                    yPct: activeSelectedTextOverlay.yPct,
+                  })
+                }
+                className="h-5 px-2 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-[9.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Pencil className="w-2.5 h-2.5" />
+                <span>Modifier</span>
+              </button>
+              <button
+                type="button"
+                title="Réduire la taille du texte"
+                onClick={() =>
+                  onUpdateTextOverlay(activeSelectedTextOverlay.id, {
+                    fontSizePct: Math.max(2.2, activeSelectedTextOverlay.fontSizePct - 0.5),
+                  })
+                }
+                className="h-5 px-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[9.5px] font-bold cursor-pointer"
+              >
+                T-
+              </button>
+              <button
+                type="button"
+                title="Agrandir la taille du texte"
+                onClick={() =>
+                  onUpdateTextOverlay(activeSelectedTextOverlay.id, {
+                    fontSizePct: Math.min(12, activeSelectedTextOverlay.fontSizePct + 0.5),
+                  })
+                }
+                className="h-5 px-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[9.5px] font-bold cursor-pointer"
+              >
+                T+
+              </button>
+              {(Math.abs(activeSelectedTextOverlay.xPct - 50) > 0.5 ||
+                Math.abs(activeSelectedTextOverlay.yPct - 50) > 0.5) && (
+                <button
+                  type="button"
+                  title="Centrer"
+                  onClick={() =>
+                    onUpdateTextOverlay(activeSelectedTextOverlay.id, { xPct: 50, yPct: 50 })
+                  }
+                  className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                </button>
+              )}
+              {onRemoveTextOverlay && (
+                <button
+                  type="button"
+                  data-testid="studio-canvas-delete-text-btn"
+                  title="Supprimer ce texte"
+                  onClick={() => onRemoveTextOverlay(activeSelectedTextOverlay.id)}
+                  className="w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 flex items-center justify-center cursor-pointer"
+                >
+                  <Trash2 className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Inline On-Video Direct Text Editor (type or Ctrl+V right onto the video) */}
+        {inlineTextEditor && (
+          <div
+            data-testid="studio-canvas-inline-text-editor"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              left: `${Math.max(18, Math.min(82, inlineTextEditor.xPct))}%`,
+              top: `${Math.max(18, Math.min(82, inlineTextEditor.yPct))}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-50 w-[84%] max-w-[340px] rounded-2xl bg-slate-950/92 backdrop-blur-md p-2.5 border border-[#38BDF8] shadow-2xl space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-sky-300">
+              <span>Édition directe sur la vidéo</span>
+              <span className="text-[9px] text-white/60">Ctrl+V pour coller</span>
+            </div>
+            <textarea
+              ref={inlineTextareaRef}
+              data-testid="studio-canvas-inline-textarea"
+              rows={3}
+              value={inlineTextEditor.value}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setInlineTextEditor((prev) => (prev ? { ...prev, value: nextVal } : prev));
+                if (inlineTextEditor.kind === 'text_overlay') {
+                  onUpdateTextOverlay?.(inlineTextEditor.id, { text: nextVal });
+                } else {
+                  onUpdateBuiltinText?.(
+                    inlineTextEditor.id as StudioCanvasElementId,
+                    nextVal
+                  );
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  commitInlineTextEditor();
+                } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  commitInlineTextEditor();
+                }
+              }}
+              placeholder="Écrivez ou collez votre texte directement ici…"
+              className="w-full rounded-xl bg-white/10 text-white placeholder:text-white/45 px-2.5 py-1.5 text-xs font-medium border border-white/15 focus:outline-none focus:border-[#38BDF8] resize-none"
+            />
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={commitInlineTextEditor}
+                data-testid="studio-canvas-inline-done-btn"
+                className="h-6 px-3 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Check className="w-3 h-3" />
+                <span>Valider</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Selected Free Image Overlay: direct drag box + contextual quick pill */}
+        {activeSelectedImageOverlay && onUpdateImageOverlay && !isPlaying && !inlineTextEditor && (
           <div
             data-testid="studio-monitor-image-drag-handle"
             title="Glisser pour déplacer l'image librement sur la vidéo"
@@ -1413,11 +2006,162 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             }}
             className="absolute z-20 aspect-square max-h-[80%] border-2 border-dashed border-[#2563EB] rounded-lg bg-[#2563EB]/10 cursor-move flex items-center justify-center shadow-[0_0_0_1px_rgba(255,255,255,0.65)]"
           >
-            <span className="px-1.5 py-0.5 rounded bg-[#2563EB] text-white text-[9px] font-bold shadow pointer-events-none select-none">
-              Glisser
-            </span>
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-1 rounded-full bg-slate-950/90 text-white shadow-lg border border-white/15 whitespace-nowrap z-40 ${
+                activeSelectedImageOverlay.yPct < 24 ? '-bottom-8' : '-top-8'
+              }`}
+            >
+              <button
+                type="button"
+                title="Réduire"
+                onClick={() =>
+                  onUpdateImageOverlay(activeSelectedImageOverlay.id, {
+                    widthPct: Math.max(8, activeSelectedImageOverlay.widthPct - 5),
+                  })
+                }
+                className="h-5 px-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                title="Agrandir"
+                onClick={() =>
+                  onUpdateImageOverlay(activeSelectedImageOverlay.id, {
+                    widthPct: Math.min(96, activeSelectedImageOverlay.widthPct + 5),
+                  })
+                }
+                className="h-5 px-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
+              >
+                +
+              </button>
+              {(Math.abs(activeSelectedImageOverlay.xPct - 50) > 0.5 ||
+                Math.abs(activeSelectedImageOverlay.yPct - 50) > 0.5) && (
+                <button
+                  type="button"
+                  title="Centrer"
+                  onClick={() =>
+                    onUpdateImageOverlay(activeSelectedImageOverlay.id, { xPct: 50, yPct: 50 })
+                  }
+                  className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                </button>
+              )}
+              {onRemoveImageOverlay && (
+                <button
+                  type="button"
+                  title="Supprimer cette image"
+                  onClick={() => onRemoveImageOverlay(activeSelectedImageOverlay.id)}
+                  className="w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 flex items-center justify-center cursor-pointer"
+                >
+                  <Trash2 className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
           </div>
         )}
+
+        {/* Selected Built-in Element Quick Selection Box (works immediately on tap without Déplacer toggle!) */}
+        {!isCanvasEditMode &&
+          selectedBuiltinDescriptor &&
+          onUpdateCanvasElement &&
+          !isPlaying &&
+          !inlineTextEditor && (() => {
+            const { desc, tr } = selectedBuiltinDescriptor;
+            const centerX = Math.max(2, Math.min(98, desc.baseCenterXPct + tr.offsetX));
+            const centerY = Math.max(2, Math.min(98, desc.baseCenterYPct + tr.offsetY));
+            const isMoved = tr.offsetX !== 0 || tr.offsetY !== 0;
+            const canInlineEdit =
+              editableBuiltinTexts &&
+              typeof editableBuiltinTexts[desc.id] === 'string' &&
+              Boolean(onUpdateBuiltinText);
+            return (
+              <div
+                data-testid={`studio-canvas-quick-box-${desc.id}`}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  canvasElDragRef.current = {
+                    kind: 'element',
+                    id: desc.id,
+                    label: desc.label,
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    startOffsetX: tr.offsetX,
+                    startOffsetY: tr.offsetY,
+                  };
+                }}
+                onDoubleClick={(e) => {
+                  if (!canInlineEdit) return;
+                  e.stopPropagation();
+                  setInlineTextEditor({
+                    kind: 'builtin',
+                    id: desc.id,
+                    value: editableBuiltinTexts![desc.id] || '',
+                    xPct: centerX,
+                    yPct: centerY,
+                  });
+                }}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  left: `${centerX}%`,
+                  top: `${centerY}%`,
+                  width: `${desc.boxWidthPct}%`,
+                  height: `${desc.boxHeightPct}%`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="absolute z-[25] border-2 border-[#3B82F6] bg-[#3B82F6]/10 rounded-lg cursor-grab active:cursor-grabbing touch-none shadow-[0_0_0_1px_rgba(255,255,255,0.65)]"
+              >
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-950/90 text-white shadow-lg border border-white/15 whitespace-nowrap z-40 ${
+                    centerY < 20 ? '-bottom-7' : '-top-7'
+                  }`}
+                >
+                  <span className="text-[9px] font-bold text-sky-300 px-1">{desc.label}</span>
+                  {canInlineEdit && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInlineTextEditor({
+                          kind: 'builtin',
+                          id: desc.id,
+                          value: editableBuiltinTexts![desc.id] || '',
+                          xPct: centerX,
+                          yPct: centerY,
+                        })
+                      }
+                      className="h-5 px-2 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-[9px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                      <span>Modifier</span>
+                    </button>
+                  )}
+                  {isMoved && (
+                    <button
+                      type="button"
+                      title="Recentrer"
+                      onClick={() => onUpdateCanvasElement(desc.id, { offsetX: 0, offsetY: 0 })}
+                      className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title={`Masquer ${desc.label}`}
+                    onClick={() => onUpdateCanvasElement(desc.id, { visible: false })}
+                    className="w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
         {isCanvasEditMode && onUpdateCanvasElement && (
           <div
@@ -2129,10 +2873,35 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
     <aside
       data-testid="studio-desktop-916-preview"
       data-fullscreen-sim={isFullscreenSim ? 'true' : 'false'}
+      tabIndex={-1}
+      onPaste={(e) => {
+        if (inlineTextEditor) return;
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase() || '';
+        if (tag === 'input' || tag === 'textarea' || Boolean(target?.isContentEditable)) {
+          return;
+        }
+        const pasted = e.clipboardData?.getData('text')?.trim();
+        if (!pasted) return;
+        e.preventDefault();
+        if (activeSelectedTextOverlay && onUpdateTextOverlay) {
+          onUpdateTextOverlay(activeSelectedTextOverlay.id, { text: pasted });
+        } else if (
+          selectedCanvasElementId &&
+          selectedCanvasElementId !== 'subtitles' &&
+          editableBuiltinTexts &&
+          typeof editableBuiltinTexts[selectedCanvasElementId] === 'string' &&
+          onUpdateBuiltinText
+        ) {
+          onUpdateBuiltinText(selectedCanvasElementId, pasted);
+        } else {
+          onAddTextOverlay?.(pasted);
+        }
+      }}
       className={
         isFullscreenSim
-          ? 'fixed inset-0 z-[10070] studio-paper-canvas flex flex-col justify-between gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-8 sm:py-3.5 overflow-hidden'
-          : 'flex flex-col justify-between lg:flex-1 min-h-0 px-3 py-2 md:p-3.5 studio-surface-raised md:studio-surface-stacked md:rounded-3xl border-b border-[#CECBC2] md:border-none shrink-0 md:shrink'
+          ? 'fixed inset-0 z-[10070] studio-paper-canvas flex flex-col justify-between gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-8 sm:py-3.5 overflow-hidden outline-none'
+          : 'flex flex-col justify-between lg:flex-1 min-h-0 px-3 py-2 md:p-3.5 studio-surface-raised md:studio-surface-stacked md:rounded-3xl border-b border-[#CECBC2] md:border-none shrink-0 md:shrink outline-none'
       }
     >
       <div
@@ -2242,19 +3011,56 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
           </div>
         </div>
       ) : (
-        /* Screenshot 1 Canvas Micro-Toolbar */
+        /* Canvas Micro-Toolbar: Direct Text / Paste / Position / Guides */
         <div
           data-testid="studio-canvas-micro-toolbar"
           className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[#D8D5CD]"
         >
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap">
+            {onAddTextOverlay && (
+              <button
+                type="button"
+                data-testid="studio-toolbar-add-text-btn"
+                onClick={() => {
+                  const createdId = onAddTextOverlay('Votre texte ici');
+                  if (createdId) {
+                    setInlineTextEditor({
+                      kind: 'text_overlay',
+                      id: createdId,
+                      value: 'Votre texte ici',
+                      xPct: 50,
+                      yPct: 50,
+                    });
+                  }
+                }}
+                title="Ajouter un bloc texte modifiable directement sur la vidéo"
+                className="h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer studio-pill-raised text-[#1D4ED8] hover:text-[#1E40AF] transition-all"
+              >
+                <Type className="w-3.5 h-3.5" />
+                <span>+ Texte</span>
+              </button>
+            )}
+
+            {onAddTextOverlay && (
+              <button
+                type="button"
+                data-testid="studio-toolbar-paste-text-btn"
+                onClick={() => void handlePasteAction(true)}
+                title="Coller un texte directement sur la vidéo (ou Ctrl+V)"
+                className="h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer studio-pill-raised text-[#1F2421] hover:text-[#1D4ED8] transition-all"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Coller</span>
+              </button>
+            )}
+
             {onToggleCanvasEditMode ? (
               <button
                 type="button"
                 data-testid="studio-toolbar-edit-elements-btn"
                 aria-pressed={isCanvasEditMode}
                 onClick={onToggleCanvasEditMode}
-                title="Déplacer ou enlever n'importe quel élément sur la vidéo (centre, barre son, titre, logo…)"
+                title="Afficher tous les cadres pour déplacer ou masquer des éléments"
                 className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
                   isCanvasEditMode
                     ? 'studio-pill-mint'
@@ -2262,7 +3068,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
                 }`}
               >
                 <Move className="w-3.5 h-3.5" />
-                <span>{isCanvasEditMode ? 'Terminer' : 'Déplacer'}</span>
+                <span>{isCanvasEditMode ? 'Terminer' : 'Positionner'}</span>
               </button>
             ) : (
               <span

@@ -241,6 +241,13 @@ import {
   normalizeImageOverlayItem,
   renderImageOverlaysOnCanvas,
 } from '../utils/studioImageOverlays';
+import {
+  StudioTextOverlayItem,
+  computeTextOverlaySignature,
+  createTextOverlayItem,
+  normalizeTextOverlayItem,
+  renderTextOverlaysOnCanvas,
+} from '../utils/studioTextOverlays';
 import { StudioTopBar } from './video-studio/StudioTopBar';
 import {
   StudioLeftToolId,
@@ -566,6 +573,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [extraAudioImportError, setExtraAudioImportError] = useState<string | null>(null);
   const [imageOverlays, setImageOverlays] = useState<StudioImageOverlayItem[]>([]);
   const [selectedImageOverlayId, setSelectedImageOverlayId] = useState<string | null>(null);
+  const [textOverlays, setTextOverlays] = useState<StudioTextOverlayItem[]>([]);
+  const [selectedTextOverlayId, setSelectedTextOverlayId] = useState<string | null>(null);
   const [optionalTimelineTracks, setOptionalTimelineTracks] =
     useState<StudioOptionalTimelineTracks>({
       textOverlay: false,
@@ -805,6 +814,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const extraAudioFileInputRef = useRef<HTMLInputElement | null>(null);
   const imageOverlaysRef = useRef<StudioImageOverlayItem[]>([]);
   imageOverlaysRef.current = imageOverlays;
+  const textOverlaysRef = useRef<StudioTextOverlayItem[]>([]);
+  textOverlaysRef.current = textOverlays;
   const overlayImagesMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const imageOverlayFileInputRef = useRef<HTMLInputElement | null>(null);
   const createdOverlayBlobUrlsRef = useRef<string[]>([]);
@@ -928,6 +939,45 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setActiveVoiceAudioId((prev) =>
           prev && items.some((a) => a.id === prev) ? prev : items[0]?.id || null
         );
+        // Hydrate any draft-restored custom audio clips with PCM channels from saved audio library
+        if (items.length > 0) {
+          setExtraAudioTracks((prev) => {
+            let changed = false;
+            const next = prev.map((t) => {
+              let trackChanged = false;
+              const nextClips = (t.clips || []).map((c) => {
+                if (
+                  c.kind === 'custom' &&
+                  c.voiceAudioId &&
+                  (!c.channels || c.channels.length === 0)
+                ) {
+                  const matched = items.find((a) => a.id === c.voiceAudioId);
+                  if (matched) {
+                    trackChanged = true;
+                    const cloned = cloneAudioBufferChannels(matched.buffer);
+                    const peaks =
+                      c.peaks && c.peaks.length >= 6
+                        ? c.peaks
+                        : extractWaveformPeaksFromAudioBuffer(matched.buffer, 48);
+                    return {
+                      ...c,
+                      channels: cloned.channels,
+                      sampleRate: cloned.sampleRate,
+                      peaks,
+                    };
+                  }
+                }
+                return c;
+              });
+              if (trackChanged) {
+                changed = true;
+                return { ...t, clips: nextClips };
+              }
+              return t;
+            });
+            return changed ? next : prev;
+          });
+        }
       })
       .catch(() => {});
     return () => {
@@ -3604,6 +3654,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           : withFx;
       appendClipToTrackOrNew(trackId, finalClip, `Bruits & SFX`);
       setSelectedImageOverlayId(null);
+      setSelectedTextOverlayId(null);
     },
     [appendClipToTrackOrNew]
   );
@@ -3631,6 +3682,46 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const finalClip = normalizeClipTiming(withFx, tlDur);
       appendClipToTrackOrNew(trackId, finalClip, getAmbientPresetLabel(presetId));
       setSelectedImageOverlayId(null);
+      setSelectedTextOverlayId(null);
+    },
+    [appendClipToTrackOrNew]
+  );
+
+  const handleInsertVoiceLibraryClip = useCallback(
+    (
+      trackId: string | null,
+      audioItem: ImportedVoiceAudioItem,
+      startSec: number,
+      durationSec?: number,
+      voiceEffectId?: VoiceEffectPresetId
+    ) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      const cloned = cloneAudioBufferChannels(audioItem.buffer);
+      const peaks =
+        audioItem.peaks && audioItem.peaks.length >= 6
+          ? audioItem.peaks
+          : extractWaveformPeaksFromAudioBuffer(audioItem.buffer, 48);
+      const rawClip = createClipFromCustomAudio(
+        audioItem.name,
+        cloned.channels,
+        cloned.sampleRate,
+        peaks,
+        startSec,
+        tlDur,
+        90,
+        audioItem.id
+      );
+      const withFx =
+        voiceEffectId && voiceEffectId !== 'original'
+          ? { ...rawClip, voiceEffectId }
+          : rawClip;
+      const finalClip =
+        typeof durationSec === 'number' && durationSec >= 0.15
+          ? normalizeClipTiming({ ...withFx, durationSec }, tlDur)
+          : withFx;
+      appendClipToTrackOrNew(trackId, finalClip, audioItem.name);
+      setSelectedImageOverlayId(null);
+      setSelectedTextOverlayId(null);
     },
     [appendClipToTrackOrNew]
   );
@@ -3692,6 +3783,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (createdClipId) {
       setSelectedAudioClip({ trackId, clipId: createdClipId });
       setSelectedImageOverlayId(null);
+      setSelectedTextOverlayId(null);
     }
   }, []);
 
@@ -3760,6 +3852,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       if (createdRightClipId) {
         setSelectedAudioClip({ trackId, clipId: createdRightClipId });
         setSelectedImageOverlayId(null);
+        setSelectedTextOverlayId(null);
       }
     },
     []
@@ -3798,6 +3891,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       });
       setImageOverlays((prev) => [...prev, item]);
       setSelectedImageOverlayId(item.id);
+      setSelectedTextOverlayId(null);
       setSelectedAudioClip(null);
     },
     [simTimeSec]
@@ -3844,6 +3938,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setImageOverlays((prev) => [...prev, ...newItems]);
         if (lastCreatedId) {
           setSelectedImageOverlayId(lastCreatedId);
+          setSelectedTextOverlayId(null);
           setSelectedAudioClip(null);
         }
       }
@@ -3887,6 +3982,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     });
     if (createdId) {
       setSelectedImageOverlayId(createdId);
+      setSelectedTextOverlayId(null);
       setSelectedAudioClip(null);
     }
   }, []);
@@ -3918,6 +4014,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     });
     if (createdRightId) {
       setSelectedImageOverlayId(createdRightId);
+      setSelectedTextOverlayId(null);
       setSelectedAudioClip(null);
     }
   }, []);
@@ -3925,6 +4022,111 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const handleRemoveImageOverlay = useCallback((id: string) => {
     setImageOverlays((prev) => prev.filter((o) => o.id !== id));
     setSelectedImageOverlayId((sel) => (sel === id ? null : sel));
+  }, []);
+
+  // Multi-clip Timed Text Overlays
+  const handleAddTextOverlay = useCallback(
+    (
+      initialText?: string,
+      opts?: { xPct?: number; yPct?: number; startInlineEdit?: boolean }
+    ): string | null => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      const start = Math.max(0, Math.min(Math.max(0, tlDur - 0.5), simTimeSec || 0));
+      const defaultDur = Math.max(1.5, Math.min(6, Math.max(0.5, tlDur - start)));
+      const item = createTextOverlayItem({
+        text: initialText || 'Votre texte ici',
+        startSec: start,
+        durationSec: defaultDur,
+        maxTimelineSec: tlDur,
+        xPct: opts?.xPct,
+        yPct: opts?.yPct,
+        zIndex: textOverlaysRef.current.length + 1,
+      });
+      setTextOverlays((prev) => [...prev, item]);
+      setSelectedTextOverlayId(item.id);
+      setSelectedImageOverlayId(null);
+      setSelectedAudioClip(null);
+      setSelectedCanvasElementId(null);
+      return item.id;
+    },
+    [simTimeSec]
+  );
+
+  const handleUpdateTextOverlay = useCallback(
+    (id: string, patch: Partial<StudioTextOverlayItem>) => {
+      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+      setTextOverlays((prev) =>
+        prev.map((t) =>
+          t.id === id ? normalizeTextOverlayItem({ ...t, ...patch }, tlDur) : t
+        )
+      );
+    },
+    []
+  );
+
+  const handleDuplicateTextOverlay = useCallback((id: string) => {
+    const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+    let createdId: string | null = null;
+    setTextOverlays((prev) => {
+      const orig = prev.find((t) => t.id === id);
+      if (!orig) return prev;
+      const nextStart =
+        orig.startSec + orig.durationSec + 0.2 <= tlDur
+          ? orig.startSec + orig.durationSec
+          : Math.max(0, orig.startSec);
+      const dup = createTextOverlayItem({
+        ...orig,
+        startSec: nextStart,
+        xPct: Math.min(90, orig.xPct + 4),
+        yPct: Math.min(90, orig.yPct + 4),
+        zIndex: prev.length + 1,
+        maxTimelineSec: tlDur,
+      });
+      createdId = dup.id;
+      return [...prev, dup];
+    });
+    if (createdId) {
+      setSelectedTextOverlayId(createdId);
+      setSelectedImageOverlayId(null);
+      setSelectedAudioClip(null);
+    }
+  }, []);
+
+  const handleSplitTextOverlay = useCallback((id: string, atSec: number) => {
+    const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
+    let createdRightId: string | null = null;
+    setTextOverlays((prev) => {
+      const orig = prev.find((t) => t.id === id);
+      if (!orig) return prev;
+      const splitAt = Number(atSec.toFixed(3));
+      if (
+        splitAt <= orig.startSec + 0.2 ||
+        splitAt >= orig.startSec + orig.durationSec - 0.2
+      ) {
+        return prev;
+      }
+      const leftDur = Number((splitAt - orig.startSec).toFixed(3));
+      const rightDur = Number((orig.startSec + orig.durationSec - splitAt).toFixed(3));
+      const leftItem = normalizeTextOverlayItem({ ...orig, durationSec: leftDur }, tlDur);
+      const rightItem = createTextOverlayItem({
+        ...orig,
+        startSec: splitAt,
+        durationSec: rightDur,
+        maxTimelineSec: tlDur,
+      });
+      createdRightId = rightItem.id;
+      return prev.flatMap((t) => (t.id === id ? [leftItem, rightItem] : [t]));
+    });
+    if (createdRightId) {
+      setSelectedTextOverlayId(createdRightId);
+      setSelectedImageOverlayId(null);
+      setSelectedAudioClip(null);
+    }
+  }, []);
+
+  const handleRemoveTextOverlay = useCallback((id: string) => {
+    setTextOverlays((prev) => prev.filter((t) => t.id !== id));
+    setSelectedTextOverlayId((sel) => (sel === id ? null : sel));
   }, []);
 
   const handleImportAudioForTrack = useCallback(
@@ -3984,12 +4186,39 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       try {
         for (const file of files) {
           try {
-            const arrayBuf = await file.arrayBuffer();
-            const decoded = await ctx.decodeAudioData(arrayBuf);
-            const cloned = cloneAudioBufferChannels(decoded);
-            const peaks = extractWaveformPeaksFromAudioBuffer(decoded, 48);
+            let decoded: AudioBuffer;
+            let peaks: number[];
+            let savedVoiceAudioId: string | undefined;
             const cleanName =
               file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || 'Audio importé';
+
+            if (file.size <= 80 * 1024 * 1024) {
+              try {
+                const savedItem = await importAndSaveVoiceAudioFile(file, ctx);
+                decoded = savedItem.buffer;
+                peaks = savedItem.peaks;
+                savedVoiceAudioId = savedItem.id;
+                setVoiceAudioLibrary((prev) => [
+                  savedItem,
+                  ...prev.filter((it) => it.id !== savedItem.id),
+                ]);
+                if (projectSelectionActive) {
+                  setProjectSelectedAudioIds((prev) =>
+                    prev.includes(savedItem.id) ? prev : [savedItem.id, ...prev]
+                  );
+                }
+              } catch {
+                const arrayBuf = await file.arrayBuffer();
+                decoded = await ctx.decodeAudioData(arrayBuf);
+                peaks = extractWaveformPeaksFromAudioBuffer(decoded, 48);
+              }
+            } else {
+              const arrayBuf = await file.arrayBuffer();
+              decoded = await ctx.decodeAudioData(arrayBuf);
+              peaks = extractWaveformPeaksFromAudioBuffer(decoded, 48);
+            }
+
+            const cloned = cloneAudioBufferChannels(decoded);
             const rawClip = createClipFromCustomAudio(
               cleanName,
               cloned.channels,
@@ -3997,7 +4226,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               peaks,
               cursorSec,
               tlDur,
-              90
+              90,
+              savedVoiceAudioId
             );
             const newClip =
               requestedVoiceEffectId && requestedVoiceEffectId !== 'original'
@@ -4037,6 +4267,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             });
             setTargetAudioTrackId(destId);
             setSelectedAudioClip({ trackId: destId, clipId: newClip.id });
+            setSelectedImageOverlayId(null);
+            setSelectedTextOverlayId(null);
             cursorSec = Math.min(
               Math.max(0, tlDur - 0.2),
               newClip.startSec + newClip.durationSec
@@ -4060,7 +4292,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setExtraAudioImportError(null);
       }
     },
-    [simTimeSec]
+    [simTimeSec, projectSelectionActive]
   );
 
   // Stops ONLY inline preview simulation when closing/unmounting Studio;
@@ -4285,6 +4517,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [imageOverlays]
   );
 
+  const textOverlaySignature = useMemo(
+    () => computeTextOverlaySignature(textOverlays),
+    [textOverlays]
+  );
+
   // Invalidate any previously built download whenever any video setting changes
   const configSignature = useMemo(
     () =>
@@ -4335,6 +4572,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         subtitleSignature,
         extraAudioSignature,
         imageOverlaySignature,
+        textOverlaySignature,
         serializeCanvasElementsConfig(canvasElements),
       ].join('|'),
     [
@@ -4384,6 +4622,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       subtitleSignature,
       extraAudioSignature,
       imageOverlaySignature,
+      textOverlaySignature,
       canvasElements,
     ]
   );
@@ -4721,6 +4960,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           ctx2d,
           imageOverlaysRef.current,
           overlayImagesMapRef.current,
+          atSec,
+          frameOpts.width,
+          frameOpts.height
+        );
+      }
+      if (textOverlaysRef.current.length > 0) {
+        renderTextOverlaysOnCanvas(
+          ctx2d,
+          textOverlaysRef.current,
           atSec,
           frameOpts.width,
           frameOpts.height
@@ -5403,6 +5651,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       subtitleStyle: normalizeSubtitleStyle(subtitleStyle),
       canvasElements: normalizeCanvasElementsConfig(canvasElements),
       imageOverlays: imageOverlays.length > 0 ? imageOverlays : undefined,
+      textOverlays: textOverlays.length > 0 ? textOverlays : undefined,
       extraAudioTracks: extraAudioTracks
         .filter(
           (t) =>
@@ -5567,6 +5816,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         activeVoiceAudioId,
         voiceIntervalsByKey,
         extraAudioTracks: serializeExtraAudioTracksForDraft(extraAudioTracks),
+        textOverlays,
+        imageOverlays,
         subtitleStyle,
         subtitleCuesByKey,
         audioMuted,
@@ -5631,6 +5882,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       activeVoiceAudioId,
       voiceIntervalsByKey,
       extraAudioTracks,
+      textOverlays,
+      imageOverlays,
       subtitleStyle,
       subtitleCuesByKey,
       audioMuted,
@@ -5715,6 +5968,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         activeVoiceAudioId,
         voiceIntervalsByKey,
         extraAudioTracks: serializeExtraAudioTracksForDraft(extraAudioTracks),
+        textOverlays,
+        imageOverlays,
         subtitleStyle,
         subtitleCuesByKey,
         audioMuted,
@@ -5854,6 +6109,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setActiveVoiceAudioId(d.activeVoiceAudioId ?? null);
         setVoiceIntervalsByKey(d.voiceIntervalsByKey || {});
         setExtraAudioTracks(deserializeExtraAudioTracksFromDraft(d.extraAudioTracks));
+        setTextOverlays(
+          Array.isArray(d.textOverlays)
+            ? d.textOverlays.map((t) => normalizeTextOverlayItem(t))
+            : []
+        );
+        setImageOverlays(
+          Array.isArray(d.imageOverlays)
+            ? d.imageOverlays.map((o) => normalizeImageOverlayItem(o))
+            : []
+        );
+        setSelectedTextOverlayId(null);
+        setSelectedImageOverlayId(null);
         if (d.subtitleStyle) {
           setSubtitleStyle(normalizeSubtitleStyle(d.subtitleStyle));
         }
@@ -5877,6 +6144,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setDraftSaveKind('auto');
     setDraftJustSaved(false);
     setExtraAudioTracks([]);
+    setTextOverlays([]);
+    setImageOverlays([]);
+    setSelectedTextOverlayId(null);
+    setSelectedImageOverlayId(null);
+    setSelectedAudioClip(null);
 
     const bundle = draftRequest?.bundle;
     if (bundle) {
@@ -6245,11 +6517,58 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               selectedImageOverlayId={selectedImageOverlayId}
               onSelectImageOverlay={(id) => {
                 setSelectedImageOverlayId(id);
-                if (id) setSelectedAudioClip(null);
+                if (id) {
+                  setSelectedTextOverlayId(null);
+                  setSelectedAudioClip(null);
+                  setSelectedCanvasElementId(null);
+                }
               }}
               onUpdateImageOverlay={handleUpdateImageOverlay}
+              onRemoveImageOverlay={handleRemoveImageOverlay}
               onOverlayImagesChange={(map) => {
                 overlayImagesMapRef.current = map;
+              }}
+              textOverlays={textOverlays}
+              selectedTextOverlayId={selectedTextOverlayId}
+              onSelectTextOverlay={(id) => {
+                setSelectedTextOverlayId(id);
+                if (id) {
+                  setSelectedImageOverlayId(null);
+                  setSelectedAudioClip(null);
+                  setSelectedCanvasElementId(null);
+                }
+              }}
+              onAddTextOverlay={handleAddTextOverlay}
+              onUpdateTextOverlay={handleUpdateTextOverlay}
+              onRemoveTextOverlay={handleRemoveTextOverlay}
+              editableBuiltinTexts={
+                isVoiceNoteMode
+                  ? {
+                      header: voiceNoteConfig.headerLabel || '',
+                      main_text: voiceNoteConfig.messageText || '',
+                      footer: voiceNoteConfig.footerLabel || '',
+                    }
+                  : isQuizMode
+                  ? { header: quizTitle || '' }
+                  : { custom_overlay: customOverlayText || '' }
+              }
+              onUpdateBuiltinText={(id, nextText) => {
+                if (isVoiceNoteMode) {
+                  if (id === 'header') {
+                    setVoiceNoteConfig((prev) => ({ ...prev, headerLabel: nextText }));
+                  } else if (id === 'main_text') {
+                    setVoiceNoteConfig((prev) => ({ ...prev, messageText: nextText }));
+                  } else if (id === 'footer') {
+                    setVoiceNoteConfig((prev) => ({ ...prev, footerLabel: nextText }));
+                  }
+                } else if (isQuizMode) {
+                  if (id === 'header') {
+                    setQuizTitle(nextText);
+                  }
+                } else if (id === 'custom_overlay') {
+                  setCustomOverlayText(nextText);
+                  if (nextText.trim()) setIsCustomOverlayOpen(true);
+                }
               }}
               studioMode={isVoiceNoteMode ? 'voice_note' : isQuizMode ? 'quiz' : 'quran'}
               voiceNoteLayoutStyle={voiceNoteConfig.layoutStyle}
@@ -6263,7 +6582,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               isCanvasEditMode={isCanvasEditMode}
               onToggleCanvasEditMode={() => setIsCanvasEditMode((v) => !v)}
               selectedCanvasElementId={selectedCanvasElementId}
-              onSelectCanvasElement={setSelectedCanvasElementId}
+              onSelectCanvasElement={(id) => {
+                setSelectedCanvasElementId(id);
+                if (id) {
+                  setSelectedImageOverlayId(null);
+                  setSelectedTextOverlayId(null);
+                  setSelectedAudioClip(null);
+                }
+              }}
               onUpdateCanvasElement={handleUpdateCanvasElement}
               onResetCanvasElements={handleResetCanvasElements}
               onUpdateSubtitleStyle={handleUpdateSubtitleStyle}
@@ -6283,7 +6609,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             selectedAudioClip={selectedAudioClip}
             onSelectAudioClip={(sel) => {
               setSelectedAudioClip(sel);
-              if (sel) setSelectedImageOverlayId(null);
+              if (sel) {
+                setSelectedImageOverlayId(null);
+                setSelectedTextOverlayId(null);
+              }
             }}
             onAddExtraAudioTrack={handleAddExtraAudioTrack}
             onUpdateExtraAudioTrack={handleUpdateExtraAudioTrack}
@@ -6304,7 +6633,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             selectedImageOverlayId={selectedImageOverlayId}
             onSelectImageOverlay={(id) => {
               setSelectedImageOverlayId(id);
-              if (id) setSelectedAudioClip(null);
+              if (id) {
+                setSelectedAudioClip(null);
+                setSelectedTextOverlayId(null);
+              }
             }}
             onUpdateImageOverlay={handleUpdateImageOverlay}
             onDuplicateImageOverlay={handleDuplicateImageOverlay}
@@ -6317,6 +6649,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               setBottomBrowserTab('media');
               setLeftTool('media');
             }}
+            textOverlays={textOverlays}
+            selectedTextOverlayId={selectedTextOverlayId}
+            onSelectTextOverlay={(id) => {
+              setSelectedTextOverlayId(id);
+              if (id) {
+                setSelectedAudioClip(null);
+                setSelectedImageOverlayId(null);
+              }
+            }}
+            onAddTextOverlay={handleAddTextOverlay}
+            onUpdateTextOverlay={handleUpdateTextOverlay}
+            onDuplicateTextOverlay={handleDuplicateTextOverlay}
+            onSplitTextOverlay={handleSplitTextOverlay}
+            onRemoveTextOverlay={handleRemoveTextOverlay}
             optionalTracks={optionalTimelineTracks}
             onToggleOptionalTrack={(key, visible) =>
               setOptionalTimelineTracks((prev) => ({
@@ -6731,6 +7077,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onInsertSfxClip: handleInsertSfxClip,
             onInsertAmbientClip: handleInsertAmbientClip,
             onTriggerImportAudio: handleImportAudioForTrack,
+            voiceAudioLibrary,
+            onInsertVoiceLibraryClip: handleInsertVoiceLibraryClip,
             extraAudioImportError,
             onClearExtraAudioImportError: () => setExtraAudioImportError(null),
             onTriggerImportImageOverlay: handleTriggerImportImageOverlay,

@@ -69,7 +69,7 @@ export const StudioLeftToolRail: React.FC<StudioLeftToolRailProps> = ({
           id: 'audio',
           label: 'Sons & SFX',
           shortcut: 'A',
-          badge: 40,
+          badge: 180,
           testId: 'studio-rail-audio',
           icon: Music,
         },

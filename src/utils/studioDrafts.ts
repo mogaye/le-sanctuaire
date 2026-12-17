@@ -33,6 +33,9 @@ import type {
 import type { StudioSfxId } from './studioSoundEffects';
 import type { VoiceEffectPresetId, VoiceEffectSegment } from './studioVoiceEffects';
 
+import type { StudioTextOverlayItem } from './studioTextOverlays';
+import type { StudioImageOverlayItem } from './studioImageOverlays';
+
 export type StudioDraftSaveKind = 'auto' | 'manual';
 
 export interface DraftSerializedAudioClip {
@@ -41,6 +44,7 @@ export interface DraftSerializedAudioClip {
   kind: StudioAudioClipKind;
   presetId?: AmbientSoundPresetId;
   sfxId?: StudioSfxId;
+  voiceAudioId?: string;
   startSec: number;
   durationSec: number;
   sourceDurationSec: number;
@@ -125,6 +129,8 @@ export interface StudioDraftData {
   subtitleCuesByKey: Record<string, SubtitleCue[]>;
   audioMuted: boolean;
   audioVolumePct: number;
+  textOverlays?: StudioTextOverlayItem[];
+  imageOverlays?: StudioImageOverlayItem[];
   projectSelectionActive?: boolean;
   selectedMediaIds?: string[];
   selectedAudioIds?: string[];
@@ -211,13 +217,19 @@ export function serializeExtraAudioTracksForDraft(
     customAudioName: track.customAudioName,
     customPeaks: compactPeaks(track.customPeaks),
     clips: (track.clips || [])
-      .filter((clip) => clip.kind === 'ambient' || clip.kind === 'sfx')
+      .filter(
+        (clip) =>
+          clip.kind === 'ambient' ||
+          clip.kind === 'sfx' ||
+          (clip.kind === 'custom' && Boolean(clip.voiceAudioId))
+      )
       .map((clip) => ({
         id: clip.id,
         label: clip.label,
         kind: clip.kind,
         presetId: clip.presetId,
         sfxId: clip.sfxId,
+        voiceAudioId: clip.voiceAudioId,
         startSec: clip.startSec,
         durationSec: clip.durationSec,
         sourceDurationSec: clip.sourceDurationSec,
@@ -238,7 +250,7 @@ export function deserializeExtraAudioTracksFromDraft(
 ): StudioExtraAudioTrack[] {
   if (!Array.isArray(serialized)) return [];
   return serialized
-    .filter((t) => t && typeof t.id === 'string' && t.presetId !== 'custom')
+    .filter((t) => t && typeof t.id === 'string')
     .map((track) => {
       const clips: StudioAudioClip[] = Array.isArray(track.clips)
         ? track.clips
@@ -246,9 +258,9 @@ export function deserializeExtraAudioTracksFromDraft(
               (clip) =>
                 clip &&
                 typeof clip.id === 'string' &&
-                (clip.kind === 'ambient' || clip.kind === 'sfx') &&
                 ((clip.kind === 'ambient' && Boolean(clip.presetId)) ||
-                  (clip.kind === 'sfx' && Boolean(clip.sfxId)))
+                  (clip.kind === 'sfx' && Boolean(clip.sfxId)) ||
+                  (clip.kind === 'custom' && Boolean(clip.voiceAudioId)))
             )
             .map((clip) => ({
               id: clip.id,
@@ -256,6 +268,7 @@ export function deserializeExtraAudioTracksFromDraft(
               kind: clip.kind,
               presetId: clip.presetId,
               sfxId: clip.sfxId,
+              voiceAudioId: clip.voiceAudioId,
               startSec: Number.isFinite(clip.startSec) ? Math.max(0, clip.startSec) : 0,
               durationSec: Number.isFinite(clip.durationSec)
                 ? Math.max(0.15, clip.durationSec)
@@ -287,7 +300,8 @@ export function deserializeExtraAudioTracksFromDraft(
         muted: Boolean(track.muted),
         clips,
       };
-    });
+    })
+    .filter((track) => track.presetId !== 'custom' || track.clips.length > 0);
 }
 
 function sanitizeThumbnailUrl(url?: string): string | undefined {

@@ -88,6 +88,10 @@ import {
   StudioImageOverlayItem,
   renderImageOverlaysOnCanvas,
 } from './studioImageOverlays';
+import {
+  StudioTextOverlayItem,
+  renderTextOverlaysOnCanvas,
+} from './studioTextOverlays';
 import type { StudioCanvasElementsConfig } from './studioCanvasElements';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
@@ -196,6 +200,7 @@ export interface StartBackgroundVideoExportParams {
   subtitleStyle?: SubtitleStyleConfig;
   extraAudioTracks?: SerializedExtraAudioTrack[];
   imageOverlays?: StudioImageOverlayItem[];
+  textOverlays?: StudioTextOverlayItem[];
   canvasElements?: StudioCanvasElementsConfig;
 }
 
@@ -1415,7 +1420,11 @@ export async function startBackgroundVideoExport(
       );
     }
 
-    const shouldCompositeOverlays = activeImageOverlays.length > 0;
+    const activeTextOverlays = Array.isArray(params.textOverlays)
+      ? params.textOverlays.filter((t) => t && t.text && t.text.trim().length > 0)
+      : [];
+    const shouldCompositeOverlays =
+      activeImageOverlays.length > 0 || activeTextOverlays.length > 0;
     const customRenderFrameFn =
       shouldBurnSubtitles || shouldCompositeOverlays
         ? (
@@ -1428,11 +1437,20 @@ export async function startBackgroundVideoExport(
             } else {
               renderVideoCanvasFrame(targetCtx, layout, exactTimeline, tSec, effectiveOpts);
             }
-            if (shouldCompositeOverlays) {
+            if (activeImageOverlays.length > 0) {
               renderImageOverlaysOnCanvas(
                 targetCtx,
                 activeImageOverlays,
                 overlayImagesMap,
+                tSec,
+                effectiveOpts.width,
+                effectiveOpts.height
+              );
+            }
+            if (activeTextOverlays.length > 0) {
+              renderTextOverlaysOnCanvas(
+                targetCtx,
+                activeTextOverlays,
                 tSec,
                 effectiveOpts.width,
                 effectiveOpts.height

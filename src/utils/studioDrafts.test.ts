@@ -228,18 +228,46 @@ test('studioDrafts serializes audio tracks without Float32Array PCM buffers', ()
       customChannels: [new Float32Array(128)],
       clips: [],
     },
+    {
+      id: 'trk_multi_voice',
+      label: 'Audios Hub',
+      presetId: 'custom' as const,
+      volumePct: 100,
+      muted: false,
+      clips: [
+        {
+          id: 'clip_voice_1',
+          label: 'Intro voix',
+          kind: 'custom' as const,
+          voiceAudioId: 'va_123',
+          startSec: 1.5,
+          durationSec: 4,
+          sourceDurationSec: 8,
+          trimStartSec: 0,
+          volumePct: 90,
+          muted: false,
+          loop: false,
+          channels: [new Float32Array(128)],
+          sampleRate: 44100,
+          peaks: [0.2, 0.7],
+        },
+      ],
+    },
   ];
 
   const serialized = serializeExtraAudioTracksForDraft(tracks);
   const raw = JSON.stringify(serialized);
-  assert.ok(raw.length < 1000);
+  assert.ok(raw.length < 1500);
 
   const restored = deserializeExtraAudioTracksFromDraft(JSON.parse(raw));
-  assert.equal(restored.length, 1);
+  assert.equal(restored.length, 2);
   assert.equal(restored[0].id, 'trk_1');
   assert.equal(restored[0].clips.length, 1);
   assert.equal(restored[0].clips[0].presetId, 'rain_soft');
   assert.equal(restored[0].clips[0].channels, undefined);
+  assert.equal(restored[1].id, 'trk_multi_voice');
+  assert.equal(restored[1].clips[0].voiceAudioId, 'va_123');
+  assert.equal(restored[1].clips[0].channels, undefined);
 });
 
 test('studioDrafts helpers are safe without window', () => {
