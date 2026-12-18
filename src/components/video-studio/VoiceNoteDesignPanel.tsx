@@ -140,17 +140,6 @@ export const VoiceNoteDesignPanel: React.FC<VoiceNoteDesignPanelProps> = ({
                 <span>Mes images ({customMediaCount})</span>
               </button>
             )}
-            {onImportMedia && (
-              <button
-                type="button"
-                data-testid="voice-note-quick-import-bg-btn"
-                onClick={onImportMedia}
-                className="h-7 px-2.5 rounded-full studio-pill-raised text-[10.5px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                <Upload className="w-3 h-3 shrink-0" />
-                <span>Importer</span>
-              </button>
-            )}
           </div>
         </div>
 

@@ -418,27 +418,6 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
       {browserTab === 'media' &&
         (isQuizMode ? (
           <div className="space-y-2.5">
-            {onTriggerImportImageOverlay && (
-              <div className="rounded-2xl studio-input-inset p-2.5 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-[#1F2421]">
-                    Images libres sur la vidéo ({imageOverlaysCount})
-                  </div>
-                  <div className="text-[9.5px] text-[#565C58] truncate">
-                    Placez n’importe quelle image à n’importe quel moment et durée.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  data-testid="studio-import-image-overlay-btn"
-                  onClick={onTriggerImportImageOverlay}
-                  className="h-7 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>+ Image</span>
-                </button>
-              </div>
-            )}
             <StudioCategoryBar
               id="quiz_bg_picker"
               title="Choisir le fond animé du quiz"
@@ -460,7 +439,7 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
           <div className="space-y-2.5">
             <StudioCategoryBar
               id="media_mode_import"
-              title="Importer un média ou gérer le diaporama"
+              title="Mode de fond et diaporama"
               summary={`${
                 bgSlideshowEnabled
                   ? `Diaporama multi-images (${resolvedSlideshowItems.length})`
@@ -470,40 +449,12 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                   ? ` • Durée ${durationMode === 'match_video' ? 'vidéo' : 'versets'}`
                   : ''
               }`}
-              icon={Upload}
+              icon={Sparkles}
               isOpen={openCategory === 'media_mode_import'}
               onToggle={() => toggleCategory('media_mode_import')}
             >
-              {/* Import + Single / Multi-image Switch + Free Image Overlay */}
+              {/* Single / Multi-image Switch */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="studio-upload-media-btn"
-                  disabled={isSavingMedia}
-                  onClick={onTriggerUploadMedia}
-                  className="h-7 px-2.5 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 shrink-0"
-                >
-                  {isSavingMedia ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="w-3.5 h-3.5" />
-                  )}
-                  <span>+ Fond</span>
-                </button>
-
-                {onTriggerImportImageOverlay && (
-                  <button
-                    type="button"
-                    data-testid="studio-import-image-overlay-btn"
-                    onClick={onTriggerImportImageOverlay}
-                    title="Ajouter une image libre n'importe où sur la vidéo et à n'importe quelle durée"
-                    className="h-7 px-2.5 rounded-full studio-pill-raised text-[11px] font-bold text-[#1D4ED8] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span>+ Image libre{imageOverlaysCount > 0 ? ` (${imageOverlaysCount})` : ''}</span>
-                  </button>
-                )}
-
                 <div
                   role="group"
                   aria-label="Mode de fond"
@@ -578,16 +529,6 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
               {bgSlideshowEnabled && (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      data-testid="studio-slideshow-import-btn"
-                      disabled={isSavingMedia}
-                      onClick={onTriggerUploadMedia}
-                      className="h-6 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                    >
-                      <Upload className="w-3 h-3" />
-                      <span>Importer</span>
-                    </button>
                     <button
                       type="button"
                       data-testid="studio-slideshow-add-visible-btn"
@@ -880,21 +821,7 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
             </div>
 
             {/* Media Cards Grid / List */}
-            {mediaFilter === 'custom' && mediaCounts.custom === 0 ? (
-              <button
-                type="button"
-                onClick={onTriggerUploadMedia}
-                className="w-full py-6 rounded-2xl studio-input-inset border-dashed border-2 border-[#CFCBC2] hover:border-[#3B82F6] text-center space-y-1 cursor-pointer"
-              >
-                <Upload className="w-4 h-4 text-[#1D4ED8] mx-auto" />
-                <div className="text-xs font-semibold text-[#1F2421]">
-                  Aucun média choisi pour cette vidéo
-                </div>
-                <div className="text-[10.5px] text-[#565C58]">
-                  Sélectionnez-en dans le Hub (ou cliquez ici pour importer)
-                </div>
-              </button>
-            ) : visibleBackgroundCards.length === 0 ? (
+            {visibleBackgroundCards.length === 0 ? (
               <div className="py-6 rounded-2xl studio-input-inset text-center text-[11px] text-[#565C58]">
                 Aucun média trouvé pour ce filtre.
               </div>
@@ -1292,22 +1219,6 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                 </select>
               </label>
             </div>
-
-            <button
-              type="button"
-              data-testid="studio-audio-import-device-btn"
-              onClick={() =>
-                onTriggerImportAudio(
-                  targetAudioTrackId,
-                  resolvedInsertStartSec,
-                  importVoiceEffectId
-                )
-              }
-              className="w-full h-8 px-3 rounded-full studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Importer un son (PC / Téléphone : MP3, WAV, M4A, MP4…)</span>
-            </button>
 
             {extraAudioImportError && (
               <div className="rounded-xl bg-[#FEF2F2] border border-[#EF4444]/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px] text-[#991B1B]">

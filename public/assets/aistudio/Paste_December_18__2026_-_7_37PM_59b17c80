@@ -1,0 +1,1885 @@
+# CAHIER DES CHARGES — STUDIO AUDIOVISUEL COMPLET
+
+## 1. GESTION DES PROJETS
+
+- Créer un nouveau projet vidéo.
+- Créer plusieurs projets.
+- Ouvrir un projet existant.
+- Enregistrer automatiquement.
+- Enregistrer manuellement.
+- Renommer un projet.
+- Dupliquer un projet.
+- Supprimer un projet.
+- Restaurer une ancienne version.
+- Historique complet des modifications.
+- Annuler et rétablir les actions.
+- Sauvegarder les projets localement.
+- Sauvegarder les projets dans le cloud.
+- Importer et exporter des projets.
+- Créer des modèles de projets.
+- Organiser les projets par dossiers.
+- Ajouter des descriptions aux projets.
+- Ajouter des mots-clés.
+- Rechercher un projet.
+- Archiver les projets.
+- Partager un projet.
+- Collaborer sur un projet.
+- Gérer les droits d'accès.
+- Verrouiller un projet.
+- Créer des copies de sécurité.
+
+## 2. IMPORTATION ET GESTION DES MÉDIAS
+
+- Importer des vidéos.
+- Importer des images.
+- Importer des fichiers audio.
+- Importer des GIF.
+- Importer des fichiers SVG.
+- Importer des fichiers PSD.
+- Importer des fichiers PDF.
+- Importer des fichiers de sous-titres.
+- Importer des fichiers de polices.
+- Importer des séquences d'images.
+- Importer des fichiers 3D compatibles.
+- Importer des fichiers d'animation.
+- Importer des LUT.
+- Importer des modèles graphiques.
+- Importer des archives ZIP.
+- Importer plusieurs fichiers simultanément.
+- Glisser-déposer les fichiers.
+- Prévisualiser les médias.
+- Renommer les médias.
+- Supprimer les médias.
+- Dupliquer les médias.
+- Remplacer un média.
+- Déplacer les médias.
+- Trier par nom.
+- Trier par date.
+- Trier par format.
+- Trier par durée.
+- Trier par taille.
+- Trier par résolution.
+- Filtrer par catégorie.
+- Rechercher un fichier.
+- Créer des dossiers.
+- Créer des collections.
+- Ajouter des favoris.
+- Ajouter des étiquettes.
+- Afficher les métadonnées.
+- Afficher les propriétés techniques.
+- Détecter les fichiers manquants.
+- Relier les fichiers manquants.
+- Gérer les doublons.
+- Créer des miniatures.
+- Générer des aperçus.
+- Créer des fichiers proxy.
+- Gérer les fichiers temporaires.
+- Gérer le stockage utilisé.
+
+## 3. MONTAGE VIDÉO
+
+- Découper une vidéo.
+- Diviser un clip.
+- Fusionner des clips.
+- Rogner une vidéo.
+- Couper le début d'une vidéo.
+- Couper la fin d'une vidéo.
+- Supprimer un passage.
+- Dupliquer un clip.
+- Déplacer un clip.
+- Remplacer un clip.
+- Réorganiser les séquences.
+- Recadrer une vidéo.
+- Redimensionner une vidéo.
+- Faire pivoter une vidéo.
+- Retourner horizontalement.
+- Retourner verticalement.
+- Modifier la position.
+- Modifier la largeur et la hauteur.
+- Modifier l'opacité.
+- Modifier la transparence.
+- Ajuster la durée.
+- Modifier le point d'entrée.
+- Modifier le point de sortie.
+- Geler une image.
+- Créer une image fixe.
+- Lire une vidéo à l'envers.
+- Inverser une séquence.
+- Créer des ralentis.
+- Créer des accélérés.
+- Modifier la vitesse progressivement.
+- Créer des changements de vitesse.
+- Modifier le rapport d'aspect.
+- Modifier le cadrage.
+- Créer des séquences imbriquées.
+- Créer des sous-séquences.
+- Créer des scènes.
+- Regrouper plusieurs clips.
+- Dégrouper des clips.
+- Synchroniser plusieurs clips.
+- Remplacer plusieurs médias.
+- Éditer plusieurs clips simultanément.
+- Modifier plusieurs propriétés simultanément.
+- Créer des marqueurs.
+- Ajouter des notes sur la timeline.
+- Détecter les limites des scènes.
+- Créer des montages image par image.
+- Modifier les points de montage avec précision.
+- Réaliser des montages non destructifs.
+
+## 4. TIMELINE MULTIPISTE
+
+- Timeline horizontale.
+- Pistes vidéo illimitées selon les ressources disponibles.
+- Pistes audio illimitées selon les ressources disponibles.
+- Pistes de texte.
+- Pistes de sous-titres.
+- Pistes d'images.
+- Pistes de formes.
+- Pistes d'effets.
+- Pistes de composition.
+- Pistes de narration.
+- Pistes de musique.
+- Pistes de bruitages.
+- Pistes de transitions.
+- Pistes de réglages.
+- Superposition de vidéos.
+- Superposition d'images.
+- Superposition de textes.
+- Superposition de formes.
+- Superposition de plusieurs effets.
+- Verrouiller une piste.
+- Masquer une piste.
+- Désactiver une piste.
+- Renommer une piste.
+- Dupliquer une piste.
+- Supprimer une piste.
+- Déplacer une piste.
+- Réorganiser les pistes.
+- Régler le volume d'une piste.
+- Régler l'opacité d'une piste.
+- Régler la visibilité.
+- Isoler une piste.
+- Mettre une piste en sourdine.
+- Regrouper des pistes.
+- Synchroniser des pistes.
+- Zoomer sur la timeline.
+- Dézoomer sur la timeline.
+- Déplacer la tête de lecture.
+- Afficher le temps exact.
+- Afficher les numéros d'images.
+- Magnétisme automatique.
+- Alignement automatique.
+- Mode d'édition par insertion.
+- Mode remplacement.
+- Mode écrasement.
+- Mode ondulation.
+- Déplacement sans modifier la durée totale.
+- Déplacement avec fermeture des espaces.
+- Sélection multiple.
+- Sélection par plage.
+- Copier et coller des éléments.
+- Coller les propriétés.
+- Synchronisation des pistes.
+- Gestion des pistes imbriquées.
+
+## 5. TEXTES ET TYPOGRAPHIE
+
+- Ajouter du texte libre.
+- Ajouter des titres.
+- Ajouter des sous-titres.
+- Ajouter des intertitres.
+- Ajouter des citations.
+- Ajouter des descriptions.
+- Ajouter des génériques.
+- Ajouter des crédits.
+- Ajouter des noms de personnages.
+- Ajouter des dialogues.
+- Ajouter des annotations.
+- Ajouter des légendes.
+- Ajouter des bandeaux.
+- Ajouter des titres de chapitres.
+- Ajouter des textes de présentation.
+- Ajouter des textes décoratifs.
+- Choisir une police.
+- Importer des polices personnalisées.
+- Modifier la taille.
+- Modifier la couleur.
+- Modifier la graisse.
+- Modifier l'italique.
+- Modifier le soulignement.
+- Modifier l'alignement.
+- Modifier l'espacement des lettres.
+- Modifier l'interligne.
+- Modifier la hauteur.
+- Modifier la largeur.
+- Modifier l'orientation.
+- Modifier la position.
+- Ajouter un contour.
+- Ajouter une ombre.
+- Ajouter un arrière-plan.
+- Ajouter un dégradé.
+- Ajouter une texture.
+- Ajouter un effet métallique.
+- Ajouter un effet lumineux.
+- Ajouter un effet néon.
+- Ajouter un effet 3D.
+- Ajouter un effet de profondeur.
+- Ajouter un effet de réflexion.
+- Ajouter un effet de transparence.
+- Déformer les textes.
+- Courber les textes.
+- Faire suivre un texte sur un chemin.
+- Créer des textes circulaires.
+- Créer des textes verticaux.
+- Créer des textes animés.
+- Créer des textes mot par mot.
+- Créer des textes lettre par lettre.
+- Créer des textes avec apparition progressive.
+- Créer des textes avec disparition progressive.
+- Créer des modèles de typographie.
+- Enregistrer des styles personnalisés.
+- Dupliquer un style.
+- Appliquer un style à plusieurs textes.
+
+## 6. SOUS-TITRAGE ET TRANSCRIPTION
+
+- Créer des sous-titres manuellement.
+- Générer des sous-titres depuis une transcription.
+- Importer des fichiers SRT.
+- Importer des fichiers VTT.
+- Exporter des fichiers SRT.
+- Exporter des fichiers VTT.
+- Modifier les sous-titres.
+- Supprimer les sous-titres.
+- Diviser une phrase.
+- Fusionner plusieurs phrases.
+- Modifier le timing.
+- Synchroniser les sous-titres.
+- Régler la durée d'affichage.
+- Régler le nombre de caractères par ligne.
+- Régler le nombre de lignes.
+- Modifier les polices.
+- Modifier les couleurs.
+- Modifier les contours.
+- Modifier les arrière-plans.
+- Ajouter des ombres.
+- Ajouter des animations.
+- Mettre certains mots en évidence.
+- Colorer certains mots.
+- Afficher les sous-titres mot par mot.
+- Créer des sous-titres bilingues.
+- Créer des sous-titres multilingues.
+- Ajouter des traductions.
+- Positionner les sous-titres.
+- Déplacer les sous-titres.
+- Créer plusieurs pistes de sous-titres.
+- Créer des modèles de sous-titrage.
+- Prévisualiser les sous-titres.
+- Vérifier les débordements.
+- Exporter les sous-titres séparément.
+
+## 7. ANIMATIONS ET IMAGES CLÉS
+
+- Animer les vidéos.
+- Animer les images.
+- Animer les textes.
+- Animer les formes.
+- Animer les logos.
+- Animer les stickers.
+- Animer les éléments graphiques.
+- Créer des animations personnalisées.
+- Créer des animations d'entrée.
+- Créer des animations de sortie.
+- Créer des animations continues.
+- Créer des animations en boucle.
+- Déplacer un élément progressivement.
+- Modifier la position dans le temps.
+- Modifier la taille dans le temps.
+- Modifier la rotation dans le temps.
+- Modifier l'opacité dans le temps.
+- Modifier la couleur dans le temps.
+- Modifier le flou dans le temps.
+- Modifier les effets dans le temps.
+- Modifier le volume dans le temps.
+- Ajouter des images clés.
+- Supprimer des images clés.
+- Copier des images clés.
+- Déplacer des images clés.
+- Modifier les courbes d'animation.
+- Contrôler l'accélération.
+- Contrôler la décélération.
+- Créer des mouvements fluides.
+- Créer des mouvements brusques.
+- Créer des trajectoires personnalisées.
+- Créer des animations par chemin.
+- Créer des rotations 2D.
+- Créer des rotations 3D.
+- Créer des animations de caméra.
+- Créer des animations de profondeur.
+- Créer des animations de perspective.
+- Créer des animations de déformation.
+- Créer des animations de transformation.
+- Créer des animations de morphing.
+- Créer des animations de particules.
+- Créer des animations de formes.
+- Créer des animations typographiques.
+- Créer des animations cinématiques.
+
+## 8. TRANSITIONS
+
+- Fondu entrant.
+- Fondu sortant.
+- Fondu enchaîné.
+- Dissolution.
+- Volet horizontal.
+- Volet vertical.
+- Glissement gauche.
+- Glissement droite.
+- Glissement haut.
+- Glissement bas.
+- Zoom avant.
+- Zoom arrière.
+- Rotation.
+- Pivotement.
+- Flou progressif.
+- Flou directionnel.
+- Transition lumineuse.
+- Transition sombre.
+- Transition flash.
+- Transition glitch.
+- Transition pixelisée.
+- Transition géométrique.
+- Transition circulaire.
+- Transition en spirale.
+- Transition par masque.
+- Transition par découpage.
+- Transition par déformation.
+- Transition 3D.
+- Transition de caméra.
+- Transition de profondeur.
+- Transition de particules.
+- Transition de fumée.
+- Transition de lumière.
+- Transition de rayons.
+- Transition de peinture.
+- Transition liquide.
+- Transition organique.
+- Transition de distorsion.
+- Transition de déplacement.
+- Transition personnalisée.
+- Modifier la durée des transitions.
+- Modifier la direction.
+- Modifier l'intensité.
+- Modifier la vitesse.
+- Ajouter des transitions sonores.
+- Enregistrer ses propres transitions.
+
+## 9. EFFETS VISUELS
+
+- Flou gaussien.
+- Flou directionnel.
+- Flou radial.
+- Flou de profondeur.
+- Flou de mouvement.
+- Effet de netteté.
+- Effet de grain.
+- Effet de bruit.
+- Effet de vignettage.
+- Effet de distorsion.
+- Effet de turbulence.
+- Effet de miroir.
+- Effet de symétrie.
+- Effet de duplication.
+- Effet de fantôme.
+- Effet de traînée.
+- Effet de dédoublement.
+- Effet de tremblement.
+- Effet de secousse.
+- Effet de zoom.
+- Effet de flash.
+- Effet de lumière.
+- Effet de rayonnement.
+- Effet de halo.
+- Effet de néon.
+- Effet de réflexion.
+- Effet de réfraction.
+- Effet de lentille.
+- Effet de prisme.
+- Effet chromatique.
+- Effet de dispersion.
+- Effet de pixels.
+- Effet glitch.
+- Effet VHS.
+- Effet rétro.
+- Effet cinéma.
+- Effet pellicule.
+- Effet de brûlure.
+- Effet de déchirure.
+- Effet de papier.
+- Effet d'aquarelle.
+- Effet de peinture.
+- Effet de dessin.
+- Effet de croquis.
+- Effet de bande dessinée.
+- Effet de silhouette.
+- Effet de lumière volumétrique.
+- Effet de fumée.
+- Effet de brouillard.
+- Effet de pluie.
+- Effet de neige.
+- Effet de poussière.
+- Effet de feu.
+- Effet d'étincelles.
+- Effet d'explosion.
+- Effet d'eau.
+- Effet de vagues.
+- Effet de particules.
+- Effet de déformation.
+- Effet de liquéfaction.
+- Effet de désintégration.
+- Effet de dispersion de particules.
+- Effet de profondeur.
+- Effet de parallaxe.
+- Effet de double exposition.
+- Effet de surimpression.
+- Effet de fusion.
+- Effet de lumière anamorphique.
+
+## 10. MASQUES ET COMPOSITING
+
+- Masque rectangulaire.
+- Masque circulaire.
+- Masque elliptique.
+- Masque linéaire.
+- Masque radial.
+- Masque polygonal.
+- Masque personnalisé.
+- Masque avec tracé vectoriel.
+- Masque animé.
+- Masque avec images clés.
+- Masque avec contour progressif.
+- Masque avec expansion.
+- Masque avec contraction.
+- Masque avec inversion.
+- Masque de luminosité.
+- Masque de couleur.
+- Masque de transparence.
+- Masque de profondeur.
+- Masque de mouvement.
+- Incrustation chromatique.
+- Incrustation sur fond vert.
+- Incrustation sur fond bleu.
+- Incrustation par luminance.
+- Suppression de fond.
+- Remplacement de fond.
+- Compositing multicouche.
+- Fusion de plusieurs vidéos.
+- Fusion de plusieurs images.
+- Modes de fusion.
+- Transparence alpha.
+- Canal alpha.
+- Découpage de silhouettes.
+- Rotoscopie manuelle.
+- Détourage précis.
+- Composition par nœuds.
+- Composition par calques.
+- Superposition d'éléments.
+- Réglage de l'ordre des calques.
+- Création de scènes composites.
+- Incrustation d'éléments 3D.
+- Réglage de la profondeur.
+- Contrôle des ombres.
+- Contrôle des reflets.
+
+## 11. CORRECTION COLORIMÉTRIQUE
+
+- Luminosité.
+- Contraste.
+- Exposition.
+- Saturation.
+- Vibrance.
+- Température.
+- Teinte.
+- Balance des blancs.
+- Hautes lumières.
+- Ombres.
+- Blancs.
+- Noirs.
+- Gamma.
+- Gain.
+- Lift.
+- Décalage colorimétrique.
+- Courbes RVB.
+- Courbes de luminance.
+- Courbes de saturation.
+- Réglages HSL.
+- Sélection des couleurs.
+- Remplacement de couleurs.
+- Correction sélective.
+- Correction des tons chair.
+- Réglage des tons moyens.
+- Correction des dominantes.
+- Correction des couleurs secondaires.
+- Réglage de la netteté.
+- Réduction du bruit.
+- Réduction du grain.
+- Vignettage.
+- Contrôle de la balance des couleurs.
+- Harmonisation des plans.
+- Comparaison avant/après.
+- Correction automatique des couleurs.
+- Application de LUT.
+- Création de LUT personnalisées.
+- Importation et exportation de LUT.
+- Bibliothèque de looks cinématographiques.
+- Scopes de couleurs.
+- Histogramme.
+- Waveform.
+- Vectorscope.
+- Parade RVB.
+- Contrôle des niveaux vidéo.
+- Étalonnage HDR.
+- Étalonnage SDR.
+- Gestion des espaces colorimétriques.
+- Gestion des profils caméra.
+- Correction des séquences LOG.
+
+## 12. MOUVEMENTS DE CAMÉRA
+
+- Zoom avant.
+- Zoom arrière.
+- Panoramique horizontal.
+- Panoramique vertical.
+- Travelling avant.
+- Travelling arrière.
+- Travelling latéral.
+- Rotation de caméra.
+- Inclinaison de caméra.
+- Mouvement orbital.
+- Mouvement circulaire.
+- Mouvement de grue.
+- Mouvement de caméra à main.
+- Effet caméra tremblante.
+- Mouvement de caméra fluide.
+- Mouvement de caméra cinématique.
+- Simulation de drone.
+- Simulation de caméra portée.
+- Simulation de caméra stabilisée.
+- Simulation de profondeur.
+- Mouvement de parallaxe.
+- Mouvement de perspective.
+- Suivi de caméra.
+- Stabilisation de caméra.
+- Correction des mouvements.
+- Contrôle des trajectoires.
+- Création de mouvements personnalisés.
+- Animation de caméra 3D.
+
+## 13. SUIVI DE MOUVEMENT
+
+- Suivi d'un point.
+- Suivi de plusieurs points.
+- Suivi d'un objet.
+- Suivi d'un visage.
+- Suivi d'un texte.
+- Suivi d'un logo.
+- Suivi d'une zone.
+- Suivi d'une trajectoire.
+- Suivi de caméra.
+- Suivi de perspective.
+- Suivi plan.
+- Suivi tridimensionnel.
+- Stabilisation par suivi.
+- Attacher un élément à un objet.
+- Faire suivre un texte à un objet.
+- Faire suivre une image à un objet.
+- Faire suivre un effet à un objet.
+- Faire suivre une forme à un objet.
+- Corriger manuellement le suivi.
+- Ajuster les points de suivi.
+- Créer des trajectoires personnalisées.
+
+## 14. TRAITEMENT AUDIO
+
+- Importer des fichiers audio.
+- Enregistrer une voix.
+- Enregistrer plusieurs voix.
+- Ajouter de la musique.
+- Ajouter des bruitages.
+- Ajouter des effets sonores.
+- Ajouter une narration.
+- Couper un fichier audio.
+- Diviser un fichier audio.
+- Fusionner des fichiers audio.
+- Déplacer un fichier audio.
+- Dupliquer un fichier audio.
+- Rogner un fichier audio.
+- Modifier la durée.
+- Modifier le volume.
+- Modifier la vitesse.
+- Modifier la tonalité.
+- Modifier la hauteur.
+- Modifier la fréquence.
+- Modifier la balance gauche/droite.
+- Régler la stéréo.
+- Régler le panoramique.
+- Créer un fondu entrant.
+- Créer un fondu sortant.
+- Créer des fondus croisés.
+- Supprimer les silences.
+- Normaliser le volume.
+- Normaliser les crêtes.
+- Compresser le son.
+- Limiter les pics sonores.
+- Égaliser les fréquences.
+- Réduire le bruit.
+- Supprimer les parasites.
+- Supprimer les clics.
+- Supprimer les ronflements.
+- Réduire les réverbérations.
+- Ajouter de la réverbération.
+- Ajouter de l'écho.
+- Ajouter du délai.
+- Ajouter de la distorsion.
+- Ajouter de la saturation.
+- Ajouter un chorus.
+- Ajouter un flanger.
+- Ajouter un phaser.
+- Ajouter un compresseur multibande.
+- Ajouter un égaliseur paramétrique.
+- Ajouter un filtre passe-haut.
+- Ajouter un filtre passe-bas.
+- Ajouter un filtre passe-bande.
+- Créer des effets audio personnalisés.
+- Visualiser les formes d'onde.
+- Visualiser le spectre sonore.
+- Modifier l'audio par fréquence.
+- Éditer plusieurs pistes audio.
+- Synchroniser l'audio et la vidéo.
+- Extraire l'audio d'une vidéo.
+- Remplacer l'audio d'une vidéo.
+- Mixer plusieurs sources.
+- Créer des pistes audio indépendantes.
+- Gérer les canaux audio.
+- Créer un mixage stéréo.
+- Créer un mixage surround.
+- Créer un mixage spatial.
+- Créer un mixage binaural.
+- Exporter les pistes séparément.
+
+## 15. VOIX ET NARRATION
+
+- Enregistrer une voix off.
+- Enregistrer directement dans la timeline.
+- Enregistrer plusieurs prises.
+- Comparer les prises.
+- Choisir la meilleure prise.
+- Découper les respirations.
+- Ajuster les silences.
+- Réduire les bruits de bouche.
+- Nettoyer les enregistrements.
+- Corriger les variations de volume.
+- Ajouter une égalisation vocale.
+- Ajouter une compression vocale.
+- Ajouter de la réverbération.
+- Ajouter un effet de proximité.
+- Ajouter un effet de téléphone.
+- Ajouter un effet radio.
+- Ajouter un effet de voix ancienne.
+- Modifier la hauteur de la voix.
+- Modifier la vitesse de la voix.
+- Créer des effets de voix grave.
+- Créer des effets de voix aiguë.
+- Créer des effets de robot.
+- Créer des effets de créature.
+- Créer des effets de voix spatialisée.
+- Synchroniser les dialogues.
+- Organiser les voix par personnage.
+- Créer une piste par narrateur.
+- Ajouter des marqueurs de narration.
+- Créer des séquences de dialogue.
+- Gérer les prises alternatives.
+
+## 16. MUSIQUE ET BIBLIOTHÈQUE SONORE
+
+- Bibliothèque musicale.
+- Musiques instrumentales.
+- Musiques cinématiques.
+- Musiques dramatiques.
+- Musiques tristes.
+- Musiques épiques.
+- Musiques de suspense.
+- Musiques d'ambiance.
+- Musiques religieuses.
+- Musiques traditionnelles.
+- Musiques électroniques.
+- Musiques orchestrales.
+- Musiques acoustiques.
+- Musiques de relaxation.
+- Musiques de documentaire.
+- Musiques de podcast.
+- Musiques de publicité.
+- Bibliothèque de bruitages.
+- Sons de la nature.
+- Sons de la ville.
+- Sons de foule.
+- Sons de pas.
+- Sons de portes.
+- Sons de véhicules.
+- Sons de combat.
+- Sons d'explosion.
+- Sons de vent.
+- Sons de pluie.
+- Sons d'orage.
+- Sons d'eau.
+- Sons d'animaux.
+- Sons d'objets.
+- Sons d'ambiance.
+- Sons de transition.
+- Sons d'impact.
+- Sons de suspense.
+- Sons de notification.
+- Prévisualisation audio.
+- Classement par catégorie.
+- Classement par durée.
+- Classement par ambiance.
+- Classement par instrument.
+- Ajout aux favoris.
+- Création de collections.
+- Importation de ses propres sons.
+
+## 17. VISUALISATION AUDIO
+
+- Spectre audio.
+- Barres de fréquence.
+- Ondes sonores.
+- Visualiseur circulaire.
+- Visualiseur linéaire.
+- Visualiseur radial.
+- Visualiseur à particules.
+- Visualiseur réactif aux basses.
+- Visualiseur réactif aux aigus.
+- Visualiseur réactif à la voix.
+- Visualiseur réactif à la musique.
+- Animation de spectre.
+- Animation d'onde.
+- Synchronisation des éléments avec le rythme.
+- Personnalisation des couleurs.
+- Personnalisation de l'épaisseur.
+- Personnalisation de la forme.
+- Personnalisation de la vitesse.
+- Arrière-plans de visualisation.
+- Exportation de visualisations musicales.
+
+## 18. DESIGN GRAPHIQUE
+
+- Créer des affiches.
+- Créer des miniatures YouTube.
+- Créer des couvertures vidéo.
+- Créer des bannières.
+- Créer des logos.
+- Créer des flyers.
+- Créer des brochures.
+- Créer des cartes.
+- Créer des publicités.
+- Créer des publications sociales.
+- Créer des présentations.
+- Créer des génériques.
+- Créer des panneaux informatifs.
+- Créer des infographies.
+- Créer des schémas.
+- Créer des diagrammes.
+- Créer des tableaux.
+- Créer des graphiques.
+- Ajouter des formes.
+- Ajouter des lignes.
+- Ajouter des flèches.
+- Ajouter des cercles.
+- Ajouter des rectangles.
+- Ajouter des polygones.
+- Ajouter des icônes.
+- Ajouter des illustrations.
+- Ajouter des cadres.
+- Ajouter des bordures.
+- Ajouter des textures.
+- Ajouter des dégradés.
+- Ajouter des motifs.
+- Ajouter des arrière-plans.
+- Ajouter des éléments décoratifs.
+- Créer des compositions multicouches.
+- Aligner les éléments.
+- Distribuer les éléments.
+- Grouper les éléments.
+- Verrouiller les éléments.
+- Organiser les calques.
+- Modifier les dimensions.
+- Modifier les couleurs.
+- Enregistrer des modèles graphiques.
+- Exporter en PNG.
+- Exporter en JPEG.
+- Exporter en SVG.
+- Exporter en PDF.
+
+## 19. STICKERS ET ÉLÉMENTS DÉCORATIFS
+
+- Bibliothèque de stickers.
+- Stickers statiques.
+- Stickers animés.
+- Emojis.
+- GIF.
+- Icônes.
+- Symboles.
+- Flèches.
+- Cercles.
+- Bulles.
+- Cadres.
+- Rubans.
+- Étiquettes.
+- Badges.
+- Éléments lumineux.
+- Éléments géométriques.
+- Éléments futuristes.
+- Éléments cinématographiques.
+- Éléments vintage.
+- Éléments minimalistes.
+- Éléments décoratifs.
+- Formes personnalisées.
+- Importation de stickers.
+- Animation des stickers.
+- Redimensionnement.
+- Rotation.
+- Transparence.
+- Positionnement.
+- Création de collections personnelles.
+
+## 20. ANIMATION 2D
+
+- Création de personnages 2D.
+- Animation de personnages.
+- Animation de visages.
+- Animation des yeux.
+- Animation de la bouche.
+- Animation des lèvres.
+- Animation des bras.
+- Animation des jambes.
+- Animation des mains.
+- Animation des vêtements.
+- Animation des cheveux.
+- Animation des expressions.
+- Animation de marche.
+- Animation de course.
+- Animation de saut.
+- Animation de combat.
+- Animation de dialogue.
+- Animation de danse.
+- Animation de foule.
+- Animation de paysages.
+- Animation de décors.
+- Animation de véhicules.
+- Animation de formes.
+- Animation de logos.
+- Animation de dessins.
+- Animation image par image.
+- Animation par interpolation.
+- Animation par squelette.
+- Animation par marionnettes.
+- Rigging 2D.
+- Création de trajectoires.
+- Création de cycles d'animation.
+- Gestion des poses.
+- Gestion des images clés.
+- Bibliothèque de mouvements.
+- Importation de séquences animées.
+- Exportation de séquences animées.
+
+## 21. ANIMATION 3D
+
+- Importation de modèles 3D.
+- Création de modèles 3D.
+- Modification des objets 3D.
+- Déplacement en trois dimensions.
+- Rotation en trois dimensions.
+- Mise à l'échelle.
+- Gestion des matériaux.
+- Gestion des textures.
+- Gestion des lumières.
+- Gestion des caméras.
+- Création de scènes 3D.
+- Animation de personnages 3D.
+- Animation d'objets.
+- Animation de caméras.
+- Animation de lumières.
+- Animation de matériaux.
+- Animation de particules.
+- Squelettes 3D.
+- Rigging 3D.
+- Skinning.
+- Contrôle des articulations.
+- Gestion des poses.
+- Simulation de vêtements.
+- Simulation de cheveux.
+- Simulation de fluides.
+- Simulation de fumée.
+- Simulation de feu.
+- Simulation de collisions.
+- Simulation de gravité.
+- Animation par images clés.
+- Animation procédurale.
+- Rendu 3D.
+- Rendu en temps réel.
+- Rendu par lots.
+- Exportation de séquences 3D.
+
+## 22. EFFETS SPÉCIAUX ET SIMULATIONS
+
+- Génération de particules.
+- Génération de fumée.
+- Génération de feu.
+- Génération d'étincelles.
+- Génération d'explosions.
+- Génération de poussière.
+- Génération de brouillard.
+- Génération de pluie.
+- Génération de neige.
+- Génération de cendres.
+- Génération de débris.
+- Génération de rayons lumineux.
+- Génération de vagues.
+- Simulation d'eau.
+- Simulation de liquide.
+- Simulation de vent.
+- Simulation de tissu.
+- Simulation de cheveux.
+- Simulation de destruction.
+- Simulation de gravité.
+- Simulation de collisions.
+- Simulation de fluides.
+- Simulation de matières.
+- Simulation de mouvements.
+- Simulation de phénomènes physiques.
+- Création de portails.
+- Création de téléportations.
+- Création de désintégrations.
+- Création de transformations.
+- Création d'apparitions.
+- Création de disparitions.
+- Création d'illusions visuelles.
+- Création de scènes fantastiques.
+- Création d'effets de science-fiction.
+
+## 23. PHOTOGRAPHIE ET RETOUCHE D'IMAGES
+
+- Importer des photos.
+- Recadrer des photos.
+- Redimensionner des photos.
+- Faire pivoter des photos.
+- Retourner des photos.
+- Ajuster la luminosité.
+- Ajuster le contraste.
+- Ajuster la saturation.
+- Ajuster la température.
+- Ajuster la netteté.
+- Corriger les couleurs.
+- Supprimer les imperfections.
+- Corriger les yeux rouges.
+- Retoucher les portraits.
+- Lisser la peau.
+- Ajuster les détails du visage.
+- Ajouter des filtres.
+- Ajouter des textures.
+- Ajouter des cadres.
+- Ajouter des ombres.
+- Ajouter des effets lumineux.
+- Supprimer manuellement un arrière-plan.
+- Détourer un sujet.
+- Créer des photomontages.
+- Fusionner plusieurs photos.
+- Créer des compositions.
+- Restaurer les couleurs.
+- Corriger les perspectives.
+- Supprimer des objets manuellement.
+- Ajouter des éléments.
+- Créer des collages.
+- Créer des mosaïques.
+- Créer des diaporamas.
+- Exporter des images.
+
+## 24. DIAPORAMAS ET PRÉSENTATIONS
+
+- Créer un diaporama.
+- Importer plusieurs photos.
+- Ajouter des vidéos.
+- Ajouter des titres.
+- Ajouter des descriptions.
+- Ajouter des transitions.
+- Ajouter des animations.
+- Ajouter une musique.
+- Ajouter une narration.
+- Ajouter des commentaires.
+- Créer des chapitres.
+- Créer des présentations photographiques.
+- Créer des présentations commerciales.
+- Créer des présentations éducatives.
+- Créer des présentations historiques.
+- Créer des présentations documentaires.
+- Régler la durée des diapositives.
+- Régler les transitions.
+- Créer des modèles de présentation.
+- Exporter en vidéo.
+- Exporter en PDF.
+- Exporter les images séparément.
+
+## 25. ÉCRAN VERT ET CAPTURE
+
+- Enregistrement d'écran.
+- Enregistrement d'une fenêtre.
+- Enregistrement d'une zone.
+- Enregistrement de tout l'écran.
+- Enregistrement du curseur.
+- Enregistrement du microphone.
+- Enregistrement du son système.
+- Enregistrement de la webcam.
+- Enregistrement de plusieurs sources.
+- Capture d'écran.
+- Capture d'images.
+- Capture de jeux.
+- Enregistrement de tutoriels.
+- Enregistrement de présentations.
+- Enregistrement de visioconférences avec autorisation.
+- Incrustation webcam.
+- Écran vert.
+- Écran bleu.
+- Remplacement de fond.
+- Réglage de la transparence.
+- Capture de périphériques externes.
+- Réglage de la résolution d'enregistrement.
+- Réglage des FPS.
+- Réglage de la qualité sonore.
+- Prévisualisation avant capture.
+
+## 26. MONTAGE MULTICAMÉRA
+
+- Importer plusieurs angles de caméra.
+- Synchroniser les caméras.
+- Synchroniser par audio.
+- Synchroniser par timecode.
+- Synchroniser manuellement.
+- Afficher plusieurs angles simultanément.
+- Comparer les angles.
+- Choisir un angle en lecture.
+- Changer d'angle en temps réel.
+- Modifier les angles après le montage.
+- Corriger les différences de couleur.
+- Corriger les différences de son.
+- Gérer plusieurs microphones.
+- Créer des séquences multicaméras.
+- Modifier les angles image par image.
+
+## 27. FORMATS VIDÉO SPÉCIAUX
+
+- Montage vertical.
+- Montage horizontal.
+- Montage carré.
+- Montage panoramique.
+- Montage cinéma.
+- Montage 4:3.
+- Montage 16:9.
+- Montage 9:16.
+- Montage 1:1.
+- Montage 4:5.
+- Montage 2:1.
+- Montage 21:9.
+- Montage 360 degrés.
+- Montage vidéo sphérique.
+- Montage vidéo VR.
+- Montage vidéo stéréoscopique.
+- Montage vidéo à haute fréquence d'images.
+- Montage de séquences RAW.
+- Montage de séquences LOG.
+- Montage de séquences HDR.
+- Conversion de formats.
+- Recadrage intelligent manuel.
+- Adaptation d'une vidéo à plusieurs formats.
+- Création de plusieurs versions d'une même vidéo.
+
+## 28. OUTILS CINÉMATOGRAPHIQUES
+
+- Création de scènes.
+- Création de séquences.
+- Création de plans.
+- Création de storyboards.
+- Organisation des scènes.
+- Organisation des personnages.
+- Organisation des dialogues.
+- Gestion des prises.
+- Gestion des plans alternatifs.
+- Gestion des angles de caméra.
+- Gestion des décors.
+- Gestion des accessoires.
+- Création de génériques d'ouverture.
+- Création de génériques de fin.
+- Création de bandes-annonces.
+- Création de teasers.
+- Création de scènes de suspense.
+- Création de scènes dramatiques.
+- Création de scènes d'action.
+- Création de scènes de dialogue.
+- Création de scènes de narration.
+- Création de flashbacks.
+- Création de transitions temporelles.
+- Création de séquences de montage parallèle.
+- Création de séquences de montage alterné.
+- Création de ralentis cinématographiques.
+- Création de plans séquences.
+- Création de faux mouvements de caméra.
+- Simulation de pellicule.
+- Simulation de projection cinéma.
+
+## 29. DOCUMENTAIRE ET REPORTAGE
+
+- Création de documentaires.
+- Création de reportages.
+- Création d'interviews.
+- Création de portraits.
+- Création de récits historiques.
+- Création de vidéos éducatives.
+- Création de vidéos explicatives.
+- Création de chronologies.
+- Affichage de dates.
+- Affichage de lieux.
+- Affichage de cartes.
+- Affichage de statistiques.
+- Affichage de citations.
+- Affichage de sources.
+- Affichage de références.
+- Affichage de documents.
+- Affichage de photographies anciennes.
+- Création de comparaisons avant/après.
+- Création de cartes animées.
+- Création de graphiques animés.
+- Création de frises chronologiques.
+- Création de cartes géographiques animées.
+- Création de séquences d'archives.
+- Création de génériques documentaires.
+
+## 30. PODCAST ET STUDIO AUDIOVISUEL
+
+- Créer un projet de podcast.
+- Créer un podcast audio.
+- Créer un podcast vidéo.
+- Enregistrer plusieurs intervenants.
+- Gérer plusieurs microphones.
+- Gérer plusieurs caméras.
+- Synchroniser les pistes.
+- Créer des scènes de podcast.
+- Ajouter des noms d'intervenants.
+- Ajouter des bandeaux d'identification.
+- Ajouter des titres de discussion.
+- Ajouter des citations à l'écran.
+- Ajouter des illustrations.
+- Ajouter des images d'archives.
+- Ajouter des vidéos d'illustration.
+- Ajouter des transitions.
+- Ajouter des musiques d'ambiance.
+- Ajouter des bruitages.
+- Ajouter un générique.
+- Ajouter une introduction.
+- Ajouter une conclusion.
+- Créer des extraits courts.
+- Créer des versions verticales.
+- Créer des versions horizontales.
+- Créer des chapitres.
+- Créer une version audio seule.
+- Créer une version vidéo.
+- Exporter les pistes audio séparément.
+- Créer des modèles de podcast réutilisables.
+
+## 31. GESTION DES COULEURS ET DE L'IDENTITÉ VISUELLE
+
+- Créer une palette de couleurs.
+- Enregistrer des couleurs favorites.
+- Créer des thèmes graphiques.
+- Enregistrer des polices favorites.
+- Créer une identité visuelle.
+- Enregistrer des styles de titres.
+- Enregistrer des styles de sous-titres.
+- Enregistrer des styles de transitions.
+- Enregistrer des styles de génériques.
+- Créer des modèles de miniatures.
+- Créer des modèles de bandeaux.
+- Créer des modèles de logos.
+- Réutiliser les modèles dans plusieurs projets.
+- Synchroniser les éléments de marque entre projets.
+- Gérer plusieurs identités visuelles.
+
+## 32. EXPORTATION ET RENDU
+
+- Exporter en MP4.
+- Exporter en MOV.
+- Exporter en MKV.
+- Exporter en AVI.
+- Exporter en WebM.
+- Exporter en MPEG.
+- Exporter en séquences d'images.
+- Exporter en GIF.
+- Exporter en APNG.
+- Exporter en WebP animé.
+- Exporter en ProRes.
+- Exporter en DNxHR.
+- Exporter en formats professionnels compatibles.
+- Exporter en H.264.
+- Exporter en H.265.
+- Exporter en AV1.
+- Exporter en VP9.
+- Exporter en différents codecs audio.
+- Exporter en 480p.
+- Exporter en 720p.
+- Exporter en 1080p.
+- Exporter en 1440p.
+- Exporter en 2K.
+- Exporter en 4K.
+- Exporter en 6K.
+- Exporter en 8K.
+- Configurer une résolution personnalisée.
+- Configurer les FPS.
+- Configurer le débit binaire.
+- Configurer la qualité.
+- Configurer la compression.
+- Configurer le profil d'encodage.
+- Configurer la profondeur des couleurs.
+- Configurer la fréquence audio.
+- Configurer le nombre de canaux.
+- Exporter avec transparence.
+- Exporter avec canal alpha.
+- Exporter uniquement l'audio.
+- Exporter uniquement les images.
+- Exporter uniquement les sous-titres.
+- Exporter plusieurs formats simultanément.
+- Exporter plusieurs résolutions simultanément.
+- Exporter plusieurs versions.
+- Exporter plusieurs séquences.
+- Exporter une plage de temps.
+- Exporter une image précise.
+- Exporter une séquence complète.
+- Créer une file d'attente de rendu.
+- Rendre plusieurs projets successivement.
+- Suspendre un rendu.
+- Reprendre un rendu.
+- Annuler un rendu.
+- Afficher la progression.
+- Estimer le temps restant.
+- Afficher la taille estimée.
+- Prévisualiser les paramètres d'exportation.
+- Créer des profils d'exportation personnalisés.
+- Créer des préréglages pour les réseaux sociaux.
+
+## 33. PUBLICATION ET RÉSEAUX SOCIAUX
+
+- Préparer une vidéo pour YouTube.
+- Préparer une vidéo pour YouTube Shorts.
+- Préparer une vidéo pour TikTok.
+- Préparer une vidéo pour Instagram.
+- Préparer une vidéo pour Facebook.
+- Préparer une vidéo pour X.
+- Préparer une vidéo pour LinkedIn.
+- Préparer une vidéo pour Snapchat.
+- Préparer une vidéo pour WhatsApp.
+- Préparer une vidéo pour les sites web.
+- Préparer une vidéo pour les écrans publicitaires.
+- Préparer une vidéo pour la télévision.
+- Préparer une vidéo pour le cinéma.
+- Créer une miniature.
+- Créer une couverture.
+- Ajouter des sous-titres.
+- Ajouter des crédits.
+- Ajouter des informations de copyright.
+- Ajouter des métadonnées.
+- Ajouter un titre de publication.
+- Ajouter une description.
+- Préparer des tags.
+- Préparer plusieurs versions.
+- Publier directement sur les plateformes compatibles.
+- Programmer une publication lorsque le service le permet.
+- Gérer les fichiers prêts à publier.
+
+## 34. GESTION DES MODÈLES ET PRÉRÉGLAGES
+
+- Bibliothèque de modèles.
+- Modèles de montage.
+- Modèles de transitions.
+- Modèles d'animations.
+- Modèles de titres.
+- Modèles de sous-titres.
+- Modèles de génériques.
+- Modèles de podcast.
+- Modèles de documentaire.
+- Modèles de publicité.
+- Modèles de vidéos éducatives.
+- Modèles de vidéos historiques.
+- Modèles de vidéos religieuses.
+- Modèles de storytelling.
+- Modèles de miniatures.
+- Modèles de présentations.
+- Modèles de visualisations audio.
+- Modèles de couleurs.
+- Modèles de mixage sonore.
+- Modèles d'effets.
+- Modèles de compositions.
+- Modèles de scènes.
+- Modèles de projets complets.
+- Créer un modèle personnel.
+- Modifier un modèle.
+- Dupliquer un modèle.
+- Importer un modèle.
+- Exporter un modèle.
+- Partager un modèle.
+- Classer les modèles par catégorie.
+- Ajouter des modèles aux favoris.
+- Rechercher un modèle.
+- Prévisualiser un modèle.
+- Remplacer les médias d'un modèle.
+
+## 35. GESTION DE L'ESPACE DE TRAVAIL
+
+- Interface personnalisable.
+- Thème clair.
+- Thème sombre.
+- Panneaux déplaçables.
+- Panneaux redimensionnables.
+- Panneaux masquables.
+- Espaces de travail personnalisés.
+- Espace de travail montage.
+- Espace de travail audio.
+- Espace de travail couleur.
+- Espace de travail effets.
+- Espace de travail animation.
+- Espace de travail exportation.
+- Raccourcis clavier personnalisables.
+- Commandes rapides.
+- Barre d'outils personnalisable.
+- Menus contextuels.
+- Navigation par clavier.
+- Navigation par souris.
+- Zoom de l'interface.
+- Affichage plein écran.
+- Prévisualisation plein écran.
+- Double écran.
+- Gestion de plusieurs moniteurs.
+- Personnalisation de la disposition.
+- Restauration de l'espace de travail.
+- Historique des actions.
+- Aide intégrée.
+- Documentation intégrée.
+- Tutoriels interactifs.
+
+## 36. PERFORMANCE ET OPTIMISATION
+
+- Lecture vidéo en temps réel.
+- Prévisualisation fluide.
+- Rendu en arrière-plan.
+- Accélération matérielle.
+- Utilisation du processeur.
+- Utilisation de la carte graphique.
+- Gestion de la mémoire.
+- Gestion du cache.
+- Nettoyage du cache.
+- Création de médias proxy.
+- Prévisualisation basse résolution.
+- Prévisualisation haute résolution.
+- Optimisation de la lecture.
+- Optimisation de la timeline.
+- Chargement progressif des médias.
+- Gestion des fichiers volumineux.
+- Traitement de vidéos longues.
+- Gestion des projets complexes.
+- Surveillance des ressources.
+- Affichage de la mémoire utilisée.
+- Affichage de l'espace disque.
+- Récupération après fermeture inattendue.
+- Sauvegarde de récupération.
+- Gestion des erreurs.
+- Journal technique.
+- Diagnostic des problèmes.
+- Réglage des performances.
+
+## 37. COLLABORATION ET PARTAGE
+
+- Partager un projet.
+- Inviter des utilisateurs.
+- Créer une équipe.
+- Créer plusieurs espaces de travail.
+- Attribuer des rôles.
+- Gérer les permissions.
+- Autoriser la lecture seule.
+- Autoriser les modifications.
+- Commenter un projet.
+- Ajouter des commentaires sur la timeline.
+- Ajouter des annotations.
+- Valider une version.
+- Demander des corrections.
+- Comparer deux versions.
+- Historique des versions.
+- Restaurer une version.
+- Synchroniser les médias.
+- Synchroniser les projets.
+- Partager des modèles.
+- Partager des ressources.
+- Gérer les membres.
+- Gérer les accès.
+- Gérer les invitations.
+- Gérer les liens de partage.
+- Créer des liens privés.
+- Révoquer un accès.
+
+## 38. OUTILS PROFESSIONNELS AVANCÉS
+
+- Montage non linéaire.
+- Montage par nœuds.
+- Montage par calques.
+- Montage par objets.
+- Édition de séquences complexes.
+- Édition de séquences imbriquées.
+- Édition multicaméra.
+- Édition multi-format.
+- Édition haute fréquence.
+- Gestion des timecodes.
+- Gestion des métadonnées.
+- Gestion des marqueurs.
+- Gestion des proxys.
+- Gestion des médias hors ligne.
+- Synchronisation par timecode.
+- Synchronisation par forme d'onde.
+- Gestion des canaux audio.
+- Gestion des espaces colorimétriques.
+- Gestion des fichiers RAW.
+- Gestion des séquences d'images.
+- Gestion des fichiers HDR.
+- Gestion des LUT.
+- Gestion des canaux alpha.
+- Gestion des rendus intermédiaires.
+- Importation XML.
+- Exportation XML.
+- Importation EDL.
+- Exportation EDL.
+- Importation AAF.
+- Exportation AAF.
+- Importation de projets compatibles.
+- Exportation de projets compatibles.
+- Échange de médias avec d'autres logiciels.
+- Gestion des masters.
+- Création de versions de livraison.
+- Contrôle qualité des exports.
+
+## 39. OUTILS DE CONTRÔLE ET DE PRÉVISUALISATION
+
+- Moniteur source.
+- Moniteur de programme.
+- Prévisualisation de la séquence.
+- Prévisualisation des effets.
+- Prévisualisation des transitions.
+- Prévisualisation des animations.
+- Prévisualisation des couleurs.
+- Prévisualisation audio.
+- Comparaison avant/après.
+- Comparaison de deux plans.
+- Affichage des zones de sécurité.
+- Affichage des marges.
+- Affichage de la grille.
+- Affichage des règles.
+- Guides de positionnement.
+- Repères personnalisés.
+- Affichage des formes d'onde.
+- Affichage de l'histogramme.
+- Affichage des scopes.
+- Contrôle des niveaux audio.
+- Contrôle des niveaux vidéo.
+- Détection des images noires.
+- Détection des images figées.
+- Détection des zones de silence.
+- Contrôle des débordements de texte.
+- Contrôle des marges de sous-titres.
+- Contrôle des fréquences d'images.
+- Contrôle des paramètres d'exportation.
+
+## 40. FONCTIONNALITÉS DE LIVRAISON PROFESSIONNELLE
+
+- Création de masters.
+- Création de copies de diffusion.
+- Création de versions de projection.
+- Création de versions web.
+- Création de versions mobiles.
+- Création de versions télévisuelles.
+- Création de versions publicitaires.
+- Création de versions avec sous-titres incrustés.
+- Création de versions avec sous-titres séparés.
+- Création de versions multilingues.
+- Création de versions audio différentes.
+- Exportation de pistes séparées.
+- Exportation de fichiers de mixage.
+- Exportation de séquences d'images.
+- Création de packages de livraison.
+- Vérification de l'intégrité des fichiers.
+- Vérification de la durée.
+- Vérification de la résolution.
+- Vérification du débit binaire.
+- Vérification du son.
+- Vérification des sous-titres.
+- Vérification du format.
+- Vérification des métadonnées.
+- Archivage des projets terminés.
+
+* 42\. FONCTIONNALITÉS SUPPLÉMENTAIRES
+
+- Convertisseur vidéo.
+- Convertisseur audio.
+- Convertisseur d'images.
+- Extracteur audio.
+- Extracteur d'images.
+- Créateur de GIF.
+- Créateur de diaporamas.
+- Créateur de visualisations musicales.
+- Créateur de vidéos en boucle.
+- Créateur de vidéos panoramiques.
+- Créateur de vidéos à écran partagé.
+- Créateur de collages vidéo.
+- Créateur de mosaïques.
+- Créateur de génériques.
+- Créateur de bandes-annonces.
+- Créateur de séquences d'introduction.
+- Créateur de séquences de conclusion.
+- Créateur de fonds animés.
+- Créateur de fonds unis.
+- Créateur de fonds dégradés.
+- Créateur de motifs.
+- Créateur de cadres.
+- Créateur de compositions graphiques.
+- Créateur de chronologies.
+- Créateur de cartes animées.
+- Créateur de graphiques animés.
+- Créateur de tableaux animés.
+- Créateur de schémas animés.
+- Créateur de scènes de présentation.
+- Créateur de vidéos éducatives.
+- Créateur de vidéos publicitaires.
+- Créateur de vidéos narratives.
+- Créateur de vidéos documentaires.
+- Créateur de vidéos musicales.
+- Créateur de vidéos de podcast.
+- Créateur de clips.
+- Créateur de courts métrages.
+- Créateur de films.
+- Créateur de contenus pour les réseaux sociaux.
+
+## 43. FORMATS ET COMPATIBILITÉ
+
+- MP4.
+- MOV.
+- MKV.
+- AVI.
+- WebM.
+- MPEG.
+- M4V.
+- WMV.
+- FLV.
+- 3GP.
+- H.264.
+- H.265.
+- AV1.
+- VP8.
+- VP9.
+- ProRes.
+- DNxHD.
+- DNxHR.
+- RAW.
+- CinemaDNG.
+- JPEG.
+- PNG.
+- TIFF.
+- BMP.
+- WebP.
+- SVG.
+- PSD.
+- GIF.
+- APNG.
+- MP3.
+- WAV.
+- AAC.
+- FLAC.
+- OGG.
+- AIFF.
+- M4A.
+- SRT.
+- VTT.
+- ASS.
+- SSA.
+- XML.
+- EDL.
+- AAF.
+- CSV.
+- JSON.
+- Formats de séquences d'images.
+- Formats de projets compatibles.
+
+## 44. RACCOURCIS ET COMMANDES RAPIDES
+
+- Raccourci de lecture.
+- Raccourci de pause.
+- Raccourci de découpage.
+- Raccourci de division.
+- Raccourci de suppression.
+- Raccourci de duplication.
+- Raccourci d'annulation.
+- Raccourci de rétablissement.
+- Raccourci de sauvegarde.
+- Raccourci d'importation.
+- Raccourci d'exportation.
+- Raccourci de zoom.
+- Raccourci de navigation.
+- Raccourci de déplacement.
+- Raccourci de sélection.
+- Raccourci de copie.
+- Raccourci de collage.
+- Raccourci de lecture image par image.
+- Raccourci de déplacement entre les marqueurs.
+- Raccourci de plein écran.
+- Raccourcis personnalisables.
+- Création de commandes personnelles.
+- Recherche de commandes.
+- Barre de commandes rapides.
+
+## 45. ACCESSIBILITÉ ET CONFORT D'UTILISATION
+
+- Interface multilingue.
+- Navigation au clavier.
+- Compatibilité avec les lecteurs d'écran.
+- Taille de texte personnalisable.
+- Contraste personnalisable.
+- Thème clair et sombre.
+- Couleurs de pistes personnalisables.
+- Affichage simplifié.
+- Affichage avancé.
+- Infobulles.
+- Guides d'utilisation.
+- Tutoriels intégrés.
+- Aide contextuelle.
+- Notifications.
+- Messages d'erreur explicites.
+- Confirmation des suppressions.
+- Récupération après erreur.
+- Personnalisation de l'interface.
+- Réglage de la vitesse de lecture.
+- Contrôle du volume de prévisualisation.
+
+## 46. BIBLIOTHÈQUE DE RESSOURCES
+
+- Bibliothèque de musiques.
+- Bibliothèque de bruitages.
+- Bibliothèque de transitions.
+- Bibliothèque d'effets.
+- Bibliothèque de filtres.
+- Bibliothèque de titres.
+- Bibliothèque de polices.
+- Bibliothèque de stickers.
+- Bibliothèque d'icônes.
+- Bibliothèque de formes.
+- Bibliothèque de cadres.
+- Bibliothèque de textures.
+- Bibliothèque de fonds.
+- Bibliothèque d'images.
+- Bibliothèque de vidéos.
+- Bibliothèque de modèles.
+- Bibliothèque d'animations.
+- Bibliothèque de personnages.
+- Bibliothèque de décors.
+- Bibliothèque de compositions.
+- Bibliothèque de LUT.
+- Bibliothèque de projets d'exemple.
+- Recherche par catégorie.
+- Recherche par mot-clé.
+- Recherche par couleur.
+- Recherche par durée.
+- Prévisualisation des ressources.
+- Téléchargement des ressources.
+- Ajout aux favoris.
+- Création de collections personnelles.
+- Importation de ressources personnelles.
+- Gestion des licences et droits d'utilisation.
+
+## 47. OUTILS DE CRÉATION DE CONTENU LONG
+
+- Création de films de longue durée.
+- Création de documentaires de longue durée.
+- Création de séries vidéo.
+- Création d'épisodes.
+- Gestion des saisons.
+- Gestion des épisodes.
+- Gestion des chapitres.
+- Gestion des séquences.
+- Gestion des personnages.
+- Gestion des lieux.
+- Gestion des archives.
+- Gestion des narrations.
+- Gestion des musiques par chapitre.
+- Gestion des génériques.
+- Gestion des introductions récurrentes.
+- Gestion des conclusions.
+- Gestion des versions.
+- Création de plusieurs formats à partir du même projet.
+- Création de résumés vidéo.
+- Création d'extraits.
+- Création de bandes-annonces.
+- Création de versions courtes.
+- Création de versions longues.
+- Organisation des productions en saisons.
+
+## 48. OUTILS DE PRODUCTION ET D'ORGANISATION
+
+- Création d'un planning de production.
+- Gestion des tâches.
+- Gestion des étapes de montage.
+- Gestion des délais.
+- Gestion des collaborateurs.
+- Gestion des responsabilités.
+- Gestion des validations.
+- Gestion des corrections.
+- Gestion des commentaires.
+- Gestion des documents de production.
+- Gestion des scripts.
+- Gestion des storyboards.
+- Gestion des listes de plans.
+- Gestion des fiches de tournage.
+- Gestion des références visuelles.
+- Gestion des références sonores.
+- Gestion des autorisations.
+- Gestion des droits musicaux.
+- Gestion des droits des images.
+- Gestion des archives.
+- Gestion des livraisons.
+- Tableau de bord de production.
+- Suivi de l'avancement des projets.
+
+## 49. FONCTIONNALITÉS WEB ET CLOUD
+
+- Éditeur accessible depuis un navigateur.
+- Compatibilité ordinateur.
+- Compatibilité tablette.
+- Compatibilité mobile.
+- Synchronisation des appareils.
+- Sauvegarde cloud.
+- Importation depuis un stockage distant.
+- Exportation vers un stockage distant.
+- Partage par lien.
+- Gestion des espaces personnels.
+- Gestion des espaces d'équipe.
+- Gestion du stockage.
+- Téléchargement en arrière-plan.
+- Rendu en arrière-plan.
+- Reprise des téléchargements interrompus.
+- Reprise des exportations interrompues lorsque possible.
+- Gestion des fichiers volumineux.
+- Gestion des connexions lentes.
+- Prévisualisation adaptative.
+- Synchronisation des modifications.
+- Gestion des conflits de versions.
+- Historique des sauvegardes.
+
+## 50. FONCTIONNALITÉS DE DÉVELOPPEMENT ET D'EXTENSION
+
+- Système de plugins.
+- Importation d'extensions.
+- Gestion des extensions.
+- Désactivation des extensions.
+- Création de plugins personnalisés.
+- Système de scripts.
+- Automatisation des tâches répétitives.
+- Actions personnalisées.
+- Raccourcis personnalisés.
+- Bibliothèque d'effets extensible.
+- Bibliothèque de transitions extensible.
+- Bibliothèque de filtres extensible.
+- Support des extensions audio.
+- Support des extensions vidéo.
+- Support des formats externes.
+- API d'intégration.
+- Connexion à des services externes.
+- Importation et exportation de projets par API.
+- Documentation technique.
+- Gestion des versions du logiciel.
+- Mise à jour des composants.
+- Gestion des dépendances.
+
+---
+
+# 51. MODULES PRINCIPAUX À PRÉVOIR DANS LE STUDIO
+
+Le logiciel doit réunir tous ces espaces de travail :
+
+1. Accueil et tableau de bord.
+2. Gestionnaire de projets.
+3. Bibliothèque de médias.
+4. Studio de montage vidéo.
+5. Timeline multipiste.
+6. Éditeur de textes.
+7. Éditeur de sous-titres.
+8. Studio audio.
+9. Studio de voix off.
+10. Bibliothèque musicale.
+11. Bibliothèque de bruitages.
+12. Studio d'effets visuels.
+13. Studio de transitions.
+14. Studio d'animation 2D.
+15. Studio d'animation 3D.
+16. Studio de composition.
+17. Studio de masques.
+18. Studio de correction colorimétrique.
+19. Studio de photographie.
+20. Studio de design graphique.
+21. Studio de miniatures.
+22. Studio de présentations.
+23. Studio de podcast.
+24. Studio documentaire.
+25. Studio multicaméra.
+26. Studio de capture d'écran.
+27. Gestionnaire de modèles.
+28. Gestionnaire de ressources.
+29. Gestionnaire de projets collaboratifs.
+30. Gestionnaire d'exportation.
+31. Gestionnaire de stockage.
+32. Paramètres et préférences.
+
+# 52. PRINCIPES DE FONCTIONNEMENT OBLIGATOIRES
+
+- Toutes les fonctionnalités doivent être réellement utilisables.
+- Aucun bouton décoratif sans action.
+- Aucun menu vide.
+- Chaque outil doit avoir ses propres réglages.
+- Chaque effet doit pouvoir être personnalisé.
+- Chaque animation doit pouvoir être modifiée.
+- Chaque élément doit pouvoir être déplacé.
+- Chaque élément doit pouvoir être redimensionné.
+- Chaque élément doit pouvoir être supprimé.
+- Chaque élément doit pouvoir être dupliqué.
+- Chaque élément doit pouvoir être réorganisé.
+- Les modifications doivent être visibles dans la prévisualisation.
+- La timeline doit être synchronisée avec la prévisualisation.
+- Le montage doit être non destructif.
+- Les projets doivent pouvoir être rouverts et modifiés.
+- Les modifications doivent être sauvegardées.
+- Les projets doivent pouvoir être exportés.
+- L'exportation doit respecter les paramètres sélectionnés.
+- Le logiciel doit rester fluide sur les projets complexes.
+- Les outils doivent être organisés par catégories.
+- Les débutants doivent pouvoir utiliser une interface simple.
+- Les professionnels doivent pouvoir accéder aux réglages avancés.
+- Les paramètres doivent être accessibles sans multiplier inutilement les fenêtres.
+- Les outils doivent fonctionner ensemble.
+- Les fonctionnalités doivent être compatibles avec la timeline centrale.
+- L'interface doit être responsive.
+- Les espaces de travail doivent être personnalisables.
+- Les raccourcis clavier doivent être disponibles.
+- Les erreurs doivent être signalées clairement.
+- Les fichiers et projets doivent être protégés.
+- Les utilisateurs doivent pouvoir retrouver leurs créations.
+
+**OBJECTIF FINAL :** créer un studio audiovisuel tout-en-un permettant de réaliser intégralement des vidéos, films, documentaires, podcasts, dessins animés, publicités, présentations, montages musicaux, animations, génériques, effets spéciaux, miniatures et créations graphiques, depuis une seule plateforme, sans devoir utiliser plusieurs logiciels distincts.

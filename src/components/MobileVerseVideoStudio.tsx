@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
+  ArrowLeft,
   X,
   Check,
   Search,
@@ -190,6 +191,7 @@ import {
   extract16kSlicesFromDecodedSequence,
   extractRecognizedWordsFromCues,
   normalizeSubtitleStyle,
+  parseSubtitleFileContent,
   sortAndNormalizeSubtitleCues,
 } from '../utils/subtitleUtils';
 import {
@@ -281,6 +283,16 @@ import {
   StudioProjectBundle,
   filterItemsBySelectedIds,
 } from '../utils/studioProjectSelection';
+import { StudioDaVinciAudioMeter } from './video-studio/StudioDaVinciAudioMeter';
+import {
+  StudioDaVinciBottomNav,
+  type StudioWorkspacePage,
+} from './video-studio/StudioDaVinciBottomNav';
+import { StudioDaVinciShortcutsModal } from './video-studio/StudioDaVinciShortcutsModal';
+import { StudioDaVinciExportPanel } from './video-studio/StudioDaVinciExportPanel';
+import { StudioDaVinciTextEditorPanel } from './video-studio/StudioDaVinciTextEditorPanel';
+import { StudioDaVinciMediaPool } from './video-studio/StudioDaVinciMediaPool';
+import type { TimelineMarkerItem } from './video-studio/StudioDaVinciOverviewTimeline';
 
 export interface StudioDraftOpenRequest {
   mode: 'new' | 'resume';
@@ -547,11 +559,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const customMediaRef = useRef<CustomBackgroundMedia[]>([]);
   customMediaRef.current = customMedia;
 
-  const [leftTool, setLeftTool] = useState<StudioLeftToolId>('content');
+  const [leftTool, setLeftTool] = useState<StudioLeftToolId>('media');
   const [rightTab, setRightTab] = useState<StudioRightInspectorTab>('content');
   const [inspectorTier, setInspectorTier] = useState<StudioInspectorTier>('basic');
   const [bottomBrowserTab, setBottomBrowserTab] = useState<StudioBottomBrowserTab>('media');
-  const [isInspectorCollapsed, setIsInspectorCollapsed] = useState<boolean>(false);
+  const [isInspectorCollapsed, setIsInspectorCollapsed] = useState<boolean>(true);
 
   const [colorGrading, setColorGrading] = useState<StudioColorGradingConfig>(() =>
     normalizeStudioColorGrading(loadStudioBgPreferences().colorGrading)
@@ -820,6 +832,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const imageOverlayFileInputRef = useRef<HTMLInputElement | null>(null);
   const createdOverlayBlobUrlsRef = useRef<string[]>([]);
   const extraAudioTargetTrackIdRef = useRef<string | null>(null);
+  const extraAudioStoreOnlyRef = useRef<boolean>(false);
   const pendingAudioImportStartSecRef = useRef<number | null>(null);
   const pendingAudioImportVoiceEffectRef = useRef<VoiceEffectPresetId>('original');
   const decodedBuffersRef = useRef<DecodedVerseBuffer[]>([]);
@@ -840,7 +853,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const rafRef = useRef<number | null>(null);
   const simAbortRef = useRef<AbortController | null>(null);
   const mediaFileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageFileInputRef = useRef<HTMLInputElement | null>(null);
+  const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
   const logoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [mediaPoolImportNotice, setMediaPoolImportNotice] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Auto-save & persistent draft tracking
@@ -4131,6 +4148,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const handleImportAudioForTrack = useCallback(
     (trackId?: string, startSec?: number, voiceEffectId?: VoiceEffectPresetId) => {
+      extraAudioStoreOnlyRef.current = false;
       extraAudioTargetTrackIdRef.current = trackId || null;
       pendingAudioImportStartSecRef.current =
         typeof startSec === 'number' && Number.isFinite(startSec)
@@ -4146,12 +4164,26 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     []
   );
 
+  const handleStoreAudioFromMediaPool = useCallback(() => {
+    extraAudioStoreOnlyRef.current = true;
+    extraAudioTargetTrackIdRef.current = null;
+    pendingAudioImportStartSecRef.current = null;
+    pendingAudioImportVoiceEffectRef.current = 'original';
+    setExtraAudioImportError(null);
+    if (extraAudioFileInputRef.current) {
+      extraAudioFileInputRef.current.value = '';
+      extraAudioFileInputRef.current.click();
+    }
+  }, []);
+
   const handleExtraTrackAudioFileSelected = useCallback(
     async (ev: React.ChangeEvent<HTMLInputElement>) => {
       const files: File[] = ev.target.files ? Array.from(ev.target.files) : [];
+      const storeOnly = extraAudioStoreOnlyRef.current;
       const targetId = extraAudioTargetTrackIdRef.current;
       const requestedStart = pendingAudioImportStartSecRef.current;
       const requestedVoiceEffectId = pendingAudioImportVoiceEffectRef.current;
+      extraAudioStoreOnlyRef.current = false;
       extraAudioTargetTrackIdRef.current = null;
       pendingAudioImportStartSecRef.current = null;
       pendingAudioImportVoiceEffectRef.current = 'original';
@@ -4181,6 +4213,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         targetId && extraAudioTracksRef.current.some((t) => t.id === targetId)
           ? targetId
           : null;
+      let storedCount = 0;
       const failedNames: string[] = [];
 
       try {
@@ -4192,6 +4225,23 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             const cleanName =
               file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || 'Audio importé';
 
+            if (storeOnly) {
+              const savedItem = await importAndSaveVoiceAudioFile(file, ctx);
+              setVoiceAudioLibrary((prev) => [
+                savedItem,
+                ...prev.filter((it) => it.id !== savedItem.id),
+              ]);
+              setActiveVoiceAudioId((curr) => curr || savedItem.id);
+              if (projectSelectionActive) {
+                setProjectSelectedAudioIds((prev) =>
+                  prev.includes(savedItem.id) ? prev : [savedItem.id, ...prev]
+                );
+              }
+              storedCount += 1;
+              await new Promise<void>((r) => setTimeout(r, 0));
+              continue;
+            }
+
             if (file.size <= 80 * 1024 * 1024) {
               try {
                 const savedItem = await importAndSaveVoiceAudioFile(file, ctx);
@@ -4202,6 +4252,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   savedItem,
                   ...prev.filter((it) => it.id !== savedItem.id),
                 ]);
+                setActiveVoiceAudioId((curr) => curr || savedItem.id);
                 if (projectSelectionActive) {
                   setProjectSelectedAudioIds((prev) =>
                     prev.includes(savedItem.id) ? prev : [savedItem.id, ...prev]
@@ -4281,6 +4332,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       } finally {
         if (shouldCloseTempCtx) {
           ctx.close().catch(() => {});
+        }
+      }
+
+      if (storeOnly) {
+        if (storedCount > 0) {
+          setMediaPoolImportNotice(
+            storedCount > 1
+              ? `${storedCount} audios stockés.`
+              : `1 audio stocké.`
+          );
+          window.setTimeout(() => setMediaPoolImportNotice(null), 3500);
+        } else if (failedNames.length > 0) {
+          setMediaPoolImportNotice(`Impossible de stocker : ${failedNames.join(', ')}`);
+          window.setTimeout(() => setMediaPoolImportNotice(null), 4000);
         }
       }
 
@@ -4681,62 +4746,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             Array.from(new Set([...added.map((m) => m.id), ...prev]))
           );
         }
-        setBgId(added[0].id);
-        setBgFilter('custom');
-        const addedImages = added.filter((m) => m.kind === 'image');
-        if (addedImages.length >= 2) {
-          // Multiple photos uploaded at once -> activate Multi-Images slideshow automatically
-          setBgSlideshowEnabled(true);
-          setBgSlideshowIds((prev) => [
-            ...prev,
-            ...addedImages.map((m) => m.id),
-          ]);
-        } else if (bgSlideshowEnabled && addedImages.length === 1) {
-          setBgSlideshowIds((prev) => [...prev, addedImages[0].id]);
-        }
-        if (added[0].kind === 'video' && addedImages.length < 2) {
-          setDurationMode('match_video');
-        }
-        setVoiceNoteConfig((prev) =>
-          prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+        setMediaPoolImportNotice(
+          added.length > 1
+            ? `${added.length} médias stockés.`
+            : `1 média stocké.`
         );
-        if (isQuizMode) {
-          setQuizUseCustomBackdrop(true);
-        }
-
-        // If user imported a video in Note Audio mode without an audio yet, extract its audio track automatically
-        if (
-          added[0].kind === 'video' &&
-          isVoiceNoteMode &&
-          !isVoiceNoteQuranSource &&
-          !activeVoiceAudio
-        ) {
-          let firstVideoFile: File | null = null;
-          for (let i = 0; i < fileList.length; i++) {
-            const candidate = fileList.item(i);
-            if (
-              candidate &&
-              (candidate.type.startsWith('video/') ||
-                /\.(mp4|mov|webm|m4v|ogv|mkv)$/i.test(candidate.name))
-            ) {
-              firstVideoFile = candidate;
-              break;
-            }
-          }
-          if (firstVideoFile) {
-            importAndSaveVoiceAudioFile(firstVideoFile, audioCtxRef.current)
-              .then((imported) => {
-                setVoiceAudioLibrary((prev) => [
-                  imported,
-                  ...prev.filter((it) => it.id !== imported.id),
-                ]);
-                setActiveVoiceAudioId(imported.id);
-              })
-              .catch(() => {
-                // Ignore silently if video has no audio track
-              });
-          }
-        }
+        window.setTimeout(() => setMediaPoolImportNotice(null), 3500);
       }
     } finally {
       setIsSavingMedia(false);
@@ -6242,12 +6257,136 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       )}`
     : 'Auto-sauvegarde active';
 
+  const [dvWorkspacePage, setDvWorkspacePage] = useState<StudioWorkspacePage>('cut');
+  const [dvShowMixer, setDvShowMixer] = useState<boolean>(true);
+  const [dvIsLightTheme, setDvIsLightTheme] = useState<boolean>(false);
+  const [dvProxyScalePct, setDvProxyScalePct] = useState<100 | 75 | 50>(100);
+  const [dvShowShortcuts, setDvShowShortcuts] = useState<boolean>(false);
+  const [dvMarkers, setDvMarkers] = useState<TimelineMarkerItem[]>([]);
+  const [dvRightPanelMode, setDvRightPanelMode] = useState<'inspector' | 'titles' | 'deliver'>('inspector');
+  const [dvIsFullscreen, setDvIsFullscreen] = useState<boolean>(false);
+  const studioShellRef = useRef<HTMLDivElement | null>(null);
+
+  const handleDvAddMarker = useCallback((timeSec: number) => {
+    setDvMarkers((prev) => [
+      ...prev,
+      {
+        id: `mk_${Date.now().toString(36)}`,
+        timeSec: Number(Math.max(0, timeSec).toFixed(2)),
+        label: `Marqueur ${prev.length + 1}`,
+        color: '#f59e0b',
+      },
+    ]);
+  }, []);
+
+  const handleDvRemoveMarker = useCallback((id: string) => {
+    setDvMarkers((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  const handleDvToggleFullscreen = useCallback(() => {
+    const el = studioShellRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().then(() => setDvIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setDvIsFullscreen(false)).catch(() => {});
+    }
+  }, []);
+
+  const handleDvSelectWorkspacePage = useCallback((page: StudioWorkspacePage) => {
+    setDvWorkspacePage(page);
+    if (page === 'titles_fx') {
+      setDvRightPanelMode('titles');
+      setIsInspectorCollapsed(false);
+    } else if (page === 'deliver') {
+      setDvRightPanelMode('deliver');
+      setIsInspectorCollapsed(false);
+    } else if (page === 'media') {
+      setDvRightPanelMode('inspector');
+      setIsInspectorCollapsed(false);
+      setRightTab('media');
+      setBottomBrowserTab('media');
+      setLeftTool('media');
+    } else if (page === 'color') {
+      setDvRightPanelMode('inspector');
+      setIsInspectorCollapsed(false);
+      setRightTab('color');
+      setLeftTool('color');
+    } else if (page === 'audio') {
+      setDvRightPanelMode('inspector');
+      setIsInspectorCollapsed(false);
+      setRightTab('media');
+      setBottomBrowserTab('audio');
+      setLeftTool('audio');
+    } else if (page === 'cut' || page === 'edit') {
+      setDvRightPanelMode('inspector');
+      setLeftTool('media');
+    }
+  }, []);
+
+  // Global keyboard shortcuts (no AI, pure deterministic editing)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setDvShowShortcuts((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleManualSaveDraft();
+        return;
+      }
+      if (isTyping) return;
+
+      if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        handleDvAddMarker(simTimeSec);
+      } else if (
+        selectedTextOverlayId &&
+        ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
+      ) {
+        const activeTxt = textOverlays.find((t) => t.id === selectedTextOverlayId);
+        if (activeTxt && !activeTxt.locked) {
+          e.preventDefault();
+          const step = e.shiftKey ? 2 : 0.4;
+          if (e.key === 'ArrowLeft') handleUpdateTextOverlay(activeTxt.id, { xPct: activeTxt.xPct - step });
+          if (e.key === 'ArrowRight') handleUpdateTextOverlay(activeTxt.id, { xPct: activeTxt.xPct + step });
+          if (e.key === 'ArrowUp') handleUpdateTextOverlay(activeTxt.id, { yPct: activeTxt.yPct - step });
+          if (e.key === 'ArrowDown') handleUpdateTextOverlay(activeTxt.id, { yPct: activeTxt.yPct + step });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isOpen,
+    simTimeSec,
+    selectedTextOverlayId,
+    textOverlays,
+    handleManualSaveDraft,
+    handleDvAddMarker,
+    handleUpdateTextOverlay,
+  ]);
+
   if (!isOpen) return null;
 
   return (
     <div
+      ref={studioShellRef}
       data-testid="mobile-video-studio-modal"
-      className="fixed inset-0 z-[10040] studio-paper-canvas text-[#1F2421] flex flex-col h-[100dvh] overflow-hidden"
+      className={`fixed inset-0 z-[10040] studio-paper-canvas ${
+        dvIsLightTheme ? 'dv-light' : ''
+      } flex flex-col h-[100dvh] overflow-hidden`}
     >
       <input
         ref={mediaFileInputRef}
@@ -6288,6 +6427,52 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         className="hidden"
       />
 
+      <input
+        ref={videoFileInputRef}
+        type="file"
+        accept="video/*,.mp4,.mov,.webm,.m4v"
+        multiple
+        data-testid="studio-video-only-file-input"
+        onChange={handleImportDeviceMedia}
+        className="hidden"
+      />
+
+      <input
+        ref={imageFileInputRef}
+        type="file"
+        accept="image/*,.jpg,.jpeg,.png,.webp,.gif"
+        multiple
+        data-testid="studio-image-only-file-input"
+        onChange={handleImportDeviceMedia}
+        className="hidden"
+      />
+
+      <input
+        ref={subtitleFileInputRef}
+        type="file"
+        accept=".srt,.vtt,text/vtt,application/x-subrip,text/plain"
+        data-testid="studio-subtitle-file-input"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          try {
+            const text = await file.text();
+            const parsed = parseSubtitleFileContent(text);
+            if (!parsed.cues.length) {
+              setMediaPoolImportNotice('Aucun sous-titre valide détecté (.srt / .vtt).');
+            } else {
+              handleUpdateActiveSubtitleCues(parsed.cues);
+              setMediaPoolImportNotice(`${parsed.cues.length} sous-titre(s) importé(s).`);
+            }
+          } catch {
+            setMediaPoolImportNotice('Impossible de lire ce fichier de sous-titres.');
+          }
+          window.setTimeout(() => setMediaPoolImportNotice(null), 3500);
+        }}
+        className="hidden"
+      />
+
       {/* Zone 1: Top Luminar NLE Header */}
       <StudioTopBar
         contentMode={contentMode}
@@ -6314,7 +6499,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         draftSavedLabel={draftSavedLabel}
         draftJustSaved={draftJustSaved}
         isInspectorCollapsed={isInspectorCollapsed}
-        onToggleInspectorCollapsed={() => setIsInspectorCollapsed((v) => !v)}
+        onToggleInspectorCollapsed={() => {
+          if (!isInspectorCollapsed && dvRightPanelMode !== 'inspector') {
+            setDvRightPanelMode('inspector');
+            return;
+          }
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed((v) => !v);
+        }}
         downloadState={downloadState}
         isLoadingSource={isSourceBusy}
         hasPlayableContent={hasPlayableContent}
@@ -6340,21 +6532,138 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           stopAllMedia();
           onClose();
         }}
+        activeLeftTool={leftTool}
+        onSelectLeftTool={(tool) => {
+          if (tool === 'media') {
+            setDvRightPanelMode('inspector');
+            setIsInspectorCollapsed(true);
+            setLeftTool('media');
+            return;
+          }
+          if (!isInspectorCollapsed && dvRightPanelMode === 'inspector' && leftTool === tool) {
+            setIsInspectorCollapsed(true);
+            return;
+          }
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed(false);
+          handleSelectLeftTool(tool);
+        }}
+        showMixer={dvShowMixer}
+        onToggleMixer={() => setDvShowMixer((v) => !v)}
+        isFullscreen={dvIsFullscreen}
+        onToggleFullscreen={handleDvToggleFullscreen}
+        isTitlesPanelActive={dvRightPanelMode === 'titles' && !isInspectorCollapsed}
+        isExportPanelActive={dvRightPanelMode === 'deliver' && !isInspectorCollapsed}
+        onOpenTitlesPanel={() => {
+          if (!isInspectorCollapsed && dvRightPanelMode === 'titles') {
+            setIsInspectorCollapsed(true);
+            return;
+          }
+          setDvRightPanelMode('titles');
+          setDvWorkspacePage('titles_fx');
+          setIsInspectorCollapsed(false);
+        }}
+        onOpenKeyframes={() => {
+          setDvRightPanelMode('titles');
+          setDvWorkspacePage('titles_fx');
+          setIsInspectorCollapsed(false);
+        }}
+        onOpenExportPage={() => {
+          if (!isInspectorCollapsed && dvRightPanelMode === 'deliver') {
+            setIsInspectorCollapsed(true);
+            return;
+          }
+          setDvRightPanelMode('deliver');
+          setDvWorkspacePage('deliver');
+          setIsInspectorCollapsed(false);
+        }}
       />
 
-      {/* Main 5-Zone Luminar NLE Workspace */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-        {/* Zone 2: Left Tool Rail */}
-        <StudioLeftToolRail
-          activeTool={leftTool}
-          onSelectTool={handleSelectLeftTool}
-          subtitleCount={activeSubtitleCues.length}
-          allMediaCount={mediaCounts.all}
-        />
+      {/* Main DaVinci Resolve Studio 20 Upper Split Row (Media Pool | Viewer | Optional Drawer | VU Meter) */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-[#1d1e22]">
+        {/* Mobile-only tool rail */}
+        <div className="lg:hidden shrink-0">
+          <StudioLeftToolRail
+            activeTool={leftTool}
+            onSelectTool={(t) => {
+              setIsInspectorCollapsed(false);
+              setDvRightPanelMode('inspector');
+              handleSelectLeftTool(t);
+            }}
+            subtitleCount={activeSubtitleCues.length}
+            allMediaCount={mediaCounts.all}
+          />
+        </div>
 
-        {/* Zone 3 + Zone 4: Center Monitor Stage + Bottom Timeline & Assets Dock */}
-        <div className="flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden">
-          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col p-2 sm:p-2.5">
+        {/* Left Slot: Media Pool (shown by default when no tool panel is open; swapped in-place when editing so nothing ever opens beside the video preview) */}
+        <div
+          className={
+            isInspectorCollapsed
+              ? 'hidden lg:flex lg:order-1 lg:w-[37%] xl:w-[39%] max-w-[580px] shrink-0 min-h-0 border-r border-[#141518] flex-col overflow-hidden'
+              : 'hidden'
+          }
+        >
+          <StudioDaVinciMediaPool
+            items={visibleBackgroundCards}
+            activeBgId={bgId}
+            mediaFilter={bgFilter}
+            onChangeMediaFilter={setBgFilter}
+            searchQuery={mediaSearchQuery}
+            onChangeSearchQuery={setMediaSearchQuery}
+            viewMode={mediaViewMode}
+            onChangeViewMode={setMediaViewMode}
+            favoriteBgIds={favoriteBgIds}
+            onToggleFavoriteBgId={toggleFavoriteBgId}
+            onSelectSingleBg={(id, kind) => {
+              setBgId(id);
+              markBgRecent(id);
+              if (kind === 'video') {
+                setDurationMode('match_video');
+              }
+              if (isQuizMode) {
+                setQuizUseCustomBackdrop(true);
+              }
+              if (isVoiceNoteMode) {
+                setVoiceNoteConfig((prev) =>
+                  prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+                );
+              }
+            }}
+            onInsertImageOverlay={(url, label) => handleInsertImageOverlay(url, label, simTimeSec)}
+            onRemoveCustomMedia={handleRemoveCustomMedia}
+            onTriggerUploadMedia={() => mediaFileInputRef.current?.click()}
+            onTriggerImportVideo={() => videoFileInputRef.current?.click()}
+            onTriggerImportImage={() => imageFileInputRef.current?.click()}
+            onTriggerImportAudio={handleStoreAudioFromMediaPool}
+            onTriggerImportLogo={() => {
+              if (!planRules.allowCustomLogo) {
+                setPlanRestrictionNotice(
+                  'L’ajout de votre propre logo est disponible à partir du forfait Basique (3 000 FCFA/mois).'
+                );
+                onOpenPlansModal?.();
+                return;
+              }
+              logoFileInputRef.current?.click();
+            }}
+            onTriggerImportSubtitles={() => subtitleFileInputRef.current?.click()}
+            onTriggerImportImageOverlay={() => imageFileInputRef.current?.click()}
+            importNotice={mediaPoolImportNotice}
+            onOpenFullMediaLibrary={() => {
+              setDvRightPanelMode('inspector');
+              setIsInspectorCollapsed(false);
+              setRightTab('media');
+              setBottomBrowserTab('media');
+              setLeftTool('media');
+            }}
+            mediaCounts={mediaCounts}
+            isSavingMedia={isSavingMedia}
+            isLoadingLibrary={isLoadingLibrary}
+          />
+        </div>
+
+        {/* Center Stage: Edge-to-Edge Matte Charcoal Video Viewer (stays full-width & undisturbed) */}
+        <div className="order-1 lg:order-2 flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden bg-[#1a1b1f]">
+          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col">
             <StudioLiveMonitor
               canvasRef={simCanvasRef}
               isPcMode={isPcMode}
@@ -6595,116 +6904,103 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               onUpdateSubtitleStyle={handleUpdateSubtitleStyle}
             />
           </div>
-
-          <StudioBottomTimelineDock
-            timeline={activeTimeline}
-            simTimeSec={simTimeSec}
-            onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
-            audioWaveformPeaks={timelineAudioPeaks}
-            subtitleCues={activeSubtitleCues}
-            onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
-            isQuizMode={isQuizMode}
-            isVoiceNoteMode={isVoiceNoteMode}
-            extraAudioTracks={extraAudioTracks}
-            selectedAudioClip={selectedAudioClip}
-            onSelectAudioClip={(sel) => {
-              setSelectedAudioClip(sel);
-              if (sel) {
-                setSelectedImageOverlayId(null);
-                setSelectedTextOverlayId(null);
-              }
-            }}
-            onAddExtraAudioTrack={handleAddExtraAudioTrack}
-            onUpdateExtraAudioTrack={handleUpdateExtraAudioTrack}
-            onRemoveExtraAudioTrack={handleRemoveExtraAudioTrack}
-            onImportAudioForTrack={handleImportAudioForTrack}
-            onUpdateAudioClip={handleUpdateAudioClip}
-            onDuplicateAudioClip={handleDuplicateAudioClip}
-            onSplitAudioClip={handleSplitAudioClip}
-            onRemoveAudioClip={handleRemoveAudioClip}
-            onOpenAudioLibrary={(trackId) => {
-              if (trackId) setTargetAudioTrackId(trackId);
-              setIsInspectorCollapsed(false);
-              setRightTab('media');
-              setBottomBrowserTab('audio');
-              setLeftTool('audio');
-            }}
-            imageOverlays={imageOverlays}
-            selectedImageOverlayId={selectedImageOverlayId}
-            onSelectImageOverlay={(id) => {
-              setSelectedImageOverlayId(id);
-              if (id) {
-                setSelectedAudioClip(null);
-                setSelectedTextOverlayId(null);
-              }
-            }}
-            onUpdateImageOverlay={handleUpdateImageOverlay}
-            onDuplicateImageOverlay={handleDuplicateImageOverlay}
-            onSplitImageOverlay={handleSplitImageOverlay}
-            onRemoveImageOverlay={handleRemoveImageOverlay}
-            onTriggerImportImageOverlay={handleTriggerImportImageOverlay}
-            onOpenImageOverlayLibrary={() => {
-              setIsInspectorCollapsed(false);
-              setRightTab('media');
-              setBottomBrowserTab('media');
-              setLeftTool('media');
-            }}
-            textOverlays={textOverlays}
-            selectedTextOverlayId={selectedTextOverlayId}
-            onSelectTextOverlay={(id) => {
-              setSelectedTextOverlayId(id);
-              if (id) {
-                setSelectedAudioClip(null);
-                setSelectedImageOverlayId(null);
-              }
-            }}
-            onAddTextOverlay={handleAddTextOverlay}
-            onUpdateTextOverlay={handleUpdateTextOverlay}
-            onDuplicateTextOverlay={handleDuplicateTextOverlay}
-            onSplitTextOverlay={handleSplitTextOverlay}
-            onRemoveTextOverlay={handleRemoveTextOverlay}
-            optionalTracks={optionalTimelineTracks}
-            onToggleOptionalTrack={(key, visible) =>
-              setOptionalTimelineTracks((prev) => ({
-                ...prev,
-                [key]: typeof visible === 'boolean' ? visible : !prev[key],
-              }))
-            }
-            customOverlayText={customOverlayText}
-            onJumpToTextOverlay={() => {
-              setIsInspectorCollapsed(false);
-              setRightTab('effects');
-              setIsCustomOverlayOpen(true);
-              setLeftTool('logo_overlay');
-            }}
-            customLogoLabel={customLogoName}
-            hasWatermark={planRules.hasWatermark}
-            onJumpToLogo={() => {
-              setIsInspectorCollapsed(false);
-              setRightTab('effects');
-              setLeftTool('logo_overlay');
-            }}
-            activeColorPresetLabel={
-              [...STUDIO_COLOR_PRESETS, ...customColorPresets].find(
-                (p) => p.id === colorGrading.presetId
-              )?.name || 'Personnalisé'
-            }
-            activeBgAnimationLabel={
-              bgImageMotion
-                ? QURAN_BACKGROUND_ANIMATIONS.find((a) => a.id === bgMotionStyle)?.label ||
-                  'Animé'
-                : null
-            }
-            onJumpToFx={() => {
-              setIsInspectorCollapsed(false);
-              setRightTab('media');
-              setBottomBrowserTab('effects');
-              setLeftTool('animations');
-            }}
-          />
         </div>
 
-        {/* Zone 5: Right Luminar Inspector */}
+        {/* Active Tool Panel (Replaces the Left Media Pool slot on desktop, stacks below preview on mobile — never opens on the right side) */}
+        {!isInspectorCollapsed && (
+          <div className="order-2 lg:order-1 w-full lg:w-[37%] xl:w-[39%] lg:max-w-[580px] shrink-0 border-t lg:border-t-0 lg:border-r border-[#141518] bg-[#1e1f23] flex flex-col min-h-[320px] lg:min-h-0 max-h-[55vh] lg:max-h-none overflow-hidden">
+            <div className="shrink-0 h-[34px] px-2.5 border-b border-[#141518] bg-[#24252a] flex items-center justify-between gap-2 select-none">
+              <button
+                type="button"
+                data-testid="studio-back-to-media-btn"
+                onClick={() => {
+                  setIsInspectorCollapsed(true);
+                  setDvRightPanelMode('inspector');
+                }}
+                className="h-6 px-2 rounded text-[11px] font-medium text-[#b8bec9] hover:text-white hover:bg-[#31333b] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Le Sanctuaire</span>
+              </button>
+              <span className="text-[11px] font-semibold text-[#e6e9ef] truncate">
+                {dvRightPanelMode === 'titles'
+                  ? 'Titres & animations'
+                  : dvRightPanelMode === 'deliver'
+                  ? 'Exporter'
+                  : leftTool === 'content'
+                  ? 'Contenu'
+                  : leftTool === 'effects' || leftTool === 'animations'
+                  ? 'Effets'
+                  : leftTool === 'audio'
+                  ? 'Audio'
+                  : leftTool === 'subtitles'
+                  ? 'Sous-titres'
+                  : 'Inspecteur'}
+              </span>
+              <button
+                type="button"
+                aria-label="Fermer le panneau"
+                onClick={() => setIsInspectorCollapsed(true)}
+                className="w-6 h-6 rounded text-[#858b98] hover:text-white hover:bg-[#31333b] flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {dvRightPanelMode === 'titles' && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <StudioDaVinciTextEditorPanel
+                  textOverlays={textOverlays}
+                  selectedTextId={selectedTextOverlayId}
+                  currentTimeSec={simTimeSec}
+                  onSelectText={(id) => {
+                    setSelectedTextOverlayId(id);
+                    if (id) {
+                      setSelectedImageOverlayId(null);
+                      setSelectedAudioClip(null);
+                      setSelectedCanvasElementId(null);
+                    }
+                  }}
+                  onAddText={(initial) => handleAddTextOverlay(initial)}
+                  onUpdateText={handleUpdateTextOverlay}
+                  onDuplicateText={handleDuplicateTextOverlay}
+                  onRemoveText={handleRemoveTextOverlay}
+                  onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+                />
+              </div>
+            )}
+
+            {dvRightPanelMode === 'deliver' && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <StudioDaVinciExportPanel
+                  projectTitle={topSummaryLabel}
+                  format={activeFormat}
+                  onSelectFormat={(id) => setVideoFormatId(id)}
+                  qualityId={videoQualityId}
+                  onSelectQuality={(id) => setVideoQualityId(id)}
+                  totalDurationSec={activeTimeline.totalDurationSec || 1}
+                  planId={planRules.id}
+                  userEmail={userEmail}
+                  requiresAuth={requiresAuth}
+                  remainingVideos={remainingCountOrNull}
+                  downloadState={downloadState}
+                  hasPlayableContent={hasPlayableContent}
+                  isLoadingSource={isSourceBusy}
+                  onStartDownload={startDirectDownload}
+                  onCancelDownload={handleCancelDownload}
+                  onDirectLinkClicked={() => markBackgroundVideoDownloaded()}
+                  onShareVideo={handleSharePreparedVideo}
+                  onRequestAuth={onOpenAuth}
+                  onRequestUpgrade={onOpenPlansModal}
+                  subtitleCues={activeSubtitleCues}
+                  canvasRef={simCanvasRef}
+                />
+              </div>
+            )}
+
+            <div className={dvRightPanelMode === 'inspector' ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hidden'}>
+
+        {/* Inspector body inside left slot */}
         <StudioRightInspector
           activeTab={rightTab}
           onChangeTab={(t) => {
@@ -6737,6 +7033,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           monthlyLimitOrNull={monthlyLimitOrNull}
           isQuizMode={isQuizMode}
           isVoiceNoteMode={isVoiceNoteMode}
+          contentMode={contentMode}
+          onChangeContentMode={(mode) => {
+            setContentMode(mode);
+            setPlanRestrictionNotice(null);
+          }}
+          formatId={videoFormatId}
+          onSelectFormat={(id) => setVideoFormatId(id)}
           planRestrictionNotice={planRestrictionNotice}
           onDismissPlanNotice={() => setPlanRestrictionNotice(null)}
           onOpenAuth={onOpenAuth}
@@ -7086,7 +7389,166 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             imageOverlaysCount: imageOverlays.length,
           }}
         />
+            </div>
+          </div>
+        )}
+
+        {/* Right-edge Stereo VU Meter (stays fixed on the right edge) */}
+        {dvShowMixer && (
+          <div className="hidden lg:flex lg:order-3 shrink-0 min-h-0">
+          <StudioDaVinciAudioMeter
+            isPlaying={simStatus === 'playing'}
+            muted={audioMuted}
+            volumePct={audioVolumePct}
+            onToggleMute={() => setAudioMuted((v) => !v)}
+            onChangeVolumePct={(pct) => {
+              setAudioVolumePct(pct);
+              if (pct > 0 && audioMuted) setAudioMuted(false);
+            }}
+            audioPeaks={timelineAudioPeaks}
+            currentTimeSec={simTimeSec}
+            totalDurationSec={activeTimeline.totalDurationSec || 1}
+          />
+          </div>
+        )}
       </div>
+
+      {/* FULL-WIDTH Edge-to-Edge Dual Timeline Dock (DaVinci Cut Page lower half) */}
+      <StudioBottomTimelineDock
+        timeline={activeTimeline}
+        simTimeSec={simTimeSec}
+        onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+        audioWaveformPeaks={timelineAudioPeaks}
+        subtitleCues={activeSubtitleCues}
+        onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+        isQuizMode={isQuizMode}
+        isVoiceNoteMode={isVoiceNoteMode}
+        extraAudioTracks={extraAudioTracks}
+        selectedAudioClip={selectedAudioClip}
+        onSelectAudioClip={(sel) => {
+          setSelectedAudioClip(sel);
+          if (sel) {
+            setSelectedImageOverlayId(null);
+            setSelectedTextOverlayId(null);
+          }
+        }}
+        onAddExtraAudioTrack={handleAddExtraAudioTrack}
+        onUpdateExtraAudioTrack={handleUpdateExtraAudioTrack}
+        onRemoveExtraAudioTrack={handleRemoveExtraAudioTrack}
+        onImportAudioForTrack={handleImportAudioForTrack}
+        onUpdateAudioClip={handleUpdateAudioClip}
+        onDuplicateAudioClip={handleDuplicateAudioClip}
+        onSplitAudioClip={handleSplitAudioClip}
+        onRemoveAudioClip={handleRemoveAudioClip}
+        onOpenAudioLibrary={(trackId) => {
+          if (trackId) setTargetAudioTrackId(trackId);
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed(false);
+          setRightTab('media');
+          setBottomBrowserTab('audio');
+          setLeftTool('audio');
+        }}
+        imageOverlays={imageOverlays}
+        selectedImageOverlayId={selectedImageOverlayId}
+        onSelectImageOverlay={(id) => {
+          setSelectedImageOverlayId(id);
+          if (id) {
+            setSelectedAudioClip(null);
+            setSelectedTextOverlayId(null);
+          }
+        }}
+        onUpdateImageOverlay={handleUpdateImageOverlay}
+        onDuplicateImageOverlay={handleDuplicateImageOverlay}
+        onSplitImageOverlay={handleSplitImageOverlay}
+        onRemoveImageOverlay={handleRemoveImageOverlay}
+        onTriggerImportImageOverlay={handleTriggerImportImageOverlay}
+        onOpenImageOverlayLibrary={() => {
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed(false);
+          setRightTab('media');
+          setBottomBrowserTab('media');
+          setLeftTool('media');
+        }}
+        textOverlays={textOverlays}
+        selectedTextOverlayId={selectedTextOverlayId}
+        onSelectTextOverlay={(id) => {
+          setSelectedTextOverlayId(id);
+          if (id) {
+            setSelectedAudioClip(null);
+            setSelectedImageOverlayId(null);
+          }
+        }}
+        onAddTextOverlay={handleAddTextOverlay}
+        onUpdateTextOverlay={handleUpdateTextOverlay}
+        onDuplicateTextOverlay={handleDuplicateTextOverlay}
+        onSplitTextOverlay={handleSplitTextOverlay}
+        onRemoveTextOverlay={handleRemoveTextOverlay}
+        optionalTracks={optionalTimelineTracks}
+        onToggleOptionalTrack={(key, visible) =>
+          setOptionalTimelineTracks((prev) => ({
+            ...prev,
+            [key]: typeof visible === 'boolean' ? visible : !prev[key],
+          }))
+        }
+        customOverlayText={customOverlayText}
+        onJumpToTextOverlay={() => {
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed(false);
+          setRightTab('effects');
+          setIsCustomOverlayOpen(true);
+          setLeftTool('logo_overlay');
+        }}
+        customLogoLabel={customLogoName}
+        hasWatermark={planRules.hasWatermark}
+        onJumpToLogo={() => {
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed(false);
+          setRightTab('effects');
+          setLeftTool('logo_overlay');
+        }}
+        activeColorPresetLabel={
+          [...STUDIO_COLOR_PRESETS, ...customColorPresets].find(
+            (p) => p.id === colorGrading.presetId
+          )?.name || 'Personnalisé'
+        }
+        activeBgAnimationLabel={
+          bgImageMotion
+            ? QURAN_BACKGROUND_ANIMATIONS.find((a) => a.id === bgMotionStyle)?.label ||
+              'Animé'
+            : null
+        }
+        onJumpToFx={() => {
+          setDvRightPanelMode('inspector');
+          setIsInspectorCollapsed(false);
+          setRightTab('media');
+          setBottomBrowserTab('effects');
+          setLeftTool('animations');
+        }}
+        markers={dvMarkers}
+        onAddMarker={handleDvAddMarker}
+        onRemoveMarker={handleDvRemoveMarker}
+      />
+
+      <StudioDaVinciShortcutsModal
+        isOpen={dvShowShortcuts}
+        onClose={() => setDvShowShortcuts(false)}
+        proxyScalePct={dvProxyScalePct}
+        onChangeProxyScale={setDvProxyScalePct}
+        onClearPreviewCache={() => {
+          overlayImagesMapRef.current.clear();
+        }}
+        commands={[
+          { id: 'save', label: 'Sauvegarder le projet', category: 'Projet', keys: 'Ctrl + S', onRun: handleManualSaveDraft },
+          { id: 'marker', label: 'Ajouter un marqueur à la tête de lecture', category: 'Timeline', keys: 'M', onRun: () => handleDvAddMarker(simTimeSec) },
+          { id: 'add_text', label: 'Ajouter un calque texte / titre', category: 'Titres', keys: 'T', onRun: () => { handleAddTextOverlay('Nouveau titre'); setDvRightPanelMode('titles'); setIsInspectorCollapsed(false); } },
+          { id: 'nudge', label: 'Déplacer le texte sélectionné au pixel', category: 'Édition', keys: 'Flèches (Shift = rapide)' },
+          { id: 'export', label: 'Ouvrir l’espace Export / Livraison', category: 'Export', keys: 'E', onRun: () => handleDvSelectWorkspacePage('deliver') },
+          { id: 'color', label: 'Ouvrir l’étalonnage Couleur', category: 'Couleur', keys: 'C', onRun: () => handleDvSelectWorkspacePage('color') },
+          { id: 'audio', label: 'Ouvrir la bibliothèque Audio & SFX', category: 'Audio', keys: 'A', onRun: () => handleDvSelectWorkspacePage('audio') },
+          { id: 'fullscreen', label: 'Basculer le plein écran', category: 'Affichage', keys: 'F11', onRun: handleDvToggleFullscreen },
+          { id: 'shortcuts', label: 'Ouvrir cette palette de commandes', category: 'Général', keys: 'Ctrl + K' },
+        ]}
+      />
 
       {/* Multi-Surah Picker Overlay */}
       {isSurahPickerOpen && (

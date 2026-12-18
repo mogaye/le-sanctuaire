@@ -609,7 +609,7 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
       return;
     }
     if (onSyncScriptToSubtitles) {
-      await onSyncScriptToSubtitles(targetScript, 'ai', {
+      await onSyncScriptToSubtitles(targetScript, 'vad', {
         vadOptions,
         whisperQuality,
       });
@@ -1158,119 +1158,6 @@ export const SubtitleStudioDrawer: React.FC<SubtitleStudioDrawerProps> = ({
                 )}
               </div>
 
-              {/* Card 2: Direct Speech-to-Text without Script (Whisper ONNX) */}
-              <div className="pt-2.5 border-t border-[#D4D1C8] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-[#1F2421] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                    <span>Ou transcrire sans script depuis l’audio</span>
-                  </div>
-                  <span className="text-[10.5px] font-semibold text-[#1D4ED8] truncate max-w-[140px]">
-                    {vadAudioSource.hasAudio ? vadAudioSource.label : 'Aucun audio'}
-                  </span>
-                </div>
-
-                {!vadAudioSource.hasAudio ? (
-                  <div className="rounded-xl px-3 py-2 bg-[#FFF8EB] border border-[#D4A373]/40 text-[#784A14] text-[11px] leading-relaxed">
-                    Importez d’abord un audio ou une vidéo avec piste sonore (dans <strong>Note Audio</strong> ou <strong>Modèle &amp; Fond</strong>) pour extraire automatiquement les paroles.
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-[#565C58] leading-relaxed">
-                    Écoute la piste audio ({formatSubtitleCompactTime(vadAudioSource.totalDurationSec)}) et écrit les sous-titres automatiquement en <strong>{style.language.startsWith('en') ? 'anglais' : 'français'}</strong>.
-                  </p>
-                )}
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold text-[#565C58]">Précision</span>
-                  <div className="flex items-center gap-1 p-0.5 rounded-full studio-well-inset text-[10.5px] font-bold">
-                    <button
-                      type="button"
-                      disabled={isTranscribingAudio}
-                      onClick={() => setWhisperQuality('accurate')}
-                      className={`h-6 px-2.5 rounded-full cursor-pointer transition-all ${
-                        whisperQuality === 'accurate' ? 'studio-pill-mint' : 'text-[#565C58]'
-                      }`}
-                    >
-                      Précis (Base)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isTranscribingAudio}
-                      onClick={() => setWhisperQuality('fast')}
-                      className={`h-6 px-2.5 rounded-full cursor-pointer transition-all ${
-                        whisperQuality === 'fast' ? 'studio-pill-mint' : 'text-[#565C58]'
-                      }`}
-                    >
-                      Rapide (Tiny)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="subtitle-auto-transcribe-btn"
-                    disabled={isTranscribingAudio || !vadAudioSource.hasAudio}
-                    onClick={handleRunDirectAudioTranscription}
-                    className="flex-1 h-9 px-4 rounded-xl studio-pill-raised text-xs font-bold text-[#1F2421] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    {isTranscribingAudio ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#1D4ED8]" />
-                        <span>Transcription en cours...</span>
-                      </>
-                    ) : (
-                      <>
-                        <AudioLines className="w-4 h-4 shrink-0 text-[#1D4ED8]" />
-                        <span>Transcrire l’audio exactement</span>
-                      </>
-                    )}
-                  </button>
-
-                  {isTranscribingAudio && (
-                    <button
-                      type="button"
-                      data-testid="subtitle-auto-transcribe-cancel-btn"
-                      onClick={handleCancelAudioTranscription}
-                      className="h-9 px-3 rounded-xl bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Square className="w-3.5 h-3.5 fill-current" />
-                      <span>Annuler</span>
-                    </button>
-                  )}
-                </div>
-
-                {isTranscribingAudio && transcribeProgress && (
-                  <div className="rounded-xl studio-input-inset p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#1F2421]">
-                      <span className="truncate">{transcribeProgress.detail}</span>
-                      <span className="font-mono tabular-nums text-[#1D4ED8]">
-                        {transcribeProgress.progress}%
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-[#D8D5CD] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#1D4ED8] transition-all duration-200"
-                        style={{ width: `${Math.max(4, Math.min(100, transcribeProgress.progress))}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {transcribeStatusMsg && (
-                  <div className="rounded-xl px-3 py-2 bg-[#EFF6FF] border border-[#1D4ED8]/25 text-[#1E3A8A] text-[11px] font-semibold flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>{transcribeStatusMsg}</span>
-                  </div>
-                )}
-
-                {transcribeErrorMsg && (
-                  <div className="rounded-xl px-3 py-2 bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-[11px] font-semibold flex items-start gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>{transcribeErrorMsg}</span>
-                  </div>
-                )}
-              </div>
             </section>
           )}
 

@@ -316,12 +316,11 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const toggleCategory = (id: string) =>
     setOpenCategory((prev) => (prev === id ? null : id));
   const isAutoFillOpen = openCategory === 'autofill';
-  const [voiceFilter, setVoiceFilter] = useState<'all' | 'free' | 'gemini'>('all');
+  const [voiceFilter, setVoiceFilter] = useState<'all' | 'free'>('free');
   const [bankCategory, setBankCategory] = useState<QuizCategoryId | 'all'>('all');
   const [autoFillTab, setAutoFillTab] = useState<'paste' | 'bank'>('paste');
   const [pasteInputText, setPasteInputText] = useState('');
   const [aiParsedResult, setAiParsedResult] = useState<ParsedQuizTextResult | null>(null);
-  const [isAiParsing, setIsAiParsing] = useState(false);
   const [aiParseError, setAiParseError] = useState<string | null>(null);
   const [autoFillCategory, setAutoFillCategory] = useState<QuizCategoryId | 'all'>('all');
   const [autoFillCount, setAutoFillCount] = useState<number>(5);
@@ -334,19 +333,14 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
 
   const parsedPasteResult = aiParsedResult || localParsedResult;
 
-  const filteredVoices = useMemo(() => {
-    if (voiceFilter === 'all') return QUIZ_NARRATOR_VOICES;
-    return QUIZ_NARRATOR_VOICES.filter((v) => v.tier === voiceFilter);
-  }, [voiceFilter]);
+  const nonAiVoices = useMemo(
+    () => QUIZ_NARRATOR_VOICES.filter((v) => v.tier === 'free'),
+    []
+  );
 
-  const freeVoicesCount = useMemo(
-    () => QUIZ_NARRATOR_VOICES.filter((v) => v.tier === 'free').length,
-    []
-  );
-  const geminiVoicesCount = useMemo(
-    () => QUIZ_NARRATOR_VOICES.filter((v) => v.tier === 'gemini').length,
-    []
-  );
+  const filteredVoices = nonAiVoices;
+
+  const freeVoicesCount = nonAiVoices.length;
 
   const applyParsedResultToQuiz = (
     result: ParsedQuizTextResult,
@@ -357,44 +351,6 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     }
     const count = onApplyParsedQuestions?.(result.questions, mode) || 0;
     return { questionsCount: count, narrationCount: 0 };
-  };
-
-  const handleAnalyzeWithGemini = async () => {
-    const clean = pasteInputText.trim();
-    if (!clean) {
-      setAiParseError('Collez d’abord votre script ou vos questions dans la zone ci-dessus.');
-      return;
-    }
-    setIsAiParsing(true);
-    setAiParseError(null);
-    setAutoFillNotice(null);
-    try {
-      const res = await fetch('/api/quiz-parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: clean }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok || !data?.result) {
-        setAiParseError(
-          data?.error || 'Impossible d’analyser ce script avec Gemini IA.'
-        );
-        return;
-      }
-      const result = data.result as ParsedQuizTextResult;
-      setAiParsedResult(result);
-      const { questionsCount, narrationCount } = applyParsedResultToQuiz(result, 'replace');
-      if (questionsCount > 0) {
-        onJumpToQuestion?.(0);
-        setAutoFillNotice(
-          `Gemini IA : ${questionsCount} question${questionsCount > 1 ? 's' : ''} et ${narrationCount} bloc${narrationCount > 1 ? 's' : ''} narration (ouverture/avant/après/clôture) remplis automatiquement !`
-        );
-      }
-    } catch {
-      setAiParseError('Erreur réseau lors de la connexion à Gemini IA.');
-    } finally {
-      setIsAiParsing(false);
-    }
   };
 
   const blankQuestionsCount = useMemo(
@@ -519,7 +475,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
       <StudioCategoryBar
         id="autofill"
         title="Coller un script ou générer des questions automatiquement"
-        summary={`Texte libre (Gemini IA / local) ou ${totalBankAutoCount} questions prêtes`}
+        summary={`Texte structuré local ou ${totalBankAutoCount} questions prêtes`}
         icon={Zap}
         testId="studio-quiz-toggle-autofill-btn"
         isOpen={openCategory === 'autofill'}
@@ -709,11 +665,6 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                                 Titre : {parsedPasteResult.quizTitle}
                               </span>
                             )}
-                            {parsedPasteResult.source === 'gemini' && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#2563EB] text-white">
-                                Gemini IA
-                              </span>
-                            )}
                           </div>
                           {parsedPasteResult.unansweredCount > 0 && (
                             <span className="text-[10.5px] font-semibold text-[#8A6216]">
@@ -792,32 +743,14 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                         </div>
                       </>
                     ) : (
-                      <div className="text-[11px] font-semibold text-[#8A6216]">
-                        Format libre ou non structuré ? Cliquez sur « Analyser &amp; remplir (Gemini IA) » pour laisser Gemini reconnaître les questions, l’ouverture et les transitions automatiquement.
+                      <div className="text-[11px] font-semibold text-[#9ca3af]">
+                        Collez vos questions structurées (Question / A / B / C / D / Réponse) pour les répartir instantanément en local, sans IA.
                       </div>
                     )}
                   </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    data-testid="studio-quiz-paste-gemini-btn"
-                    disabled={isAiParsing || !pasteInputText.trim()}
-                    onClick={handleAnalyzeWithGemini}
-                    className="w-full sm:w-auto flex-1 min-w-[205px] h-9 px-3 rounded-full bg-[#2563EB] text-white hover:bg-[#1D4ED8] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shadow-sm transition-all"
-                  >
-                    {isAiParsing ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>
-                      {isAiParsing
-                        ? 'Analyse Gemini IA...'
-                        : 'Analyser & remplir (Gemini IA)'}
-                    </span>
-                  </button>
 
                   <button
                     type="button"
@@ -1063,7 +996,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Mic className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                 <span className="text-xs font-extrabold text-[#1F2421]">
-                  Voix Narration ({QUIZ_NARRATOR_VOICES.length} voix gratuites &amp; Gemini)
+                  Voix Narration ({QUIZ_NARRATOR_VOICES.length} voix disponibles)
                 </span>
               </div>
 
@@ -1124,7 +1057,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                           : 'text-[#4F5551] hover:text-[#1F2421]'
                       }`}
                     >
-                      Toutes ({QUIZ_NARRATOR_VOICES.length})
+                      Toutes ({freeVoicesCount})
                     </button>
                     <button
                       type="button"
@@ -1138,19 +1071,6 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                       }`}
                     >
                       100% Gratuit ({freeVoicesCount})
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="studio-quiz-voice-filter-gemini"
-                      aria-pressed={voiceFilter === 'gemini'}
-                      onClick={() => setVoiceFilter('gemini')}
-                      className={`h-6 px-2.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
-                        voiceFilter === 'gemini'
-                          ? 'studio-pill-mint'
-                          : 'text-[#4F5551] hover:text-[#1F2421]'
-                      }`}
-                    >
-                      Gemini IA ({geminiVoicesCount})
                     </button>
                   </div>
 

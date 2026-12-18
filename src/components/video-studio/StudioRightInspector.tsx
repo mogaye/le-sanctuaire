@@ -44,10 +44,13 @@ import {
 } from '../../utils/studioMediaLibrary';
 import {
   StudioSurahSelection,
+  VIDEO_FORMAT_PRESETS,
   VIDEO_TEMPLATE_PRESETS,
+  VideoFormatId,
   VideoTemplateId,
   normalizeVerseRange,
 } from '../../utils/mobileVideoStudioUtils';
+import type { StudioContentMode } from '../../utils/quizVideoUtils';
 import { VideoPlanSpec } from '../../utils/subscriptionPlans';
 import { QuizQuestionItem } from '../../data/islamicQuizBank';
 import { QuizCategoryId } from '../../data/islamicQuizBank';
@@ -224,6 +227,10 @@ interface StudioRightInspectorProps {
   monthlyLimitOrNull: number | null;
   isQuizMode: boolean;
   isVoiceNoteMode: boolean;
+  contentMode?: StudioContentMode;
+  onChangeContentMode?: (mode: StudioContentMode) => void;
+  formatId?: VideoFormatId;
+  onSelectFormat?: (id: VideoFormatId) => void;
   planRestrictionNotice: string | null;
   onDismissPlanNotice: () => void;
   onOpenAuth?: () => void;
@@ -497,11 +504,11 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
     <aside
       data-testid="studio-right-inspector"
       aria-label="Inspecteur du studio"
-      className="lg:w-[368px] xl:w-[388px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#CECBC2] bg-[#EAE8E1]/95 flex flex-col min-h-0 overflow-hidden"
+      className="w-full flex-1 bg-[#1e1f23] flex flex-col min-h-0 overflow-hidden"
     >
       {/* Basic/Advanced Tier Switcher (only shown on adjustable inspector panels) */}
       {(activeTab === 'adjustments' || activeTab === 'color' || activeTab === 'effects') && (
-        <div className="shrink-0 px-2.5 py-2 border-b border-[#D4D1C8] bg-[#E6E3DC]">
+        <div className="shrink-0 px-2.5 py-2 border-b border-[#2a2d34] bg-[#1a1b1f]">
           <div
             role="group"
             aria-label="Niveau des réglages"
@@ -541,7 +548,8 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
         data-testid="studio-settings-scroll"
         className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-3.5 py-3 space-y-4"
       >
-        {/* Account & Subscription Quota Strip */}
+        {/* Account & Subscription Quota Strip (hidden on Contenu to keep it frameless & minimal) */}
+        {activeTab !== 'content' && (
         <div
           data-testid="studio-subscription-strip"
           className={`rounded-2xl px-3 py-2 border flex items-center justify-between gap-2 ${
@@ -603,6 +611,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
             </button>
           ) : null}
         </div>
+        )}
 
         {planRestrictionNotice && (
           <div
@@ -640,6 +649,79 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
         {/* ==================== TAB: CONTENT ==================== */}
         {activeTab === 'content' && (
           <div className="space-y-4">
+            {/* Frameless Type & Format selector */}
+            <div className="space-y-3 pb-3 border-b border-[#2b2e35]/70">
+              {props.onChangeContentMode && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-medium text-[#8e95a2] shrink-0">
+                    Type
+                  </span>
+                  <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
+                    {(
+                      [
+                        { id: 'quran', label: 'Coran' },
+                        { id: 'voice_note', label: 'Vidéo libre' },
+                        { id: 'quiz', label: 'Quiz' },
+                      ] as const
+                    ).map((m) => {
+                      const active = (props.contentMode || (isQuizMode ? 'quiz' : isVoiceNoteMode ? 'voice_note' : 'quran')) === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          data-testid={`studio-content-mode-${m.id}`}
+                          onClick={() => props.onChangeContentMode?.(m.id)}
+                          className={`pb-0.5 text-[11.5px] cursor-pointer whitespace-nowrap border-b transition-colors ${
+                            active
+                              ? 'text-white font-semibold border-[#df5343]'
+                              : 'text-[#8e95a2] hover:text-[#e2e5eb] border-transparent font-medium'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {props.onSelectFormat && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-medium text-[#8e95a2] shrink-0">
+                    Format
+                  </span>
+                  <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
+                    {VIDEO_FORMAT_PRESETS.map((fmt) => {
+                      const active = props.formatId === fmt.id;
+                      const short =
+                        fmt.id === 'youtube_1080p'
+                          ? '16:9 HD'
+                          : fmt.id === 'youtube_720p'
+                          ? '16:9'
+                          : fmt.id === 'shorts_916'
+                          ? '9:16'
+                          : '1:1';
+                      return (
+                        <button
+                          key={fmt.id}
+                          type="button"
+                          data-testid={`studio-content-format-${fmt.id}`}
+                          onClick={() => props.onSelectFormat?.(fmt.id)}
+                          className={`pb-0.5 text-[11.5px] cursor-pointer whitespace-nowrap border-b transition-colors ${
+                            active
+                              ? 'text-white font-semibold border-[#df5343]'
+                              : 'text-[#8e95a2] hover:text-[#e2e5eb] border-transparent font-medium'
+                          }`}
+                        >
+                          {short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {isVoiceNoteMode ? (
               <VoiceNoteBuilderPanel
                 audioLibrary={props.voiceAudioLibrary}
@@ -717,11 +799,11 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                 onClearVoicePreviewError={props.onClearVoicePreviewError}
               />
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-0">
                 <StudioCategoryBar
                   id="quran_surahs"
-                  title="Choisir les sourates et les versets à réciter"
-                  summary={`${props.playlistSummaryLabel} • ${props.selectedSurahs.length} sourate(s)`}
+                  title="Sourates et versets"
+                  summary={props.playlistSummaryLabel}
                   icon={BookOpen}
                   isOpen={openCategory === 'quran_surahs'}
                   onToggle={() => toggleCategory('quran_surahs')}
@@ -731,30 +813,25 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                       type="button"
                       data-testid="studio-surah-picker-btn"
                       onClick={props.onOpenSurahPicker}
-                      className="flex-1 min-w-0 h-10 px-3 rounded-2xl studio-pill-raised flex items-center justify-between gap-2 cursor-pointer transition-all"
+                      className="flex-1 min-w-0 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer text-[#e6e9ef] hover:text-white transition-colors"
                     >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-lg studio-pill-mint flex items-center justify-center shrink-0">
-                          <Layers className="w-3.5 h-3.5 text-white" />
-                        </span>
-                        <span className="text-xs font-bold text-[#1F2421] truncate">
-                          {props.playlistSummaryLabel}
-                        </span>
+                      <span className="text-[12px] font-semibold truncate">
+                        {props.playlistSummaryLabel}
                       </span>
-                      <ChevronRight className="w-4 h-4 text-[#565C58] shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-[#8e95a2] shrink-0" />
                     </button>
                     {props.isLoadingVerses && (
-                      <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] shrink-0" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#df5343] shrink-0" />
                     )}
                   </div>
 
-                  {/* Preset Compilation Chips */}
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {/* Preset links (frameless) */}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] pb-1">
                     <button
                       type="button"
                       data-testid="studio-preset-3qul"
                       onClick={() => props.onApplySurahCompilation([112, 113, 114])}
-                      className="h-7 px-2.5 rounded-full studio-pill-raised font-semibold cursor-pointer"
+                      className="text-[#9aa2b1] hover:text-white font-medium cursor-pointer"
                     >
                       3 Qul
                     </button>
@@ -762,7 +839,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                       type="button"
                       data-testid="studio-preset-fatiha-ikhlas"
                       onClick={() => props.onApplySurahCompilation([1, 112])}
-                      className="h-7 px-2.5 rounded-full studio-pill-raised font-semibold cursor-pointer"
+                      className="text-[#9aa2b1] hover:text-white font-medium cursor-pointer"
                     >
                       Fatiha + Ikhlas
                     </button>
@@ -773,14 +850,14 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                         const nums = props.selectedSurahs.map((s) => s.surahNumber);
                         props.onApplySurahCompilation(nums);
                       }}
-                      className={`h-7 px-2.5 rounded-full font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                      className={`font-medium cursor-pointer inline-flex items-center gap-1 ${
                         props.selectedSurahs.every(
                           (s) =>
                             s.startAyah === 1 &&
                             s.endAyah === getSurahMetaLocal(s.surahNumber).numberOfAyahs
                         )
-                          ? 'studio-pill-mint'
-                          : 'studio-pill-raised'
+                          ? 'text-white'
+                          : 'text-[#9aa2b1] hover:text-white'
                       }`}
                     >
                       <span>Toute</span>
@@ -793,7 +870,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                   {/* Playlist */}
                   <div
                     data-testid="studio-playlist-list"
-                    className="divide-y divide-[#D4D1C8] border-t border-[#D4D1C8]"
+                    className="divide-y divide-[#2b2e35]/70"
                   >
                     {props.selectedSurahs.map((sel, index) => {
                       const meta = getSurahMetaLocal(sel.surahNumber);
@@ -951,17 +1028,17 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
 
                 <StudioCategoryBar
                   id="quran_reciter"
-                  title="Choisir la voix du récitateur du Coran"
-                  summary={`Récitateur actif : ${props.selectedReciter.name}`}
+                  title="Récitateur"
+                  summary={props.selectedReciter.name}
                   icon={Headphones}
                   isOpen={openCategory === 'quran_reciter'}
                   onToggle={() => toggleCategory('quran_reciter')}
                 >
                   <section
                     data-testid="studio-reciter-section"
-                    className="space-y-2"
+                    className="space-y-0"
                   >
-                    <div className="divide-y divide-[#D4D1C8] rounded-2xl studio-input-inset px-1.5 py-1 max-h-[215px] overflow-y-auto no-scrollbar">
+                    <div className="divide-y divide-[#2b2e35]/60 max-h-[240px] overflow-y-auto no-scrollbar">
                       {RECITERS.map((r) => {
                         const active = r.id === props.reciterId;
                         return (
@@ -970,26 +1047,22 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                             type="button"
                             data-testid={`studio-reciter-${r.id}`}
                             onClick={() => props.onSelectReciter(r)}
-                            className={`w-full py-2 px-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-all rounded-xl my-0.5 ${
+                            className={`w-full py-2 px-1 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                               active
-                                ? 'studio-pill-mint'
-                                : 'text-[#1F2421] hover:bg-white/75'
+                                ? 'text-white'
+                                : 'text-[#b4bac6] hover:text-white'
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{r.name}</div>
-                              <div
-                                className={`text-[10px] truncate ${
-                                  active ? 'text-white/85' : 'text-[#565C58]'
-                                }`}
-                              >
+                              <div className={`text-[12px] truncate ${active ? 'font-semibold' : 'font-normal'}`}>
+                                {r.name}
+                              </div>
+                              <div className="text-[10px] text-[#7e8593] truncate">
                                 {r.style}
                               </div>
                             </div>
                             {active && (
-                              <span className="w-5 h-5 rounded-full bg-white/90 flex items-center justify-center shrink-0">
-                                <Check className="w-3 h-3 text-[#1D4ED8] stroke-[2.75]" />
-                              </span>
+                              <Check className="w-3.5 h-3.5 text-[#df5343] shrink-0" />
                             )}
                           </button>
                         );
@@ -2210,7 +2283,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
 
         {/* ==================== TAB: EFFECTS ==================== */}
         {activeTab === 'effects' && (
-          <div className="space-y-2.5">
+          <div className="space-y-0">
             {isVoiceNoteMode && (
               <VoiceNoteDesignPanel
                 config={props.voiceNoteConfig}
@@ -2634,33 +2707,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    data-testid="studio-logo-upload-btn"
-                    disabled={props.isSavingLogo}
-                    onClick={props.onTriggerLogoUpload}
-                    className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                      planRules.allowCustomLogo
-                        ? 'studio-pill-mint'
-                        : 'studio-pill-raised text-[#8A5A19]'
-                    }`}
-                  >
-                    {props.isSavingLogo ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : !planRules.allowCustomLogo ? (
-                      <Lock className="w-3 h-3" />
-                    ) : (
-                      <Upload className="w-3 h-3" />
-                    )}
-                    <span>
-                      {!planRules.allowCustomLogo
-                        ? 'Basique+'
-                        : props.customLogoUrl
-                        ? 'Changer'
-                        : 'Ajouter'}
-                    </span>
-                  </button>
-                  {props.customLogoUrl && planRules.allowCustomLogo && (
+                  {props.customLogoUrl && planRules.allowCustomLogo ? (
                     <button
                       type="button"
                       data-testid="studio-logo-remove-btn"
@@ -2669,6 +2716,10 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
+                  ) : (
+                    <span className="text-[9.5px] text-[#8e95a2]">
+                      Via Le Sanctuaire
+                    </span>
                   )}
                 </div>
               </div>
@@ -2894,7 +2945,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                           props.scriptSyncStatus?.phase === 'syncing_vad'
                         }
                         onClick={() =>
-                          void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'ai')
+                          void props.onSyncScriptToSubtitles?.(inspectorScriptDraft, 'auto')
                         }
                         className="flex-1 h-8 px-2.5 rounded-xl studio-pill-mint text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
@@ -2907,11 +2958,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = (props)
                         ) : (
                           <>
                             <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {props.hasCachedAiWords
-                                ? 'Caler mot à mot (Instantané)'
-                                : 'Caler mot à mot (IA)'}
-                            </span>
+                            <span>Synchroniser sur l’audio</span>
                           </>
                         )}
                       </button>

@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   Copy,
   Film,
+  Flag,
   Image as ImageIcon,
   MessageSquareQuote,
   Music,
@@ -54,6 +55,10 @@ import {
   normalizeVoiceEffectSegments,
   resolveEffectiveVoicePitchSemitones,
 } from '../../utils/studioVoiceEffects';
+import {
+  StudioDaVinciOverviewTimeline,
+  type TimelineMarkerItem,
+} from './StudioDaVinciOverviewTimeline';
 
 export interface StudioOptionalTimelineTracks {
   textOverlay: boolean;
@@ -133,6 +138,9 @@ interface StudioBottomTimelineDockProps {
   activeColorPresetLabel: string;
   activeBgAnimationLabel: string | null;
   onJumpToFx: () => void;
+  markers?: TimelineMarkerItem[];
+  onAddMarker?: (timeSec: number) => void;
+  onRemoveMarker?: (id: string) => void;
 }
 
 interface ClipDragState {
@@ -196,6 +204,9 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   activeColorPresetLabel,
   activeBgAnimationLabel,
   onJumpToFx,
+  markers = [],
+  onAddMarker,
+  onRemoveMarker,
 }) => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1);
@@ -470,96 +481,32 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     <section
       data-testid="studio-bottom-dock"
       aria-label="Timeline multipiste"
-      className="relative shrink-0 border-t border-[#CECBC2] bg-[#E5E2DA]/95 flex flex-col overflow-visible"
+      className="relative shrink-0 border-t border-[#141518] bg-[#1e1f24] flex flex-col overflow-visible"
     >
-      {/* Timeline Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#D8D5CD] bg-[#EAE8E1]">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-bold text-[#1D4ED8] inline-flex items-center gap-1">
-            <Film className="w-3.5 h-3.5" />
-            <span>Timeline</span>
-          </span>
-          <span className="text-[10.5px] font-mono text-[#565C58] tabular-nums">
+      {/* Ultra-simple timeline header: Timeline + '+' + 1x 2x 4x zoom */}
+      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-[#16171b] bg-[#24252a] h-[30px]">
+        <div className="flex items-center gap-2.5">
+          <span className="text-[11px] font-medium text-[#d8dce3]">Timeline</span>
+          <span className="text-[10.5px] font-mono text-[#8f95a2] tabular-nums">
             {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(totalDur)}
-          </span>
-          <span className="hidden sm:inline text-[10px] font-semibold text-[#6D736E] tabular-nums">
-            • {timeline.segments.length} scène{timeline.segments.length > 1 ? 's' : ''} •{' '}
-            {activeTrackCount} pistes
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {onAddTextOverlay && (
-            <button
-              type="button"
-              data-testid="studio-quick-add-text-overlay-btn"
-              onClick={() => {
-                setTimelineCollapsed(false);
-                onAddTextOverlay('Votre texte ici', { startInlineEdit: true });
-              }}
-              className="h-6 px-2.5 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Type className="w-3 h-3 shrink-0" />
-              <span>+ Texte</span>
-            </button>
-          )}
-
-          {onTriggerImportImageOverlay && (
-            <button
-              type="button"
-              data-testid="studio-quick-add-image-overlay-btn"
-              onClick={() => {
-                setTimelineCollapsed(false);
-                onTriggerImportImageOverlay();
-              }}
-              className="h-6 px-2.5 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <ImageIcon className="w-3 h-3 shrink-0" />
-              <span>+ Image</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            data-testid="studio-quick-open-sfx-btn"
-            onClick={() => {
-              setTimelineCollapsed(false);
-              onOpenAudioLibrary(
-                activeClipInfo?.track.id || extraAudioTracks[0]?.id || undefined
-              );
-            }}
-            className="h-6 px-2.5 rounded-full bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#F59E0B]/45 text-[#92400E] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <Bell className="w-3 h-3 shrink-0" />
-            <span>+ Audio / SFX</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="studio-quick-add-audio-track-btn"
-            onClick={() => {
-              setTimelineCollapsed(false);
-              onAddExtraAudioTrack('rain_soft', { empty: true });
-            }}
-            className="h-6 px-2.5 rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <Music className="w-3 h-3 shrink-0" />
-            <span>+ Piste</span>
-          </button>
-
+        <div className="flex items-center gap-2">
           <div className="relative">
             <button
               type="button"
               data-testid="studio-timeline-add-track-btn"
+              aria-label="Ajouter une piste"
+              title="Ajouter une piste"
               aria-expanded={addTrackMenuOpen}
               onClick={() => {
                 setTimelineCollapsed(false);
                 setAddTrackMenuOpen((v) => !v);
               }}
-              className="h-6 px-2.5 rounded-full studio-pill-mint text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="w-6 h-6 rounded text-[#c8ccd6] hover:text-white hover:bg-[#31333b] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <Plus className="w-3 h-3 shrink-0" />
-              <span>Options</span>
+              <Plus className="w-3.5 h-3.5" />
             </button>
 
             {addTrackMenuOpen && (
@@ -685,16 +632,16 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             )}
           </div>
 
-          <div className="flex items-center gap-0.5 p-0.5 rounded-lg studio-well-inset text-[10px] font-mono font-bold">
+          <div className="flex items-center gap-1 pl-2 border-l border-[#343740] text-[10px] font-mono">
             {([1, 2, 4] as const).map((z) => (
               <button
                 key={z}
                 type="button"
                 onClick={() => setTimelineZoom(z)}
-                className={`h-5 px-1.5 rounded cursor-pointer tabular-nums ${
+                className={`h-5 px-1.5 rounded cursor-pointer tabular-nums transition-colors ${
                   timelineZoom === z
-                    ? 'studio-pill-mint'
-                    : 'text-[#565C58] hover:text-[#1F2421]'
+                    ? 'text-[#f3f5f8] bg-[#343740]'
+                    : 'text-[#818794] hover:text-white'
                 }`}
               >
                 {z}×
@@ -706,7 +653,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             type="button"
             onClick={() => setTimelineCollapsed((v) => !v)}
             aria-label={timelineCollapsed ? 'Déplier la timeline' : 'Replier la timeline'}
-            className="w-6 h-6 rounded-md studio-pill-raised flex items-center justify-center text-[#4F5551] cursor-pointer"
+            className="w-6 h-6 rounded flex items-center justify-center text-[#8e94a1] hover:text-white cursor-pointer transition-colors"
           >
             {timelineCollapsed ? (
               <ChevronUp className="w-3.5 h-3.5" />
@@ -720,10 +667,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       {/* Multi-Track Body */}
       {!timelineCollapsed && (
         <>
-          <div className="flex max-h-[240px] overflow-y-auto overflow-x-auto no-scrollbar">
+          <div className="flex max-h-[210px] overflow-y-auto overflow-x-auto no-scrollbar bg-[#141518]">
             {/* Track Labels Column */}
-            <div className="w-[136px] sm:w-[164px] shrink-0 border-r border-[#D4D1C8] bg-[#EAE8E1] flex flex-col text-[10px] font-bold text-[#4F5551]">
-              <div className="h-5 px-2 flex items-center border-b border-[#DCD9D0] text-[9.5px] text-[#6D736E] font-mono shrink-0">
+            <div className="w-[126px] sm:w-[148px] shrink-0 border-r border-[#0d0e10] bg-[#1e1f24] flex flex-col text-[10px] font-semibold text-[#b8bec9]">
+              <div className="h-5 px-2 flex items-center border-b border-[#252830] bg-[#18191d] text-[9px] text-[#7a808d] font-mono shrink-0">
                 TIMECODE
               </div>
 
@@ -769,58 +716,51 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
               )}
 
-              <div
-                data-testid="studio-text-overlays-label"
-                className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#DCD9D0] bg-[#EFF6FF]/45 shrink-0"
-              >
-                <span className="truncate text-[#1E3A8A]">Textes</span>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[9px] font-mono text-[#1D4ED8] tabular-nums">
-                    {textOverlays.length}
-                  </span>
-                  {onAddTextOverlay && (
-                    <button
-                      type="button"
-                      title="Ajouter un texte sur la vidéo"
-                      aria-label="Ajouter un texte"
-                      onClick={() => onAddTextOverlay('Votre texte ici', { startInlineEdit: true })}
-                      className="w-5 h-5 rounded hover:bg-white text-[#1D4ED8] flex items-center justify-center cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                  )}
+              {textOverlays.length > 0 && (
+                <div
+                  data-testid="studio-text-overlays-label"
+                  className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#252830] bg-[#1f2228] shrink-0"
+                >
+                  <span className="truncate text-[#cfc5a1]">Textes</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-[9px] font-mono text-[#a8aeb9] tabular-nums">
+                      {textOverlays.length}
+                    </span>
+                    {onAddTextOverlay && (
+                      <button
+                        type="button"
+                        title="Ajouter un texte"
+                        aria-label="Ajouter un texte"
+                        onClick={() => onAddTextOverlay('Votre texte ici', { startInlineEdit: true })}
+                        className="w-5 h-5 rounded hover:bg-[#2d3038] text-[#cfc5a1] flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div
-                data-testid="studio-image-overlays-label"
-                className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#DCD9D0] bg-[#EFF6FF]/45 shrink-0"
-              >
-                <span className="truncate text-[#1E3A8A]">Images libres</span>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[9px] font-mono text-[#1D4ED8] tabular-nums">
+              {imageOverlays.length > 0 && (
+                <div
+                  data-testid="studio-image-overlays-label"
+                  className="h-8 px-2 flex items-center justify-between gap-1 border-b border-[#252830] bg-[#1f2228] shrink-0"
+                >
+                  <span className="truncate text-[#92c938]">Images</span>
+                  <span className="text-[9px] font-mono text-[#a8aeb9] tabular-nums shrink-0">
                     {imageOverlays.length}
                   </span>
-                  {onTriggerImportImageOverlay && (
-                    <button
-                      type="button"
-                      title="Importer une image libre sur la vidéo"
-                      aria-label="Importer une image libre"
-                      onClick={onTriggerImportImageOverlay}
-                      className="w-5 h-5 rounded hover:bg-white text-[#1D4ED8] flex items-center justify-center cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                  )}
                 </div>
-              </div>
+              )}
 
-              <div className="h-7 px-2 flex items-center justify-between border-b border-[#DCD9D0] shrink-0">
-                <span className="truncate">V2 Sous-titres</span>
-                <span className="text-[9px] font-mono text-[#1D4ED8] tabular-nums">
-                  {subtitleCues.length}
-                </span>
-              </div>
+              {subtitleCues.length > 0 && (
+                <div className="h-7 px-2 flex items-center justify-between border-b border-[#252830] shrink-0">
+                  <span className="truncate text-[#c084fc]">Sous-titres</span>
+                  <span className="text-[9px] font-mono text-[#a8aeb9] tabular-nums">
+                    {subtitleCues.length}
+                  </span>
+                </div>
+              )}
 
               <div className="h-8 px-2 flex items-center justify-between border-b border-[#DCD9D0] shrink-0">
                 <span className="truncate">V1 Scènes</span>
@@ -857,16 +797,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       className="w-5 h-5 rounded hover:bg-white text-[#D97706] flex items-center justify-center cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`studio-audio-import-btn-${track.id}`}
-                      title="Importer un son (MP3, WAV, M4A, MP4) sur cette piste"
-                      aria-label={`Importer un son sur A${idx + 2}`}
-                      onClick={() => onImportAudioForTrack(track.id, simTimeSec)}
-                      className="w-5 h-5 rounded hover:bg-white text-[#1D4ED8] flex items-center justify-center cursor-pointer"
-                    >
-                      <Upload className="w-3 h-3" />
                     </button>
                     <button
                       type="button"
@@ -910,7 +840,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 style={{ width: `${timelineZoom * 100}%`, minWidth: '100%' }}
               >
                 {/* Ruler Row */}
-                <div className="relative h-5 border-b border-[#DCD9D0] bg-[#EFECE5] text-[9px] font-mono text-[#6D736E] tabular-nums">
+                <div className="relative h-5 border-b border-[#252830] bg-[#18191d] text-[9px] font-mono text-[#7a808d] tabular-nums">
                   {rulerTicks.map((tick, idx) => (
                     <span
                       key={idx}
@@ -987,10 +917,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   </div>
                 )}
 
-                {/* Track: Multi-Clip Timed Text Overlays */}
+                {/* Track: Multi-Clip Timed Text Overlays (only shown once at least one text clip exists) */}
+                {textOverlays.length > 0 && (
                 <div
                   data-testid="studio-text-overlays-lane"
-                  className="relative h-8 border-b border-[#DCD9D0] bg-[#EFF6FF]/35"
+                  className="relative h-8 border-b border-[#252830] bg-[#17181c]"
                 >
                   {textOverlays.length === 0 ? (
                     <div
@@ -1032,39 +963,43 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             txt.startSec + txt.durationSec
                           ).toFixed(1)}s) • Glisser pour déplacer`}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                          className={`group absolute top-1 bottom-1 rounded-md border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                          className={`group absolute top-0.5 bottom-0.5 rounded-[2px] border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
                             isSel
-                              ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-[#93C5FD] z-10 shadow-sm'
-                              : 'bg-[#DBEAFE] text-[#1E3A8A] border-[#93C5FD] hover:border-[#2563EB]'
+                              ? 'bg-[#dcd2ad] text-[#17150f] border-[#e04f3e] ring-1 ring-[#e04f3e] z-10'
+                              : 'bg-[#cfc5a1] text-[#1a1812] border-[#b7ad88] hover:border-[#efe6c6]'
                           }`}
                         >
                           <div
                             onPointerDown={(ev) => startTextOverlayDrag(ev, 'resize_left', txt)}
                             title="Ajuster le début"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/15 hover:bg-[#e04f3e]"
                           />
                           <div className="flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
-                            <Type className="w-3 h-3 shrink-0 opacity-80" />
-                            <span className="text-[9px] font-bold truncate">{previewText}</span>
-                            <span className="ml-auto text-[8px] font-mono tabular-nums opacity-80 shrink-0 hidden sm:inline">
+                            <span className="px-1 py-0.5 rounded-[1.5px] bg-[#1b1a16]/85 text-[#f3ebd0] text-[7.5px] font-bold leading-none shrink-0">
+                              T
+                            </span>
+                            <span className="text-[9.5px] font-bold truncate">{previewText}</span>
+                            <span className="ml-auto text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline">
                               {txt.durationSec.toFixed(1)}s
                             </span>
                           </div>
                           <div
                             onPointerDown={(ev) => startTextOverlayDrag(ev, 'resize_right', txt)}
                             title="Modifier la durée"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/15 hover:bg-[#e04f3e]"
                           />
                         </div>
                       );
                     })
                   )}
                 </div>
+                )}
 
-                {/* Track: Free Image Overlays */}
+                {/* Track: Free Image Overlays (only shown once at least one image overlay exists) */}
+                {imageOverlays.length > 0 && (
                 <div
                   data-testid="studio-image-overlays-lane"
-                  className="relative h-8 border-b border-[#DCD9D0] bg-[#EFF6FF]/35"
+                  className="relative h-8 border-b border-[#252830] bg-[#17181c]"
                 >
                   {imageOverlays.length === 0 ? (
                     <div
@@ -1114,41 +1049,43 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             ov.startSec + ov.durationSec
                           ).toFixed(1)}s) • Glisser pour déplacer`}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                          className={`group absolute top-1 bottom-1 rounded-md border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                          className={`group absolute top-0.5 bottom-0.5 rounded-[2px] border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
                             isSel
-                              ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-[#93C5FD] z-10 shadow-sm'
-                              : 'bg-[#E0E7FF] text-[#1E3A8A] border-[#93C5FD] hover:border-[#2563EB]'
+                              ? 'bg-[#4f6e27] text-white border-[#e04f3e] ring-1 ring-[#e04f3e] z-10'
+                              : 'bg-[#31421d] text-[#d9f2b3] border-[#92c938]/80 hover:border-[#92c938]'
                           }`}
                         >
                           <div
                             onPointerDown={(ev) => startImageOverlayDrag(ev, 'resize_left', ov)}
                             title="Ajuster le début"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/20 hover:bg-[#e04f3e]"
                           />
                           <div className="flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
                             <img
                               src={ov.url}
                               alt=""
-                              className="w-4 h-4 rounded-sm object-cover shrink-0 bg-black/10"
+                              className="w-4 h-4 rounded-[1px] object-cover shrink-0 bg-black/30"
                             />
-                            <span className="text-[9px] font-bold truncate">{ov.label}</span>
-                            <span className="ml-auto text-[8px] font-mono tabular-nums opacity-80 shrink-0 hidden sm:inline">
+                            <span className="text-[9px] font-semibold truncate">{ov.label}</span>
+                            <span className="ml-auto text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline">
                               {ov.durationSec.toFixed(1)}s
                             </span>
                           </div>
                           <div
                             onPointerDown={(ev) => startImageOverlayDrag(ev, 'resize_right', ov)}
                             title="Modifier la durée"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/10 hover:bg-[#1D4ED8]/70"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/20 hover:bg-[#e04f3e]"
                           />
                         </div>
                       );
                     })
                   )}
                 </div>
+                )}
 
-                {/* Track V2: Subtitles */}
-                <div className="relative h-7 border-b border-[#DCD9D0] bg-[#F5F3EE]">
+                {/* Track V2: Subtitles (only shown once subtitles exist) */}
+                {subtitleCues.length > 0 && (
+                <div className="relative h-7 border-b border-[#252830] bg-[#16171b]">
                   {subtitleCues.length === 0 ? (
                     <button
                       type="button"
@@ -1156,7 +1093,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         ev.stopPropagation();
                         onOpenSubtitleDrawer();
                       }}
-                      className="absolute inset-y-0.5 left-1.5 px-2 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[9.5px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                      className="absolute inset-y-0.5 left-1.5 px-2 rounded-[2px] bg-[#26232e] border border-[#6e5285] text-[9.5px] font-semibold text-[#d8c4eb] hover:bg-[#322c3d] cursor-pointer"
                     >
                       + Ajouter des sous-titres
                     </button>
@@ -1178,10 +1115,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             onSeek(cue.startSec + 0.02);
                           }}
                           title={cue.text}
-                          className={`absolute top-0.5 bottom-0.5 rounded px-1 text-[9px] font-semibold truncate text-left cursor-pointer border ${
+                          className={`absolute top-0.5 bottom-0.5 rounded-[2px] px-1 text-[9px] font-semibold truncate text-left cursor-pointer border ${
                             active
-                              ? 'bg-[#2563EB] border-[#1D4ED8] text-white z-10'
-                              : 'bg-[#DBEAFE] border-[#93C5FD] text-[#1E3A8A]'
+                              ? 'bg-[#8155a3] border-[#e04f3e] text-white z-10'
+                              : 'bg-[#362842] border-[#a976c3]/80 text-[#e7d6f5]'
                           }`}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                         >
@@ -1191,9 +1128,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     })
                   )}
                 </div>
+                )}
 
-                {/* Track V1: Scenes / Verses */}
-                <div className="relative h-8 border-b border-[#DCD9D0] bg-[#EEECE4]">
+                {/* Track V1: Scenes / Verses (DaVinci steel-blue clip framing) */}
+                <div className="relative h-9 border-b border-[#252830] bg-[#141518]">
                   {timeline.segments.map((seg, idx) => {
                     const leftPct = (seg.startSec / totalDur) * 100;
                     const widthPct = Math.max(
@@ -1211,10 +1149,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           onSeek(seg.startSec + 0.05);
                         }}
                         title={`Scène ${idx + 1} (${formatTimeMMSS(seg.startSec)})`}
-                        className={`absolute top-0.5 bottom-0.5 rounded-md px-1.5 text-[10px] font-bold truncate text-left cursor-pointer border transition-colors ${
+                        className={`absolute top-0.5 bottom-0.5 rounded-[2px] px-1.5 text-[9.5px] font-mono font-semibold truncate text-left cursor-pointer border transition-colors ${
                           active
-                            ? 'bg-[#2563EB] border-[#1D4ED8] text-white shadow-sm'
-                            : 'bg-white/90 border-[#C8C5BC] text-[#1F2421] hover:border-[#3B82F6]'
+                            ? 'bg-[#2a4563] border-[#e04f3e] text-white z-10'
+                            : 'bg-[#202d3d] border-[#4c88c4] text-[#d3e4f5] hover:border-[#7fb2e5]'
                         }`}
                         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                       >
@@ -1228,8 +1166,8 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   })}
                 </div>
 
-                {/* Track A1: Main Audio Waveform */}
-                <div className="relative h-8 border-b border-[#DCD9D0] bg-[#F3F1EB] flex items-center px-0.5 gap-[1.5px]">
+                {/* Track A1: Main Audio Waveform (Emerald green DaVinci ribbon) */}
+                <div className="relative h-8 border-b border-[#252830] bg-[#131917] flex items-center px-0.5 gap-[1.5px]">
                   {effectivePeaks.map((amp, i) => {
                     const barPct = ((i + 0.5) / effectivePeaks.length) * 100;
                     const passed = barPct <= playheadPct;
@@ -1237,11 +1175,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       <span
                         key={i}
                         aria-hidden="true"
-                        className={`flex-1 rounded-full transition-colors ${
-                          passed ? 'bg-[#2563EB]' : 'bg-[#93C5FD]/80'
+                        className={`flex-1 rounded-[1px] transition-colors ${
+                          passed ? 'bg-[#4fd16e]' : 'bg-[#3b8f50]/80'
                         }`}
                         style={{
-                          height: `${Math.max(16, Math.min(92, Math.round(amp * 92)))}%`,
+                          height: `${Math.max(14, Math.min(92, Math.round(amp * 92)))}%`,
                         }}
                       />
                     );
@@ -1271,14 +1209,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           >
                             <Bell className="w-3 h-3" />
                             <span>+ Bibliothèque Audio &amp; SFX</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onImportAudioForTrack(track.id, simTimeSec)}
-                            className="h-7 px-2.5 rounded-lg bg-white hover:bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[9.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Upload className="w-3 h-3" />
-                            <span>+ Importer fichier audio</span>
                           </button>
                         </div>
                       ) : (
@@ -1396,13 +1326,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   );
                 })}
 
-                {/* Blue Playhead */}
+                {/* Red DaVinci Playhead */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-[2px] bg-[#2563EB]"
+                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-[1.5px] bg-[#e04f3e] dv-gpu"
                   style={{ left: `${playheadPct}%` }}
                 >
-                  <span className="absolute -top-0.5 -left-[4px] w-2.5 h-2.5 rounded-full bg-[#2563EB] ring-2 ring-white shadow" />
+                  <span className="absolute top-0 -left-[4.5px] w-[10px] h-[8px] bg-[#e04f3e] [clip-path:polygon(0_0,100%_0,50%_100%)]" />
                 </div>
               </div>
             </div>

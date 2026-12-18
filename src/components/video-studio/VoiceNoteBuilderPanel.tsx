@@ -295,50 +295,38 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
   };
 
   return (
-    <div className="space-y-2.5" data-testid="voice-note-builder-panel">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.webm,.flac,.amr,.3gp,.mp4,.mov,.m4v,.mkv"
-        data-testid="voice-note-audio-file-input"
-        onChange={handleFileChange}
-        className="hidden"
-      />
-
-      {/* 1. Audio Source (Phone or Quran) */}
+    <div className="space-y-0" data-testid="voice-note-builder-panel">
+      {/* 1. Audio Source (Library or Quran) */}
       <StudioCategoryBar
         id="audio_source"
-        title="Choisir ou importer l’audio de la vidéo"
+        title="Audio"
         summary={
           !isQuranSource
             ? audioLibrary.length > 0
-              ? `Audio téléphone · ${audioLibrary.length} fichier${audioLibrary.length > 1 ? 's' : ''}`
-              : 'Importer un fichier audio ou une vidéo sonore'
-            : `Récitation du Coran · ${playlistSummaryLabel}`
+              ? `${audioLibrary.length} audio${audioLibrary.length > 1 ? 's' : ''}`
+              : 'Via Le Sanctuaire'
+            : `Coran · ${playlistSummaryLabel}`
         }
         icon={AudioLines}
         isOpen={openCategory === 'audio_source'}
         onToggle={() => toggleCategory('audio_source')}
       >
-        <div className="space-y-2">
-          <div className="text-xs font-bold text-[#1F2421]">Source audio de la Note</div>
-          <div
-            role="tablist"
-            aria-label="Source audio"
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-full studio-well-inset text-xs font-semibold"
-          >
+        <div className="flex items-center justify-between gap-3 pb-2 border-b border-[#2b2e35]/60">
+          <span className="text-[11px] font-medium text-[#8e95a2] shrink-0">Source</span>
+          <div role="tablist" aria-label="Source audio" className="flex items-center gap-3">
             <button
               type="button"
               role="tab"
               aria-selected={!isQuranSource}
               data-testid="voice-note-source-phone"
               onClick={() => onChangeConfig({ audioSource: 'phone' })}
-              className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate ${
-                !isQuranSource ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
+              className={`pb-0.5 text-[11.5px] cursor-pointer whitespace-nowrap border-b transition-colors ${
+                !isQuranSource
+                  ? 'text-white font-semibold border-[#df5343]'
+                  : 'text-[#8e95a2] hover:text-[#e2e5eb] border-transparent font-medium'
               }`}
             >
-              <AudioLines className="w-3.5 h-3.5 shrink-0" />
-              <span>Audio téléphone</span>
+              Audio importé
             </button>
             <button
               type="button"
@@ -346,54 +334,30 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
               aria-selected={isQuranSource}
               data-testid="voice-note-source-quran"
               onClick={() => onChangeConfig({ audioSource: 'quran' })}
-              className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate ${
-                isQuranSource ? 'studio-pill-mint' : 'text-[#4F5551] hover:text-[#1F2421]'
+              className={`pb-0.5 text-[11.5px] cursor-pointer whitespace-nowrap border-b transition-colors ${
+                isQuranSource
+                  ? 'text-white font-semibold border-[#df5343]'
+                  : 'text-[#8e95a2] hover:text-[#e2e5eb] border-transparent font-medium'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>Coran (Récitation)</span>
+              Coran
             </button>
           </div>
         </div>
 
-        {/* SOURCE 1: PHONE AUDIO IMPORT */}
+        {/* SOURCE 1: EXISTING AUDIO LIBRARY (import is centralized in Le Sanctuaire) */}
         {!isQuranSource && (
-          <section className="space-y-3 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#1F2421]">
-                <AudioLines className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-                <span>Audio depuis votre téléphone</span>
-              </div>
-              {audioLibrary.length > 0 && (
-                <span className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums">
-                  {audioLibrary.length} audio{audioLibrary.length > 1 ? 's' : ''}
-                </span>
-              )}
-            </div>
-
-          <button
-            type="button"
-            data-testid="voice-note-import-audio-btn"
-            disabled={isImportingAudio}
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full h-12 px-4 rounded-2xl studio-pill-mint flex items-center justify-center gap-2.5 text-xs sm:text-sm font-bold cursor-pointer transition-all disabled:opacity-60"
-          >
-            {isImportingAudio ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                <span>Chargement de l’audio...</span>
-              </>
+          <section className="space-y-2 pt-1">
+            {audioLibrary.length === 0 ? (
+              <p className="text-[11px] text-[#8e95a2] py-1">
+                Ajoutez un fichier audio depuis la barre <strong className="text-[#e2e5eb]">Audio</strong> en haut de <strong className="text-[#e2e5eb]">Le Sanctuaire</strong>.
+              </p>
             ) : (
-              <>
-                <Upload className="w-4 h-4 shrink-0" />
-                <span>
-                  {audioLibrary.length > 0
-                    ? 'Importer un autre audio / vidéo (MP3, M4A, MP4...)'
-                    : 'Importer un audio ou une vidéo'}
-                </span>
-              </>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[#9aa2b1]">
+                <span>Audios disponibles</span>
+                <span className="font-mono tabular-nums">{audioLibrary.length}</span>
+              </div>
             )}
-          </button>
 
           {audioImportError && (
             <div className="rounded-2xl px-3.5 py-2.5 bg-[#FCE8E6] border border-[#DC2626]/25 text-[#991B1B] text-xs flex items-center justify-between gap-2">
@@ -409,11 +373,11 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
           )}
 
           {audioLibrary.length === 0 ? (
-            <div className="rounded-2xl studio-input-inset px-3.5 py-3 text-[11.5px] text-[#565C58] leading-relaxed">
-              Sélectionnez un fichier audio ou mémo vocal sur votre téléphone : il se charge instantanément avec son onde animée.
-            </div>
+            <p className="text-[11px] text-[#7e8593] py-1 leading-relaxed">
+              Aucun audio importé.
+            </p>
           ) : (
-            <div className="space-y-2">
+            <div className="divide-y divide-[#2b2e35]/60">
               {audioLibrary.map((item) => {
                 const isActive = item.id === activeAudioId;
                 const miniPeaks = resampleWaveformPeaks(item.peaks, 26);
@@ -421,10 +385,8 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                   <div
                     key={item.id}
                     data-testid={`voice-note-audio-item-${item.id}`}
-                    className={`rounded-2xl p-2.5 flex items-center gap-2.5 transition-all border ${
-                      isActive
-                        ? 'bg-[#EFF6FF] border-[#2563EB]/35 shadow-sm'
-                        : 'bg-[#F4F2EC] border-[#CECBC2] hover:bg-white/80'
+                    className={`py-2 px-1 flex items-center gap-2.5 transition-colors ${
+                      isActive ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'
                     }`}
                   >
                     <button
@@ -716,7 +678,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       {!isQuranSource && (
         <StudioCategoryBar
           id="voice_effect"
-          title={`Modèle de voix & Effets (${VOICE_EFFECT_PRESETS.length})`}
+          title="Voix et effets"
           summary={`${activeVoicePreset.label}${
             effectivePitchSt !== 0
               ? ` • ${effectivePitchSt > 0 ? '+' : ''}${effectivePitchSt} st`
@@ -848,17 +810,17 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1">
+              <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1.5 border-b border-[#2b2e35]/70">
                 {VOICE_EFFECT_CATEGORIES.map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
                     data-testid={`voice-note-fx-cat-${cat.id}`}
                     onClick={() => setVoiceFxCategory(cat.id)}
-                    className={`h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-all ${
+                    className={`pb-0.5 text-[10.5px] cursor-pointer whitespace-nowrap shrink-0 border-b transition-colors ${
                       voiceFxCategory === cat.id
-                        ? 'studio-pill-mint'
-                        : 'bg-white/75 text-[#4F5551] ring-1 ring-[#D4D1C8] hover:bg-white'
+                        ? 'text-white font-semibold border-[#df5343]'
+                        : 'text-[#8e95a2] hover:text-[#e2e5eb] border-transparent font-medium'
                     }`}
                   >
                     {cat.label}
@@ -874,7 +836,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
             ) : (
               <div
                 data-testid="voice-note-voice-fx-grid"
-                className="grid grid-cols-2 gap-1.5 max-h-[280px] overflow-y-auto no-scrollbar pr-0.5"
+                className="grid grid-cols-2 gap-x-3 gap-y-1 max-h-[280px] overflow-y-auto no-scrollbar"
               >
                 {filteredVoicePresets.map((preset) => {
                   const selected = vn.voiceEffectId === preset.id;
@@ -910,20 +872,20 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
                           voicePitchSemitones: null,
                         });
                       }}
-                      className={`p-2 rounded-xl text-left cursor-pointer transition-all ${
+                      className={`py-2 px-1.5 rounded-md text-left cursor-pointer transition-colors border-b border-[#2b2e35]/50 ${
                         selected
-                          ? 'studio-pill-mint'
-                          : 'bg-white/85 hover:bg-white ring-1 ring-[#D4D1C8] text-[#1F2421]'
+                          ? 'bg-[#df5343]/15 text-white'
+                          : 'bg-transparent hover:bg-white/[0.04] text-[#d8dce3]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-bold truncate">
+                        <span className={`text-[11px] truncate ${selected ? 'font-semibold text-white' : 'font-medium text-[#e2e5eb]'}`}>
                           {preset.label}
                         </span>
                         {badgeText && (
                           <span
                             className={`text-[9.5px] font-mono tabular-nums shrink-0 ${
-                              selected ? 'text-white/90' : 'text-[#1D4ED8]'
+                              selected ? 'text-[#ff9c90]' : 'text-[#8e95a2]'
                             }`}
                           >
                             {badgeText}
@@ -1439,7 +1401,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       {(!isQuranSource || vn.quranDisplayMode === 'custom_message') && (
         <StudioCategoryBar
           id="screen_text"
-          title="Écrire le texte sur la vidéo"
+          title="Texte"
           summary={
             vn.messageText.trim()
               ? `${messageCharCount} caractères · Affiché sur la vidéo`
@@ -1682,7 +1644,7 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       {/* 4. Header, Transcript Label & Signature */}
       <StudioCategoryBar
         id="card_labels"
-        title="Modifier le titre en haut, le libellé et la signature"
+        title="Titre et signature"
         summary={`${vn.headerLabel || 'Sans en-tête'} · ${vn.footerLabel || 'Sans signature'}`}
         icon={Tag}
         isOpen={openCategory === 'card_labels'}
@@ -1852,18 +1814,18 @@ export const VoiceNoteBuilderPanel: React.FC<VoiceNoteBuilderPanelProps> = ({
       {onOpenSubtitlesDrawer && (
         <StudioCategoryBar
           id="subtitles_drawer"
-          title="Gérer et éditer tous les sous-titres (FR / EN)"
+          title="Sous-titres"
           summary={
             subtitleCount > 0
-              ? `${subtitleCount} sous-titres actifs · Manuel, Audio ou SRT`
-              : 'Créer, modifier les temps ou importer un fichier SRT / VTT'
+              ? `${subtitleCount} actif${subtitleCount > 1 ? 's' : ''}`
+              : 'Aucun'
           }
           icon={Captions}
           isOpen={openCategory === 'subtitles_drawer'}
           onToggle={() => toggleCategory('subtitles_drawer')}
         >
-          <p className="text-[11px] text-[#565C58] leading-relaxed">
-            Ouvrez l’éditeur complet pour modifier chaque phrase, ajuster les temps sur l’audio ou importer un fichier .SRT / .VTT.
+          <p className="text-[11px] text-[#8e95a2] leading-relaxed">
+            Modifiez vos phrases et ajustez leur timing sur l’audio.
           </p>
           <button
             type="button"

@@ -119,120 +119,95 @@ body {
 }
 
 /* ========================================================
-   STUDIO LE SANCTUAIRE — TACTILE STONE-WHITE & SOFT-3D
+   STUDIO LE SANCTUAIRE — DARK GRAPHITE PRO WORKSTATION
+   (Modeled after DaVinci Resolve Studio Cut Page)
    ======================================================== */
 .studio-paper-canvas {
-  background-color: #e3e1da;
-  background-image:
-    linear-gradient(to right, rgba(31, 36, 33, 0.036) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(31, 36, 33, 0.036) 1px, transparent 1px);
-  background-size: 28px 28px;
+  background-color: #1d1e22;
+  background-image: none;
+  color: #dcdfe6;
+}
+
+.studio-paper-canvas.dv-light {
+  background-color: #ebeef2;
+  color: #14181f;
 }
 
 .studio-surface-raised {
-  background: linear-gradient(180deg, #efede7 0%, #e6e4dd 100%);
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  box-shadow:
-    0 10px 26px -8px rgba(24, 28, 26, 0.14),
-    0 3px 8px -2px rgba(24, 28, 26, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  background: linear-gradient(180deg, #1f2126 0%, #1a1c20 100%);
+  border: 1px solid #2e3138;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
 }
 
 .studio-surface-stacked {
-  background: linear-gradient(180deg, #f0eee8 0%, #e7e5de 100%);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow:
-    0 2px 4px rgba(24, 28, 26, 0.08),
-    0 7px 0 -2px #d8d5cc,
-    0 9px 10px -2px rgba(24, 28, 26, 0.11),
-    0 13px 0 -4px #ccc9bf,
-    0 18px 28px -6px rgba(24, 28, 26, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  background: linear-gradient(180deg, #212328 0%, #191b1f 100%);
+  border: 1px solid #32363f;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
 }
 
 .studio-well-inset {
-  background-color: #d2d0c8;
-  border: 1px solid rgba(24, 28, 26, 0.08);
-  box-shadow:
-    inset 0 2px 5px rgba(24, 28, 26, 0.15),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.52);
+  background-color: rgba(0, 0, 0, 0.22);
+  border: 0;
+  box-shadow: none;
 }
 
 .studio-input-inset {
-  background-color: #e9e7e0;
-  border: 2px solid #c6c3ba;
-  box-shadow:
-    inset 0 2px 4px rgba(24, 28, 26, 0.1),
-    0 1px 0 rgba(255, 255, 255, 0.58);
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e8eaed;
+  box-shadow: none;
+}
+
+.studio-input-inset::placeholder {
+  color: #7c828d;
 }
 
 .studio-input-inset:focus,
 .studio-input-inset:focus-within {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow:
-    0 0 0 3px rgba(59, 130, 246, 0.25),
-    inset 0 1px 3px rgba(24, 28, 26, 0.08);
+  border-color: #df5343;
+  box-shadow: none;
 }
 
 .studio-pill-raised {
-  background: linear-gradient(180deg, #f3f1eb 0%, #e6e4dc 100%);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  color: #1f2421;
-  box-shadow:
-    0 3px 8px rgba(24, 28, 26, 0.11),
-    0 1px 2px rgba(24, 28, 26, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.05);
+  border: 0;
+  color: #d8dce3;
+  box-shadow: none;
 }
 
 .studio-pill-raised:hover:not(:disabled) {
-  background: linear-gradient(180deg, #f6f4ee 0%, #ebe9e2 100%);
-  box-shadow:
-    0 5px 12px rgba(24, 28, 26, 0.14),
-    0 1px 3px rgba(24, 28, 26, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: transparent;
+  color: #ffffff;
 }
 
 .studio-pill-raised:active:not(:disabled) {
-  box-shadow:
-    0 1px 3px rgba(24, 28, 26, 0.12),
-    inset 0 1px 2px rgba(24, 28, 26, 0.09);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .studio-pill-mint,
 .studio-pill-blue {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: #df5343;
+  border: 0;
   color: #ffffff;
-  box-shadow:
-    0 4px 12px rgba(37, 99, 235, 0.32),
-    0 1px 2px rgba(15, 23, 42, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  box-shadow: none;
 }
 
 .studio-pill-mint:hover:not(:disabled),
 .studio-pill-blue:hover:not(:disabled) {
-  background: linear-gradient(180deg, #4f8ff7 0%, #1d4ed8 100%);
-  box-shadow:
-    0 6px 16px rgba(37, 99, 235, 0.38),
-    0 0 0 3px rgba(59, 130, 246, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  background: #e86252;
 }
 
 .studio-pill-mint:active:not(:disabled),
 .studio-pill-blue:active:not(:disabled) {
-  box-shadow:
-    0 2px 6px rgba(37, 99, 235, 0.28),
-    inset 0 1px 2px rgba(15, 23, 42, 0.18);
+  background: #c94334;
 }
 
 .studio-pill-blue-soft {
-  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
-  border: 1px solid rgba(59, 130, 246, 0.32);
-  color: #1d4ed8;
-  box-shadow:
-    0 2px 6px rgba(37, 99, 235, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: rgba(59, 130, 246, 0.14);
+  border: 0;
+  color: #93c5fd;
 }
 
 .studio-pill-mint:focus-visible,
@@ -240,49 +215,193 @@ body {
 .studio-pill-blue-soft:focus-visible,
 .studio-pill-raised:focus-visible {
   outline: none;
-  box-shadow:
-    0 0 0 3px rgba(59, 130, 246, 0.42),
-    0 4px 10px rgba(24, 28, 26, 0.14);
+  box-shadow: 0 0 0 2px rgba(224, 79, 62, 0.55);
 }
 
 .studio-range-mint,
 .studio-range-blue {
   -webkit-appearance: none;
   appearance: none;
-  height: 7px;
+  height: 4px;
   border-radius: 9999px;
-  background-color: #d0cec5;
-  box-shadow:
-    inset 0 1.5px 3px rgba(24, 28, 26, 0.18),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.52);
+  background-color: #343841;
 }
 
 .studio-range-mint::-webkit-slider-thumb,
 .studio-range-blue::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 15px;
-  height: 15px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%);
-  border: 2.5px solid #2563eb;
-  box-shadow:
-    0 2px 6px rgba(15, 23, 42, 0.24),
-    0 0 0 2px rgba(59, 130, 246, 0.2);
+  background: #e8eaed;
+  border: 2px solid #e04f3e;
   cursor: pointer;
 }
 
 .studio-range-mint::-moz-range-thumb,
 .studio-range-blue::-moz-range-thumb {
-  width: 15px;
-  height: 15px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%);
-  border: 2.5px solid #2563eb;
-  box-shadow:
-    0 2px 6px rgba(15, 23, 42, 0.24),
-    0 0 0 2px rgba(59, 130, 246, 0.2);
+  background: #e8eaed;
+  border: 2px solid #e04f3e;
   cursor: pointer;
+}
+
+/* DaVinci Workstation helpers */
+.dv-gpu {
+  will-change: transform;
+  transform: translateZ(0);
+}
+
+.dv-panel {
+  background-color: #1c1e22;
+  border-color: #2b2e35;
+}
+
+.dv-panel-header {
+  background-color: #181a1d;
+  border-bottom: 1px solid #2b2e35;
+}
+
+.dv-hairline {
+  border-color: #2b2e35;
+}
+
+.dv-clip-video {
+  background: linear-gradient(180deg, #3f6a96 0%, #2d4e70 100%);
+  border: 1px solid #5987b8;
+}
+
+.dv-clip-title {
+  background: linear-gradient(180deg, #cfc5a1 0%, #b5ab87 100%);
+  border: 1px solid #e2d9b8;
+  color: #1a1914;
+}
+
+.dv-clip-fx {
+  background: linear-gradient(180deg, #4b8f44 0%, #376e31 100%);
+  border: 1px solid #69b561;
+}
+
+.dv-clip-audio {
+  background: linear-gradient(180deg, #2b6f5c 0%, #1e5243 100%);
+  border: 1px solid #3fa185;
+}
+
+.dv-clip-subtitle {
+  background: linear-gradient(180deg, #8b5ea3 0%, #6b4580 100%);
+  border: 1px solid #ad7ec7;
+}
+
+.dv-clip-selected {
+  box-shadow: 0 0 0 2px #e04f3e, 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+/* Scope dark text overrides strictly inside the dark DaVinci studio shell */
+.studio-paper-canvas:not(.dv-light) .text-\[\#1F2421\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#3C423E\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#3B413D\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#4F5551\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#565C58\] {
+  color: #d8dce3;
+}
+.studio-paper-canvas:not(.dv-light) .text-\[\#6D736E\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#787E7A\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#8C928E\] {
+  color: #8f96a3;
+}
+.studio-paper-canvas:not(.dv-light) .text-\[\#1D4ED8\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#1E3A8A\] {
+  color: #93c5fd;
+}
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EAE8E1\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EAE8E1\]\/95,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EAE8E1\]\/90,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFECE5\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#F5F3EE\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#F4F2EC\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#F3F1EB\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#F2F0EA\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFEDE7\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EEECE4\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#ECEAE2\]\/85,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#E6E4DD\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#E3E1DA\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#E5E2DA\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#E9E7E0\] {
+  background-color: #191a1e;
+}
+.studio-paper-canvas:not(.dv-light) .bg-\[\#DFDDD5\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#DFDDD5\]\/70,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#D8D5CD\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#D2D0C8\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#D1CFC7\] {
+  background-color: #121316;
+}
+.studio-paper-canvas:not(.dv-light) .bg-white,
+.studio-paper-canvas:not(.dv-light) .bg-white\/95,
+.studio-paper-canvas:not(.dv-light) .bg-white\/90,
+.studio-paper-canvas:not(.dv-light) .bg-white\/85,
+.studio-paper-canvas:not(.dv-light) .bg-white\/80,
+.studio-paper-canvas:not(.dv-light) .bg-white\/75,
+.studio-paper-canvas:not(.dv-light) .bg-white\/60 {
+  background-color: #24262d;
+}
+.studio-paper-canvas:not(.dv-light) .border-\[\#CECBC2\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#CFCBC2\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#D4D1C8\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#D8D5CD\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#DCD9D0\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#C8C5BC\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#C6C3BA\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#C6D5CD\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#DFDDD5\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#E4E1D8\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#B8B5AC\] {
+  border-color: #2a2d34;
+}
+.studio-paper-canvas:not(.dv-light) .divide-\[\#D4D1C8\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #2a2d34;
+}
+/* Suppress bright light-mode Tailwind rings across the entire dark studio */
+.studio-paper-canvas:not(.dv-light) .ring-\[\#D4D1C8\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#CECBC2\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#CFCBC2\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#DCD9D0\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#DFDDD5\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#E4E1D8\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#C8C5BC\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#C6C3BA\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#B8B5AC\],
+.studio-paper-canvas:not(.dv-light) .ring-\[\#D8D5CD\] {
+  --tw-ring-color: transparent !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFF6FF\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFF6FF\]\/35,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFF6FF\]\/45,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFF6FF\]\/55,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#EFF6FF\]\/65,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#DBEAFE\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#E0E7FF\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#E0F2FE\] {
+  background-color: #1f2228;
+}
+.studio-paper-canvas:not(.dv-light) .bg-\[\#FEF3C7\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#FFFBEB\] {
+  background-color: #2a2417;
+  color: #fcd34d;
+}
+.studio-paper-canvas:not(.dv-light) .border-\[\#BFDBFE\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#93C5FD\] {
+  border-color: #4678ab;
+}
+.studio-paper-canvas:not(.dv-light) .text-\[\#78350F\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#92400E\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#0C4A6E\] {
+  color: #f3d285;
 }
 
 /* Color-spectrum gradient slider tracks matching Luminar Color inspector */

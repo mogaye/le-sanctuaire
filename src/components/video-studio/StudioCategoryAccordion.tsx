@@ -34,11 +34,7 @@ export const StudioCategoryBar: React.FC<StudioCategoryBarProps> = ({
   return (
     <div
       data-testid={testId ? `${testId}-container` : `studio-category-${id}`}
-      className={`rounded-2xl border transition-colors duration-150 ${
-        isOpen
-          ? 'bg-white/95 border-[#2563EB]/45 shadow-sm'
-          : 'bg-[#F4F2EC] border-[#CECBC2] hover:bg-white/85 hover:border-[#3B82F6]/45'
-      }`}
+      className="border-b border-[#2b2e35]/70 last:border-b-0 bg-transparent transition-colors duration-150"
     >
       <button
         id={headerId}
@@ -47,25 +43,25 @@ export const StudioCategoryBar: React.FC<StudioCategoryBarProps> = ({
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={onToggle}
-        className="w-full min-h-[48px] px-3 py-2.5 flex items-center justify-between gap-2.5 text-left cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+        className="w-full min-h-[44px] px-0.5 py-2.5 flex items-center justify-between gap-2.5 text-left cursor-pointer bg-transparent hover:bg-white/[0.03] rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#df5343]"
       >
         <span className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span
-            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-150 ${
-              isOpen
-                ? 'studio-pill-mint text-white'
-                : 'bg-[#EAE8E1] text-[#1D4ED8]'
+          <Icon
+            className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+              isOpen ? 'text-[#df5343]' : 'text-[#8e95a2]'
             }`}
-          >
-            <Icon className="w-4 h-4 shrink-0" />
-          </span>
+          />
 
           <span className="min-w-0 flex-1">
-            <span className="block text-[12px] font-bold text-[#1F2421] leading-snug">
+            <span
+              className={`block text-[12px] font-semibold leading-snug ${
+                isOpen ? 'text-white' : 'text-[#e2e5eb]'
+              }`}
+            >
               {title}
             </span>
             {summary && (
-              <span className="block text-[10.5px] font-medium text-[#565C58] leading-snug mt-0.5 truncate">
+              <span className="block text-[10.5px] font-normal text-[#8e95a2] leading-snug mt-0.5 truncate">
                 {summary}
               </span>
             )}
@@ -74,7 +70,7 @@ export const StudioCategoryBar: React.FC<StudioCategoryBarProps> = ({
 
         <ChevronDown
           className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-[#1D4ED8]' : 'text-[#565C58]'
+            isOpen ? 'rotate-180 text-[#df5343]' : 'text-[#7a808d]'
           }`}
         />
       </button>
@@ -84,7 +80,7 @@ export const StudioCategoryBar: React.FC<StudioCategoryBarProps> = ({
           id={panelId}
           role="region"
           aria-labelledby={headerId}
-          className="px-3 pb-3 pt-2.5 border-t border-[#E4E1D8] space-y-3"
+          className="pb-3.5 pt-1.5 space-y-2.5 bg-transparent"
         >
           {children}
         </div>

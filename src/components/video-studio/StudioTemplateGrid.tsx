@@ -280,7 +280,7 @@ export const StudioTemplateGrid: React.FC<StudioTemplateGridProps> = ({
   isLandscape = true,
 }) => {
   return (
-    <div className="grid grid-cols-2 gap-2" data-testid="studio-template-grid">
+    <div className="grid grid-cols-4 gap-1.5" data-testid="studio-template-grid">
       {VIDEO_TEMPLATE_PRESETS.map((tpl) => {
         const active = selectedTemplate === tpl.id;
         return (
@@ -292,10 +292,10 @@ export const StudioTemplateGrid: React.FC<StudioTemplateGridProps> = ({
             onClick={() => onSelect(tpl.id)}
             className={`group relative ${
               isLandscape ? 'aspect-[16/10]' : 'aspect-[4/3]'
-            } rounded-xl overflow-hidden text-left cursor-pointer transition-all border-0 p-0 ${
+            } rounded-[5px] overflow-hidden text-left cursor-pointer transition-all border-0 p-0 ${
               active
-                ? 'ring-[2.5px] ring-[#2563EB] shadow-md'
-                : 'opacity-95 hover:opacity-100 hover:scale-[1.015]'
+                ? 'ring-2 ring-[#df5343] opacity-100'
+                : 'opacity-90 hover:opacity-100'
             }`}
             style={{
               background:
@@ -303,24 +303,26 @@ export const StudioTemplateGrid: React.FC<StudioTemplateGridProps> = ({
             }}
           >
             {/* Actual In-Video Miniature Scene */}
-            <div className="w-full h-full">
-              <QuranTemplateScene id={tpl.id} />
+            <div className="w-full h-full flex items-center justify-center overflow-hidden">
+              <div className="w-full h-full scale-[0.72] origin-center">
+                <QuranTemplateScene id={tpl.id} />
+              </div>
             </div>
 
             {/* Bottom Title Scrim (No Box Frame) */}
             <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1 flex items-center justify-between gap-1"
+              className="pointer-events-none absolute inset-x-0 bottom-0 px-1 py-0.5 flex items-center justify-between gap-0.5"
               style={{
                 background:
-                  'linear-gradient(to top, rgba(4, 8, 14, 0.90) 0%, rgba(4, 8, 14, 0.45) 70%, transparent 100%)',
+                  'linear-gradient(to top, rgba(4, 8, 14, 0.92) 0%, rgba(4, 8, 14, 0.45) 70%, transparent 100%)',
               }}
             >
-              <span className="text-[10px] font-semibold text-white/95 truncate drop-shadow">
+              <span className="text-[8px] font-medium text-white/95 truncate drop-shadow">
                 {tpl.name}
               </span>
               {active && (
-                <span className="w-4 h-4 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                <span className="w-3 h-3 rounded-full bg-[#df5343] text-white flex items-center justify-center shrink-0">
+                  <Check className="w-2 h-2 stroke-[3]" />
                 </span>
               )}
             </div>

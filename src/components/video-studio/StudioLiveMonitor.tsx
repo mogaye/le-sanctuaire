@@ -2511,50 +2511,26 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
 
   const renderTransportControls = (compactFullscreen = false) => (
     <div
-      className={`flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 ${
+      className={`flex items-center gap-3 px-1 ${
         compactFullscreen ? 'flex-1 min-w-0' : ''
       }`}
     >
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          disabled={currentSegIdx <= 0 || isBufferingSim}
-          onClick={() => onJumpToSegmentIndex(currentSegIdx - 1)}
-          aria-label="Verset précédent"
-          className="w-8 h-8 rounded-full studio-pill-raised disabled:opacity-40 flex items-center justify-center cursor-pointer shrink-0 transition-all"
-        >
-          <ChevronLeft className="w-4 h-4 text-[#1F2421]" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="studio-monitor-animate-btn"
-          disabled={isLoadingVerses || effectiveSegmentCount === 0 || isPreparingDownload}
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
-          className={`w-10 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition-all disabled:opacity-45 ${
-            isPlaying ? 'studio-pill-mint' : 'studio-pill-raised'
-          }`}
-        >
-          {isBufferingSim ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
-          ) : isPlaying ? (
-            <Pause className="w-4 h-4 fill-current text-white" />
-          ) : (
-            <Play className="w-4 h-4 fill-current ml-0.5 text-[#1F2421]" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          disabled={currentSegIdx >= effectiveSegmentCount - 1 || isBufferingSim}
-          onClick={() => onJumpToSegmentIndex(currentSegIdx + 1)}
-          aria-label="Segment suivant"
-          className="w-8 h-8 rounded-full studio-pill-raised disabled:opacity-40 flex items-center justify-center cursor-pointer shrink-0 transition-all"
-        >
-          <ChevronRight className="w-4 h-4 text-[#1F2421]" />
-        </button>
-      </div>
+      <button
+        type="button"
+        data-testid="studio-monitor-animate-btn"
+        disabled={isLoadingVerses || effectiveSegmentCount === 0 || isPreparingDownload}
+        onClick={onTogglePlay}
+        aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
+        className="w-7 h-7 flex items-center justify-center cursor-pointer shrink-0 transition-colors disabled:opacity-35 text-[#df5343] hover:text-[#f06959]"
+      >
+        {isBufferingSim ? (
+          <Loader2 className="w-4 h-4 animate-spin text-[#df5343]" />
+        ) : isPlaying ? (
+          <Pause className="w-4 h-4 fill-current" />
+        ) : (
+          <Play className="w-4 h-4 fill-current ml-0.5" />
+        )}
+      </button>
 
       <input
         type="range"
@@ -2564,96 +2540,16 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         step={0.01}
         value={Math.min(simTimeSec, Math.max(0.5, timeline.totalDurationSec))}
         onChange={(e) => onSeek(Number(e.target.value))}
-        className="flex-1 min-w-[90px] studio-range-mint cursor-pointer"
+        className="flex-1 min-w-[90px] studio-range-mint cursor-pointer opacity-80 hover:opacity-100 transition-opacity"
       />
 
-      <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
-        <span
-          data-testid="studio-monitor-time"
-          className="text-[11px] font-mono font-semibold text-[#565C58] tabular-nums whitespace-nowrap shrink-0"
-        >
-          {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(timeline.totalDurationSec)}
-        </span>
-
-        {onToggleAudioMute && (
-          <div className="hidden sm:flex items-center gap-1 pl-1">
-            <button
-              type="button"
-              data-testid="studio-audio-mute-btn"
-              onClick={onToggleAudioMute}
-              aria-label={audioMuted ? 'Réactiver le son' : 'Couper le son'}
-              title={audioMuted ? 'Réactiver le son' : 'Couper le son'}
-              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-all ${
-                audioMuted ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'studio-pill-raised text-[#1F2421]'
-              }`}
-            >
-              {audioMuted || audioVolumePct === 0 ? (
-                <VolumeX className="w-3.5 h-3.5" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5" />
-              )}
-            </button>
-            {onChangeAudioVolumePct && (
-              <input
-                type="range"
-                aria-label="Volume d'aperçu"
-                min={0}
-                max={100}
-                step={5}
-                value={audioMuted ? 0 : audioVolumePct}
-                onChange={(e) => onChangeAudioVolumePct(Number(e.target.value))}
-                className="w-14 studio-range-mint cursor-pointer"
-              />
-            )}
-          </div>
-        )}
-
-        {onOpenSubtitleDrawer && (
-          <button
-            type="button"
-            data-testid="studio-open-subtitles-btn"
-            onClick={onOpenSubtitleDrawer}
-            aria-label="Ouvrir le panneau des sous-titres"
-            title="Sous-titres (Manuel, Auto VAD, En direct, SRT/VTT)"
-            className={`relative h-8 px-2.5 rounded-full flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-all text-[11px] font-bold ${
-              subtitleStyle?.enabled && subtitleCues.length > 0
-                ? 'studio-pill-mint'
-                : 'studio-pill-raised text-[#1F2421]'
-            }`}
-          >
-            <Captions className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xs:inline sm:hidden md:inline">CC</span>
-            {subtitleCues.length > 0 && (
-              <span className="text-[10px] font-mono tabular-nums">{subtitleCues.length}</span>
-            )}
-          </button>
-        )}
-
-        <button
-          type="button"
-          data-testid="studio-fullscreen-sim-btn"
-          onClick={() => setIsFullscreenSim((v) => !v)}
-          aria-label={
-            isFullscreenSim ? 'Quitter le plein écran' : 'Voir la vidéo en grand'
-          }
-          title={
-            isFullscreenSim
-              ? 'Quitter le plein écran'
-              : 'Voir en grand (PC / Téléphone / Tablette)'
-          }
-          className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition-all ${
-            isFullscreenSim
-              ? 'studio-pill-mint'
-              : 'studio-pill-raised text-[#1F2421]'
-          }`}
-        >
-          {isFullscreenSim ? (
-            <Minimize2 className="w-4 h-4 text-white" />
-          ) : (
-            <Maximize2 className="w-4 h-4 text-[#1F2421]" />
-          )}
-        </button>
-      </div>
+      <span
+        data-testid="studio-monitor-time"
+        className="text-[11.5px] font-mono text-[#d8dce3] tabular-nums whitespace-nowrap shrink-0"
+      >
+        {formatTimeMMSS(simTimeSec)}
+        <span className="text-[#787f8d]"> / {formatTimeMMSS(timeline.totalDurationSec)}</span>
+      </span>
     </div>
   );
 
@@ -2901,7 +2797,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
       className={
         isFullscreenSim
           ? 'fixed inset-0 z-[10070] studio-paper-canvas flex flex-col justify-between gap-2 sm:gap-3 px-3.5 py-2.5 sm:px-8 sm:py-3.5 overflow-hidden outline-none'
-          : 'flex flex-col justify-between lg:flex-1 min-h-0 px-3 py-2 md:p-3.5 studio-surface-raised md:studio-surface-stacked md:rounded-3xl border-b border-[#CECBC2] md:border-none shrink-0 md:shrink outline-none'
+          : 'flex flex-col justify-between lg:flex-1 min-h-0 bg-[#1a1b1f] shrink-0 md:shrink outline-none'
       }
     >
       <div
@@ -3010,182 +2906,12 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
             </button>
           </div>
         </div>
-      ) : (
-        /* Canvas Micro-Toolbar: Direct Text / Paste / Position / Guides */
-        <div
-          data-testid="studio-canvas-micro-toolbar"
-          className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[#D8D5CD]"
-        >
-          <div className="flex items-center gap-1 flex-wrap">
-            {onAddTextOverlay && (
-              <button
-                type="button"
-                data-testid="studio-toolbar-add-text-btn"
-                onClick={() => {
-                  const createdId = onAddTextOverlay('Votre texte ici');
-                  if (createdId) {
-                    setInlineTextEditor({
-                      kind: 'text_overlay',
-                      id: createdId,
-                      value: 'Votre texte ici',
-                      xPct: 50,
-                      yPct: 50,
-                    });
-                  }
-                }}
-                title="Ajouter un bloc texte modifiable directement sur la vidéo"
-                className="h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer studio-pill-raised text-[#1D4ED8] hover:text-[#1E40AF] transition-all"
-              >
-                <Type className="w-3.5 h-3.5" />
-                <span>+ Texte</span>
-              </button>
-            )}
+      ) : null}
 
-            {onAddTextOverlay && (
-              <button
-                type="button"
-                data-testid="studio-toolbar-paste-text-btn"
-                onClick={() => void handlePasteAction(true)}
-                title="Coller un texte directement sur la vidéo (ou Ctrl+V)"
-                className="h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer studio-pill-raised text-[#1F2421] hover:text-[#1D4ED8] transition-all"
-              >
-                <ClipboardPaste className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Coller</span>
-              </button>
-            )}
-
-            {onToggleCanvasEditMode ? (
-              <button
-                type="button"
-                data-testid="studio-toolbar-edit-elements-btn"
-                aria-pressed={isCanvasEditMode}
-                onClick={onToggleCanvasEditMode}
-                title="Afficher tous les cadres pour déplacer ou masquer des éléments"
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                  isCanvasEditMode
-                    ? 'studio-pill-mint'
-                    : 'studio-pill-raised text-[#1D4ED8] hover:text-[#1E40AF]'
-                }`}
-              >
-                <Move className="w-3.5 h-3.5" />
-                <span>{isCanvasEditMode ? 'Terminer' : 'Positionner'}</span>
-              </button>
-            ) : (
-              <span
-                title="Sélection & Aperçu interactif"
-                className="w-7 h-7 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] flex items-center justify-center"
-              >
-                <MousePointer2 className="w-3.5 h-3.5" />
-              </span>
-            )}
-
-            {hasAnyCanvasLayoutModification && onResetCanvasElements && (
-              <button
-                type="button"
-                data-testid="studio-toolbar-reset-elements-btn"
-                onClick={onResetCanvasElements}
-                title="Remettre tous les éléments masqués ou déplacés à leur position d'origine"
-                className="h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer studio-pill-raised text-[#1D4ED8] hover:text-[#1E40AF] transition-all"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span className="hidden xl:inline">Tout remettre</span>
-              </button>
-            )}
-
-            {onToggleGridOverlay && (
-              <button
-                type="button"
-                data-testid="studio-toolbar-grid-btn"
-                aria-pressed={showGridOverlay}
-                onClick={onToggleGridOverlay}
-                title="Grille des tiers (3×3)"
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                  showGridOverlay
-                    ? 'studio-pill-mint'
-                    : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                <Grid3x3 className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Grille</span>
-              </button>
-            )}
-
-            {onToggleSafeZones && (
-              <button
-                type="button"
-                data-testid="studio-toolbar-safezone-btn"
-                aria-pressed={showSafeZones}
-                onClick={onToggleSafeZones}
-                title="Zones sûres (TikTok / Reels / YouTube)"
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                  showSafeZones
-                    ? 'studio-pill-mint'
-                    : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                <Scan className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Zones sûres</span>
-              </button>
-            )}
-
-            {onToggleBypassColorGrading && (
-              <button
-                type="button"
-                data-testid="studio-toolbar-compare-btn"
-                aria-pressed={bypassColorGrading}
-                onClick={onToggleBypassColorGrading}
-                title="Comparer Avant / Après l'étalonnage couleur"
-                className={`h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                  bypassColorGrading
-                    ? 'bg-[#2563EB] text-white shadow-sm'
-                    : 'studio-pill-raised text-[#4F5551] hover:text-[#1F2421]'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">
-                  {bypassColorGrading ? 'Original' : 'Avant/Après'}
-                </span>
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {onChangeCanvasZoomPct && (
-              <div className="flex items-center gap-0.5 p-0.5 rounded-lg studio-well-inset text-[10px] font-mono font-bold">
-                <ZoomIn className="w-3 h-3 text-[#565C58] ml-1 mr-0.5 hidden sm:inline" />
-                {[
-                  { val: null, label: 'Ajust.' },
-                  { val: 125, label: '125%' },
-                  { val: 150, label: '150%' },
-                ].map((z) => {
-                  const active = (canvasZoomPct ?? null) === z.val;
-                  return (
-                    <button
-                      key={z.label}
-                      type="button"
-                      onClick={() => onChangeCanvasZoomPct(z.val)}
-                      className={`h-6 px-1.5 rounded-md cursor-pointer tabular-nums ${
-                        active ? 'studio-pill-mint' : 'text-[#565C58] hover:text-[#1F2421]'
-                      }`}
-                    >
-                      {z.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <span className="hidden md:inline text-[10.5px] font-mono font-semibold text-[#565C58] tabular-nums px-1.5 py-0.5 rounded-md studio-well-inset">
-              {format.aspectLabel}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Preview Stage */}
+      {/* Preview Stage — clean large video without top bar clutter */}
       <div
         ref={stageRef}
-        className="flex-1 min-h-0 relative flex items-center justify-center py-1.5 sm:py-2 overflow-hidden"
+        className="flex-1 min-h-0 relative flex items-center justify-center py-1 px-2 bg-[#1a1b1f] overflow-hidden"
       >
         <div
           className={
@@ -3208,9 +2934,9 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
               }
               className={`relative ${
                 isDesktopLg && fittedFrameBox ? 'max-w-full max-h-full' : aspectBoxClass
-              } p-1 rounded-2xl bg-[#D1CFC7] shadow-[inset_0_2px_6px_rgba(24,28,26,0.18),0_4px_12px_rgba(24,28,26,0.08)] flex items-center justify-center`}
+              } flex items-center justify-center bg-black`}
             >
-              <div className="relative w-full h-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
+              <div className="relative w-full h-full overflow-hidden bg-black flex items-center justify-center">
                 {renderLiveCanvasElement()}
               </div>
             </div>
@@ -3218,13 +2944,13 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         </div>
       </div>
 
-      {/* Transport & Scrubber (+ Optional Format/Quality/Download Bar when not in NLE TopBar mode) */}
+      {/* Transport & Scrubber — calm DaVinci flat bar */}
       <div
         data-testid="studio-monitor-bottom-bar"
         className={
           isFullscreenSim
             ? 'w-full max-w-5xl mx-auto studio-surface-raised rounded-2xl px-3.5 py-2 space-y-2 shrink-0'
-            : 'space-y-2.5 pt-2 border-t border-[#D8D5CD] shrink-0'
+            : 'px-3 py-1.5 bg-[#24252a] border-t border-[#18191d] shrink-0'
         }
       >
         {isPreparingDownload && !compactNleMode && (
