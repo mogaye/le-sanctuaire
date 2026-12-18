@@ -35,6 +35,16 @@ import {
   ContinuousTimeline,
   formatTimeMMSS,
 } from '../../utils/mobileVideoStudioUtils';
+import {
+  BUILTIN_TRACK_A1_ID,
+  BUILTIN_TRACK_V1_ID,
+  canDropPoolItemOnTrack,
+  getActiveDraggedPoolItem,
+  isBuiltinTrackId,
+  readDraggedPoolItemFromDataTransfer,
+  setActiveDraggedPoolItem,
+  type StudioDraggedPoolItem,
+} from '../../utils/studioTimelineDrag';
 import { SubtitleCue } from '../../utils/subtitleUtils';
 import {
   AmbientSoundPresetId,
@@ -205,6 +215,11 @@ interface StudioBottomTimelineDockProps {
   onCopyUniversalElement?: (trackId: string, elementId: string) => void;
   onPasteUniversalElement?: (targetTrackId?: string, startSec?: number) => void;
   onRemoveUniversalElement?: (trackId: string, elementId: string) => void;
+  onDropPoolItemOnTrack?: (
+    trackId: string,
+    item: StudioDraggedPoolItem,
+    startSec: number
+  ) => void;
 }
 
 interface ClipDragState {
@@ -293,9 +308,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   onCopyUniversalElement,
   onPasteUniversalElement,
   onRemoveUniversalElement,
+  onDropPoolItemOnTrack,
 }) => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
-  const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1);
+  const [timelineZoom, setTimelineZoom] = useState<number>(1);
+  const clampZoom = (z: number) => Math.max(0.1, Math.min(16, Number(z.toFixed(2))));
   const [addTrackMenuOpen, setAddTrackMenuOpen] = useState(false);
   const [showAdvancedInspector, setShowAdvancedInspector] = useState(false);
   const [showUniversalAdvanced, setShowUniversalAdvanced] = useState(false);
@@ -307,25 +324,34 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [editingTrackName, setEditingTrackName] = useState<string>('');
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
+  const [poolDragHover, setPoolDragHover] = useState<{
+    trackId: string;
+    dropSec: number;
+    allowed: boolean;
+    hint: string;
+  } | null>(null);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<ClipDragState | null>(null);
   const suppressNextTrackSeekRef = useRef<boolean>(false);
 
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
-  const playheadPct = Math.max(0, Math.min(100, (simTimeSec / totalDur) * 100));
+  // Free zoom-out expands displayDur cleanly while filling 100% width; zoom-in widens the scrollable track canvas
+  const displayDur = timelineZoom < 1 ? totalDur / timelineZoom : totalDur;
+  const trackCanvasWidthPct = timelineZoom >= 1 ? timelineZoom * 100 : 100;
+  const playheadPct = Math.max(0, Math.min(100, (simTimeSec / displayDur) * 100));
 
   const rulerTicks = useMemo(() => {
-    const count = timelineZoom === 1 ? 6 : timelineZoom === 2 ? 10 : 16;
+    const count = Math.max(4, Math.min(24, Math.round(6 * Math.max(1, Math.min(4, timelineZoom)))));
     const list: Array<{ pct: number; label: string }> = [];
     for (let i = 0; i <= count; i++) {
       const ratio = i / count;
       list.push({
         pct: ratio * 100,
-        label: formatTimeMMSS(ratio * totalDur),
+        label: formatTimeMMSS(ratio * displayDur),
       });
     }
     return list;
-  }, [timelineZoom, totalDur]);
+  }, [timelineZoom, displayDur]);
 
   const effectivePeaks = useMemo(() => {
     if (audioWaveformPeaks.length >= 12) return audioWaveformPeaks;
@@ -349,7 +375,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       if (Math.abs(dx) > 2) {
         drag.moved = true;
       }
-      const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * totalDur;
+      const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * displayDur;
 
       if (drag.targetType === 'universal') {
         if (drag.mode === 'move') {
@@ -532,6 +558,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     };
   }, [
     totalDur,
+    displayDur,
     onUpdateAudioClip,
     onUpdateImageOverlay,
     onUpdateTextOverlay,
@@ -656,8 +683,56 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    onSeek(ratio * totalDur);
+    onSeek(Math.min(totalDur, ratio * displayDur));
   };
+
+  const computeDropSecFromClientX = (clientX: number): number => {
+    const el = tracksContainerRef.current;
+    if (!el) return Math.max(0, simTimeSec || 0);
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return Math.max(0, simTimeSec || 0);
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return Number((ratio * displayDur).toFixed(2));
+  };
+
+  const makePoolDropHandlers = (
+    trackId: string,
+    trackKind: 'v1' | 'a1' | 'extra_audio' | 'universal'
+  ) => ({
+    onDragOver: (ev: React.DragEvent) => {
+      const dragged = getActiveDraggedPoolItem();
+      const hasCustomMime = ev.dataTransfer?.types?.includes('application/x-sanctuaire-timeline-item');
+      if (!dragged && !hasCustomMime) return;
+      const allowed = canDropPoolItemOnTrack(dragged, trackKind);
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.dataTransfer) {
+        ev.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+      }
+      const dropSec = computeDropSecFromClientX(ev.clientX);
+      const hint = allowed
+        ? `${formatTimeMMSS(dropSec)}`
+        : trackKind === 'v1'
+        ? 'Vidéo/Image uniquement'
+        : 'Audio uniquement';
+      setPoolDragHover({ trackId, dropSec, allowed, hint });
+    },
+    onDragLeave: (ev: React.DragEvent) => {
+      if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return;
+      setPoolDragHover((cur) => (cur?.trackId === trackId ? null : cur));
+    },
+    onDrop: (ev: React.DragEvent) => {
+      const item = readDraggedPoolItemFromDataTransfer(ev.dataTransfer);
+      setActiveDraggedPoolItem(null);
+      setPoolDragHover(null);
+      if (!item) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!canDropPoolItemOnTrack(item, trackKind)) return;
+      const dropSec = computeDropSecFromClientX(ev.clientX);
+      onDropPoolItemOnTrack?.(trackId, item, dropSec);
+    },
+  });
 
   const activeClipInfo = useMemo(() => {
     if (!selectedAudioClip) return null;
@@ -695,6 +770,19 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     return { track, trackIndex, element };
   }, [universalTracks, selectedUniversalElement]);
 
+  const v1BuiltinTrack = useMemo(
+    () => universalTracks.find((t) => t.id === BUILTIN_TRACK_V1_ID) || null,
+    [universalTracks]
+  );
+  const a1BuiltinTrack = useMemo(
+    () => universalTracks.find((t) => t.id === BUILTIN_TRACK_A1_ID) || null,
+    [universalTracks]
+  );
+  const customUniversalTracks = useMemo(
+    () => universalTracks.filter((t) => !isBuiltinTrackId(t.id)),
+    [universalTracks]
+  );
+
   const universalTrackLayouts = useMemo(() => {
     const map = new Map<
       string,
@@ -708,6 +796,113 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     }
     return map;
   }, [universalTracks]);
+
+  const v1Layout = v1BuiltinTrack ? universalTrackLayouts.get(BUILTIN_TRACK_V1_ID) : undefined;
+  const v1RowHeightPx =
+    v1BuiltinTrack && v1BuiltinTrack.elements.length > 0
+      ? Math.max(36, (v1Layout?.laneCount || 1) * 28 + 8)
+      : 36;
+  const a1Layout = a1BuiltinTrack ? universalTrackLayouts.get(BUILTIN_TRACK_A1_ID) : undefined;
+  const a1RowHeightPx =
+    a1BuiltinTrack && a1BuiltinTrack.elements.length > 0
+      ? Math.max(32, (a1Layout?.laneCount || 1) * 28 + 8)
+      : 32;
+
+  const renderPoolDropIndicator = (trackId: string) => {
+    if (!poolDragHover || poolDragHover.trackId !== trackId) return null;
+    const leftPct = Math.max(0, Math.min(99.5, (poolDragHover.dropSec / displayDur) * 100));
+    return (
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-y-0 z-30 w-[2px] ${
+          poolDragHover.allowed ? 'bg-[#e04f3e]' : 'bg-[#f59e0b]'
+        }`}
+        style={{ left: `${leftPct}%` }}
+      >
+        <span
+          className={`absolute top-0.5 left-1 px-1 py-0.5 rounded-[2px] text-[8px] font-mono font-bold whitespace-nowrap text-white shadow ${
+            poolDragHover.allowed ? 'bg-[#e04f3e]' : 'bg-[#b45309]'
+          }`}
+        >
+          {poolDragHover.hint}
+        </span>
+      </div>
+    );
+  };
+
+  const renderUniversalElementClip = (
+    track: StudioUniversalTrack,
+    element: TimelineTrackElement,
+    laneIndex: number
+  ) => {
+    const leftPct = Math.max(0, Math.min(99, (element.startSec / displayDur) * 100));
+    const widthPct = Math.max(
+      1.2,
+      Math.min(100 - leftPct, (element.durationSec / displayDur) * 100)
+    );
+    const isSelected =
+      selectedUniversalElement?.trackId === track.id &&
+      selectedUniversalElement?.elementId === element.id;
+    const meta = TIMELINE_ELEMENT_KIND_META[element.kind];
+    const topPx = 4 + laneIndex * 28;
+
+    return (
+      <div
+        key={element.id}
+        data-testid={`studio-universal-el-${element.id}`}
+        onPointerDown={(ev) => startUniversalElementDrag(ev, 'move', track, element)}
+        onClick={(ev) => {
+          ev.stopPropagation();
+          onSelectAudioClip(null);
+          onSelectImageOverlay?.(null);
+          onSelectTextOverlay?.(null);
+          onSelectTargetTrack?.(track.id);
+          onSelectUniversalElement?.({
+            trackId: track.id,
+            elementId: element.id,
+          });
+        }}
+        title={`${meta.label} · ${element.label} (${element.startSec.toFixed(1)}s → ${(element.startSec + element.durationSec).toFixed(1)}s) · Glisser pour déplacer ou changer de piste`}
+        style={{
+          left: `${leftPct}%`,
+          width: `${widthPct}%`,
+          top: `${topPx}px`,
+          height: '24px',
+        }}
+        className={`group absolute rounded-[3px] border flex items-center overflow-hidden select-none transition-shadow ${
+          track.locked ? 'cursor-not-allowed opacity-75' : 'cursor-grab active:cursor-grabbing'
+        } ${
+          isSelected
+            ? `${meta.selectedBgClass} border-[#e04f3e] ring-1 ring-[#e04f3e] z-20 shadow-md`
+            : `${meta.bgClass} ${meta.borderClass} z-10 hover:brightness-110`
+        } ${element.muted ? 'opacity-45' : ''}`}
+      >
+        <div
+          onPointerDown={(ev) => startUniversalElementDrag(ev, 'resize_left', track, element)}
+          title="Ajuster le début"
+          className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/25 hover:bg-[#e04f3e]/80"
+        />
+        <div className="relative flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
+          <span
+            className={`px-1 rounded-[2px] text-[7.5px] font-mono font-bold text-white shrink-0 ${meta.badgeBgClass}`}
+          >
+            {meta.shortLabel}
+          </span>
+          <span className={`text-[9px] font-semibold truncate ${meta.textClass}`}>
+            {element.kind === 'text' && element.text ? element.text : element.label}
+          </span>
+          <span className="ml-auto pl-1 text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline text-white/80">
+            {element.durationSec.toFixed(1)}s
+          </span>
+        </div>
+        <div
+          onPointerDown={(ev) => startUniversalElementDrag(ev, 'resize_right', track, element)}
+          title="Modifier la durée"
+          className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/25 hover:bg-[#e04f3e]/80"
+        />
+      </div>
+    );
+  };
 
   const universalElementKindOptions: Array<{
     kind: TimelineElementKind;
@@ -941,21 +1136,50 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             )}
           </div>
 
-          <div className="flex items-center gap-1 pl-2 border-l border-[#343740] text-[10px] font-mono">
-            {([1, 2, 4] as const).map((z) => (
-              <button
-                key={z}
-                type="button"
-                onClick={() => setTimelineZoom(z)}
-                className={`h-5 px-1.5 rounded cursor-pointer tabular-nums transition-colors ${
-                  timelineZoom === z
-                    ? 'text-[#f3f5f8] bg-[#343740]'
-                    : 'text-[#818794] hover:text-white'
-                }`}
-              >
-                {z}×
-              </button>
-            ))}
+          <div
+            data-testid="studio-timeline-zoom-controls"
+            className="flex items-center gap-1 pl-2 border-l border-[#343740] text-[10px] font-mono"
+          >
+            <button
+              type="button"
+              data-testid="studio-timeline-zoom-out"
+              aria-label="Dézoomer la timeline"
+              title="Dézoomer librement (Ctrl + molette)"
+              onClick={() => setTimelineZoom((z) => clampZoom(z / 1.35))}
+              className="w-5 h-5 rounded text-[#a6acb9] hover:text-white hover:bg-[#343740] flex items-center justify-center cursor-pointer"
+            >
+              −
+            </button>
+            <input
+              type="range"
+              data-testid="studio-timeline-zoom-slider"
+              aria-label="Zoom de la timeline"
+              min={0.1}
+              max={8}
+              step={0.05}
+              value={Math.min(8, timelineZoom)}
+              onChange={(e) => setTimelineZoom(clampZoom(Number(e.target.value)))}
+              className="w-16 sm:w-20 accent-[#e04f3e] cursor-pointer"
+            />
+            <button
+              type="button"
+              data-testid="studio-timeline-zoom-in"
+              aria-label="Zoomer la timeline"
+              title="Zoomer librement (Ctrl + molette)"
+              onClick={() => setTimelineZoom((z) => clampZoom(z * 1.35))}
+              className="w-5 h-5 rounded text-[#a6acb9] hover:text-white hover:bg-[#343740] flex items-center justify-center cursor-pointer"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              data-testid="studio-timeline-zoom-reset"
+              onClick={() => setTimelineZoom(1)}
+              title="Réinitialiser à 100%"
+              className="h-5 px-1 rounded text-[9.5px] text-[#cfd3dc] hover:text-white hover:bg-[#343740] tabular-nums cursor-pointer min-w-[34px]"
+            >
+              {Math.round(timelineZoom * 100)}%
+            </button>
           </div>
 
           <button
@@ -1071,15 +1295,26 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
               )}
 
-              <div className="h-8 px-2 flex items-center justify-between border-b border-[#DCD9D0] shrink-0">
-                <span className="truncate">V1 Scènes</span>
-                <span className="text-[9px] font-mono text-[#565C58] tabular-nums">
-                  {timeline.segments.length}
+              <div
+                style={{ height: `${v1RowHeightPx}px` }}
+                className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
+              >
+                <span className="truncate text-[#d3e4f5]">V1 Scènes</span>
+                <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
+                  {timeline.segments.length + (v1BuiltinTrack?.elements.length || 0)}
                 </span>
               </div>
 
-              <div className="h-8 px-2 flex items-center justify-between border-b border-[#DCD9D0] shrink-0">
-                <span className="truncate">A1 Audio principal</span>
+              <div
+                style={{ height: `${a1RowHeightPx}px` }}
+                className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
+              >
+                <span className="truncate text-[#9be7ad]">A1 Audio principal</span>
+                {a1BuiltinTrack && a1BuiltinTrack.elements.length > 0 && (
+                  <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
+                    {1 + a1BuiltinTrack.elements.length}
+                  </span>
+                )}
               </div>
 
               {extraAudioTracks.map((track, idx) => (
@@ -1139,7 +1374,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               ))}
 
               {/* Universal Mixed-Media Tracks Headers */}
-              {universalTracks.map((track) => {
+              {customUniversalTracks.map((track) => {
                 const layoutInfo = universalTrackLayouts.get(track.id);
                 const rowHeightPx = layoutInfo?.rowHeightPx || 38;
                 const isTarget = activeTargetTrackId === track.id;
@@ -1312,13 +1547,22 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             </div>
 
             {/* Scrollable Multi-Track Canvas */}
-            <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar">
+            <div
+              className="flex-1 min-w-0 overflow-x-auto no-scrollbar"
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+                  setTimelineZoom((z) => clampZoom(z * factor));
+                }
+              }}
+            >
               <div
                 ref={tracksContainerRef}
                 data-testid="studio-timeline-tracks"
                 onClick={(e) => seekFromClientX(e.clientX)}
                 className="relative cursor-pointer select-none"
-                style={{ width: `${timelineZoom * 100}%`, minWidth: '100%' }}
+                style={{ width: `${trackCanvasWidthPct}%`, minWidth: '100%' }}
               >
                 {/* Ruler Row */}
                 <div className="relative h-5 border-b border-[#252830] bg-[#18191d] text-[9px] font-mono text-[#7a808d] tabular-nums">
@@ -1422,10 +1666,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     </div>
                   ) : (
                     textOverlays.map((txt) => {
-                      const leftPct = Math.max(0, Math.min(98, (txt.startSec / totalDur) * 100));
+                      const leftPct = Math.max(0, Math.min(98, (txt.startSec / displayDur) * 100));
                       const widthPct = Math.max(
-                        2.4,
-                        Math.min(100 - leftPct, (txt.durationSec / totalDur) * 100)
+                        1.2,
+                        Math.min(100 - leftPct, (txt.durationSec / displayDur) * 100)
                       );
                       const isSel = selectedTextOverlayId === txt.id;
                       const previewText = txt.text.replace(/\s+/g, ' ').trim() || 'Texte';
@@ -1509,10 +1753,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     </div>
                   ) : (
                     imageOverlays.map((ov) => {
-                      const leftPct = Math.max(0, Math.min(98, (ov.startSec / totalDur) * 100));
+                      const leftPct = Math.max(0, Math.min(98, (ov.startSec / displayDur) * 100));
                       const widthPct = Math.max(
-                        2.4,
-                        Math.min(100 - leftPct, (ov.durationSec / totalDur) * 100)
+                        1.2,
+                        Math.min(100 - leftPct, (ov.durationSec / displayDur) * 100)
                       );
                       const isSel = selectedImageOverlayId === ov.id;
                       return (
@@ -1580,10 +1824,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     </button>
                   ) : (
                     subtitleCues.map((cue) => {
-                      const leftPct = (cue.startSec / totalDur) * 100;
+                      const leftPct = (cue.startSec / displayDur) * 100;
                       const widthPct = Math.max(
-                        1.4,
-                        ((cue.endSec - cue.startSec) / totalDur) * 100
+                        1.0,
+                        ((cue.endSec - cue.startSec) / displayDur) * 100
                       );
                       const active =
                         simTimeSec >= cue.startSec && simTimeSec <= cue.endSec;
@@ -1611,13 +1855,27 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
                 )}
 
-                {/* Track V1: Scenes / Verses (DaVinci steel-blue clip framing) */}
-                <div className="relative h-9 border-b border-[#252830] bg-[#141518]">
+                {/* Track V1: Scenes / Verses + unlimited dropped Videos & Images */}
+                <div
+                  data-testid="studio-v1-scenes-lane"
+                  data-universal-track-id={BUILTIN_TRACK_V1_ID}
+                  style={{ height: `${v1RowHeightPx}px` }}
+                  {...makePoolDropHandlers(BUILTIN_TRACK_V1_ID, 'v1')}
+                  className={`relative border-b border-[#252830] transition-colors ${
+                    poolDragHover?.trackId === BUILTIN_TRACK_V1_ID
+                      ? poolDragHover.allowed
+                        ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
+                        : 'bg-[#2b2416] ring-2 ring-inset ring-[#f59e0b]'
+                      : dragOverTrackId === BUILTIN_TRACK_V1_ID
+                      ? 'bg-[#232b36] ring-1 ring-inset ring-[#e04f3e]'
+                      : 'bg-[#141518]'
+                  }`}
+                >
                   {timeline.segments.map((seg, idx) => {
-                    const leftPct = (seg.startSec / totalDur) * 100;
+                    const leftPct = (seg.startSec / displayDur) * 100;
                     const widthPct = Math.max(
-                      1.8,
-                      ((seg.endSec - seg.startSec) / totalDur) * 100
+                      1.2,
+                      ((seg.endSec - seg.startSec) / displayDur) * 100
                     );
                     const active =
                       simTimeSec >= seg.startSec && simTimeSec < seg.endSec;
@@ -1629,10 +1887,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           ev.stopPropagation();
                           onSeek(seg.startSec + 0.05);
                         }}
-                        title={`Scène ${idx + 1} (${formatTimeMMSS(seg.startSec)})`}
+                        title={`Scène ${idx + 1} (${formatTimeMMSS(seg.startSec)}) • Déposez des vidéos ou images ici`}
                         className={`absolute top-0.5 bottom-0.5 rounded-[2px] px-1.5 text-[9.5px] font-mono font-semibold truncate text-left cursor-pointer border transition-colors ${
                           active
-                            ? 'bg-[#2a4563] border-[#e04f3e] text-white z-10'
+                            ? 'bg-[#2a4563] border-[#e04f3e] text-white'
                             : 'bg-[#202d3d] border-[#4c88c4] text-[#d3e4f5] hover:border-[#7fb2e5]'
                         }`}
                         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
@@ -1645,26 +1903,55 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       </button>
                     );
                   })}
+                  {v1BuiltinTrack &&
+                    (v1Layout?.lanes || []).map(({ element, laneIndex }) =>
+                      renderUniversalElementClip(v1BuiltinTrack, element, laneIndex)
+                    )}
+                  {renderPoolDropIndicator(BUILTIN_TRACK_V1_ID)}
                 </div>
 
-                {/* Track A1: Main Audio Waveform (Emerald green DaVinci ribbon) */}
-                <div className="relative h-8 border-b border-[#252830] bg-[#131917] flex items-center px-0.5 gap-[1.5px]">
-                  {effectivePeaks.map((amp, i) => {
-                    const barPct = ((i + 0.5) / effectivePeaks.length) * 100;
-                    const passed = barPct <= playheadPct;
-                    return (
-                      <span
-                        key={i}
-                        aria-hidden="true"
-                        className={`flex-1 rounded-[1px] transition-colors ${
-                          passed ? 'bg-[#4fd16e]' : 'bg-[#3b8f50]/80'
-                        }`}
-                        style={{
-                          height: `${Math.max(14, Math.min(92, Math.round(amp * 92)))}%`,
-                        }}
-                      />
-                    );
-                  })}
+                {/* Track A1: Main Audio Waveform + unlimited dropped Audio clips */}
+                <div
+                  data-testid="studio-a1-audio-lane"
+                  data-universal-track-id={BUILTIN_TRACK_A1_ID}
+                  style={{ height: `${a1RowHeightPx}px` }}
+                  {...makePoolDropHandlers(BUILTIN_TRACK_A1_ID, 'a1')}
+                  className={`relative border-b border-[#252830] overflow-hidden transition-colors ${
+                    poolDragHover?.trackId === BUILTIN_TRACK_A1_ID
+                      ? poolDragHover.allowed
+                        ? 'bg-[#19281d] ring-2 ring-inset ring-[#e04f3e]'
+                        : 'bg-[#2b2416] ring-2 ring-inset ring-[#f59e0b]'
+                      : dragOverTrackId === BUILTIN_TRACK_A1_ID
+                      ? 'bg-[#19261d] ring-1 ring-inset ring-[#e04f3e]'
+                      : 'bg-[#131917]'
+                  }`}
+                >
+                  <div
+                    className="h-full flex items-center px-0.5 gap-[1.5px]"
+                    style={{ width: `${Math.min(100, (totalDur / displayDur) * 100)}%` }}
+                  >
+                    {effectivePeaks.map((amp, i) => {
+                      const barPct = ((i + 0.5) / effectivePeaks.length) * (totalDur / displayDur) * 100;
+                      const passed = barPct <= playheadPct;
+                      return (
+                        <span
+                          key={i}
+                          aria-hidden="true"
+                          className={`flex-1 rounded-[1px] transition-colors ${
+                            passed ? 'bg-[#4fd16e]' : 'bg-[#3b8f50]/80'
+                          }`}
+                          style={{
+                            height: `${Math.max(14, Math.min(92, Math.round(amp * 92)))}%`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  {a1BuiltinTrack &&
+                    (a1Layout?.lanes || []).map(({ element, laneIndex }) =>
+                      renderUniversalElementClip(a1BuiltinTrack, element, laneIndex)
+                    )}
+                  {renderPoolDropIndicator(BUILTIN_TRACK_A1_ID)}
                 </div>
 
                 {/* Extra Unlimited Multi-Clip Audio Tracks (A2, A3, A4, ...) */}
@@ -1674,10 +1961,18 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     <div
                       key={track.id}
                       data-testid={`studio-extra-audio-lane-${track.id}`}
-                      className={`relative h-10 border-b border-[#DCD9D0] ${
-                        track.muted ? 'bg-[#ECEAE2]/85 opacity-60' : 'bg-[#EFF6FF]/55'
+                      {...makePoolDropHandlers(track.id, 'extra_audio')}
+                      className={`relative h-10 border-b border-[#DCD9D0] transition-colors ${
+                        poolDragHover?.trackId === track.id
+                          ? poolDragHover.allowed
+                            ? 'bg-[#dbeafe] ring-2 ring-inset ring-[#e04f3e]'
+                            : 'bg-[#fef3c7] ring-2 ring-inset ring-[#f59e0b]'
+                          : track.muted
+                          ? 'bg-[#ECEAE2]/85 opacity-60'
+                          : 'bg-[#EFF6FF]/55'
                       }`}
                     >
+                      {renderPoolDropIndicator(track.id)}
                       {clips.length === 0 ? (
                         <div
                           onClick={(ev) => ev.stopPropagation()}
@@ -1696,11 +1991,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         clips.map((clip) => {
                           const leftPct = Math.max(
                             0,
-                            Math.min(98, (clip.startSec / totalDur) * 100)
+                            Math.min(98, (clip.startSec / displayDur) * 100)
                           );
                           const widthPct = Math.max(
-                            2.4,
-                            Math.min(100 - leftPct, (clip.durationSec / totalDur) * 100)
+                            1.2,
+                            Math.min(100 - leftPct, (clip.durationSec / displayDur) * 100)
                           );
                           const isSelected =
                             selectedAudioClip?.trackId === track.id &&
@@ -1808,23 +2103,25 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 })}
 
                 {/* Universal Mixed-Media Tracks Lanes */}
-                {universalTracks.map((track) => {
+                {customUniversalTracks.map((track) => {
                   const layoutInfo = universalTrackLayouts.get(track.id);
                   const lanes = layoutInfo?.lanes || [];
                   const rowHeightPx = layoutInfo?.rowHeightPx || 38;
                   const isTarget = activeTargetTrackId === track.id;
                   const isDragOver = dragOverTrackId === track.id;
+                  const isPoolHover = poolDragHover?.trackId === track.id;
 
                   return (
                     <div
                       key={track.id}
                       data-testid={`studio-universal-track-lane-${track.id}`}
                       data-universal-track-id={track.id}
+                      {...makePoolDropHandlers(track.id, 'universal')}
                       onClick={() => onSelectTargetTrack?.(track.id)}
                       style={{ height: `${rowHeightPx}px` }}
                       className={`relative border-b border-[#252830] transition-colors ${
-                        isDragOver
-                          ? 'bg-[#2a2220] ring-1 ring-inset ring-[#e04f3e]'
+                        isPoolHover || isDragOver
+                          ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
                           : isTarget
                           ? 'bg-[#1b1e25]'
                           : 'bg-[#141518]'
@@ -1858,87 +2155,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           )}
                         </div>
                       ) : (
-                        lanes.map(({ element, laneIndex }) => {
-                          const leftPct = Math.max(
-                            0,
-                            Math.min(99, (element.startSec / totalDur) * 100)
-                          );
-                          const widthPct = Math.max(
-                            1.8,
-                            Math.min(100 - leftPct, (element.durationSec / totalDur) * 100)
-                          );
-                          const isSelected =
-                            selectedUniversalElement?.trackId === track.id &&
-                            selectedUniversalElement?.elementId === element.id;
-                          const meta = TIMELINE_ELEMENT_KIND_META[element.kind];
-                          const topPx = 4 + laneIndex * 28;
-
-                          return (
-                            <div
-                              key={element.id}
-                              data-testid={`studio-universal-el-${element.id}`}
-                              onPointerDown={(ev) =>
-                                startUniversalElementDrag(ev, 'move', track, element)
-                              }
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                onSelectAudioClip(null);
-                                onSelectImageOverlay?.(null);
-                                onSelectTextOverlay?.(null);
-                                onSelectTargetTrack?.(track.id);
-                                onSelectUniversalElement?.({
-                                  trackId: track.id,
-                                  elementId: element.id,
-                                });
-                              }}
-                              title={`${meta.label} · ${element.label} (${element.startSec.toFixed(1)}s → ${(element.startSec + element.durationSec).toFixed(1)}s) · Glisser pour déplacer ou changer de piste`}
-                              style={{
-                                left: `${leftPct}%`,
-                                width: `${widthPct}%`,
-                                top: `${topPx}px`,
-                                height: '24px',
-                              }}
-                              className={`group absolute rounded-[3px] border flex items-center overflow-hidden select-none transition-shadow ${
-                                track.locked ? 'cursor-not-allowed opacity-75' : 'cursor-grab active:cursor-grabbing'
-                              } ${
-                                isSelected
-                                  ? `${meta.selectedBgClass} border-[#e04f3e] ring-1 ring-[#e04f3e] z-10 shadow-md`
-                                  : `${meta.bgClass} ${meta.borderClass} hover:brightness-110`
-                              } ${element.muted ? 'opacity-45' : ''}`}
-                            >
-                              {/* Left Resize Handle */}
-                              <div
-                                onPointerDown={(ev) =>
-                                  startUniversalElementDrag(ev, 'resize_left', track, element)
-                                }
-                                title="Ajuster le début"
-                                className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/25 hover:bg-[#e04f3e]/80"
-                              />
-                              <div className="relative flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
-                                <span
-                                  className={`px-1 rounded-[2px] text-[7.5px] font-mono font-bold text-white shrink-0 ${meta.badgeBgClass}`}
-                                >
-                                  {meta.shortLabel}
-                                </span>
-                                <span className={`text-[9px] font-semibold truncate ${meta.textClass}`}>
-                                  {element.kind === 'text' && element.text ? element.text : element.label}
-                                </span>
-                                <span className="ml-auto pl-1 text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline text-white/80">
-                                  {element.durationSec.toFixed(1)}s
-                                </span>
-                              </div>
-                              {/* Right Resize Handle */}
-                              <div
-                                onPointerDown={(ev) =>
-                                  startUniversalElementDrag(ev, 'resize_right', track, element)
-                                }
-                                title="Modifier la durée"
-                                className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/25 hover:bg-[#e04f3e]/80"
-                              />
-                            </div>
-                          );
-                        })
+                        lanes.map(({ element, laneIndex }) =>
+                          renderUniversalElementClip(track, element, laneIndex)
+                        )
                       )}
+                      {renderPoolDropIndicator(track.id)}
                     </div>
                   );
                 })}

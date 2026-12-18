@@ -24,6 +24,14 @@ import type {
   StudioUniversalTrack,
   TimelineElementKind,
 } from '../../utils/studioTimelineTracks';
+import {
+  BUILTIN_TRACK_A1_ID,
+  BUILTIN_TRACK_V1_ID,
+  isBuiltinTrackId,
+  setActiveDraggedPoolItem,
+  writeDraggedPoolItemToDataTransfer,
+  type StudioDraggedPoolItem,
+} from '../../utils/studioTimelineDrag';
 
 export interface StudioMediaPoolAudioItem {
   id: string;
@@ -403,7 +411,8 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
           src={entry.item.thumbUrl || entry.item.url}
           alt={entry.name}
           loading="lazy"
-          className="w-full h-full object-cover"
+          draggable={false}
+          className="w-full h-full object-cover pointer-events-none"
         />
       );
     }
@@ -413,7 +422,8 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
           src={entry.item.url}
           alt={entry.name}
           loading="lazy"
-          className="w-full h-full object-contain bg-[#18191e] p-1"
+          draggable={false}
+          className="w-full h-full object-contain bg-[#18191e] p-1 pointer-events-none"
         />
       );
     }
@@ -423,7 +433,8 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
           src={entry.item.url}
           alt={entry.name}
           loading="lazy"
-          className="w-full h-full object-contain bg-[#18191e] p-2"
+          draggable={false}
+          className="w-full h-full object-contain bg-[#18191e] p-2 pointer-events-none"
         />
       );
     }
@@ -493,11 +504,18 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
   };
 
   const handleAddEntryToUniversalTrack = (entry: UnifiedPoolEntry) => {
-    const destId = activeTargetTrackId || universalTracks[0]?.id;
-    if (!destId) return;
+    const customTracks = universalTracks.filter((tr) => !isBuiltinTrackId(tr.id));
+    const fallbackDest =
+      entry.entryType === 'audio' ? BUILTIN_TRACK_A1_ID : BUILTIN_TRACK_V1_ID;
+    const destId =
+      activeTargetTrackId &&
+      (isBuiltinTrackId(activeTargetTrackId) ||
+        customTracks.some((t) => t.id === activeTargetTrackId))
+        ? activeTargetTrackId
+        : fallbackDest;
     if (entry.entryType === 'media' && onAddMediaToUniversalTrack) {
       onAddMediaToUniversalTrack(
-        destId,
+        destId === BUILTIN_TRACK_A1_ID ? BUILTIN_TRACK_V1_ID : destId,
         entry.item.kind === 'video' ? 'video' : 'image',
         {
           url: entry.item.url,
@@ -509,23 +527,29 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
       return;
     }
     if (entry.entryType === 'overlay' && onAddMediaToUniversalTrack) {
-      onAddMediaToUniversalTrack(destId, 'image', {
-        url: entry.item.url,
-        label: entry.name,
-        durationSec: entry.item.durationSec,
-      });
+      onAddMediaToUniversalTrack(
+        destId === BUILTIN_TRACK_A1_ID ? BUILTIN_TRACK_V1_ID : destId,
+        'image',
+        {
+          url: entry.item.url,
+          label: entry.name,
+          durationSec: entry.item.durationSec,
+        }
+      );
       return;
     }
     if (entry.entryType === 'audio' && onAddAudioToUniversalTrack) {
-      onAddAudioToUniversalTrack(destId, entry.id);
+      onAddAudioToUniversalTrack(
+        destId === BUILTIN_TRACK_V1_ID ? BUILTIN_TRACK_A1_ID : destId,
+        entry.id
+      );
     }
   };
 
   const canAddEntryToTrack = (entry: UnifiedPoolEntry) =>
-    universalTracks.length > 0 &&
-    ((entry.entryType === 'media' && Boolean(onAddMediaToUniversalTrack)) ||
-      (entry.entryType === 'overlay' && Boolean(onAddMediaToUniversalTrack)) ||
-      (entry.entryType === 'audio' && Boolean(onAddAudioToUniversalTrack)));
+    (entry.entryType === 'media' && Boolean(onAddMediaToUniversalTrack)) ||
+    (entry.entryType === 'overlay' && Boolean(onAddMediaToUniversalTrack)) ||
+    (entry.entryType === 'audio' && Boolean(onAddAudioToUniversalTrack));
 
   const handleDeleteEntry = (entry: UnifiedPoolEntry) => {
     if (entry.entryType === 'media' && entry.item.isCustom) {
@@ -539,6 +563,51 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
     if (entry.entryType === 'logo') {
       onRemoveLogoItem?.();
     }
+  };
+
+  const buildDragPayload = (entry: UnifiedPoolEntry): StudioDraggedPoolItem => {
+    if (entry.entryType === 'media') {
+      return {
+        kind: entry.item.kind,
+        id: entry.id,
+        label: entry.name,
+        url: entry.item.url,
+        thumbUrl: entry.item.thumbUrl,
+        durationSec: entry.item.durationSec,
+      };
+    }
+    if (entry.entryType === 'overlay') {
+      return {
+        kind: 'overlay',
+        id: entry.id,
+        label: entry.name,
+        url: entry.item.url,
+        durationSec: entry.item.durationSec,
+      };
+    }
+    if (entry.entryType === 'audio') {
+      return {
+        kind: 'audio',
+        id: entry.id,
+        label: entry.name,
+        durationSec: entry.item.durationSec,
+      };
+    }
+    if (entry.entryType === 'logo') {
+      return {
+        kind: 'logo',
+        id: entry.id,
+        label: entry.name,
+        url: entry.item.url,
+      };
+    }
+    return {
+      kind: 'subtitle',
+      id: entry.id,
+      label: entry.name,
+      cueCount: entry.item.cueCount,
+      previewText: entry.item.previewText,
+    };
   };
 
   const canDeleteEntry = (entry: UnifiedPoolEntry) =>
@@ -652,20 +721,24 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
         </div>
       )}
 
-      {onAddMediaToUniversalTrack && universalTracks.length > 0 && (
+      {onAddMediaToUniversalTrack && universalTracks.some((tr) => !isBuiltinTrackId(tr.id)) && (
         <div className="shrink-0 px-3 py-1 bg-[#1c1d22] border-b border-[#292b33] flex items-center gap-1.5 text-[10px]">
           <span className="text-[#8a909f] shrink-0">Piste cible :</span>
           <select
-            value={activeTargetTrackId || universalTracks[0]?.id || ''}
+            value={activeTargetTrackId || BUILTIN_TRACK_V1_ID}
             onChange={(e) => onChangeTargetTrackId?.(e.target.value)}
             aria-label="Piste cible pour l'ajout"
             className="flex-1 min-w-0 h-5 px-1.5 rounded bg-[#141518] border border-[#343740] text-[10px] text-[#e5e7eb] cursor-pointer"
           >
-            {universalTracks.map((tr) => (
-              <option key={tr.id} value={tr.id}>
-                {tr.name} ({tr.elements.length})
-              </option>
-            ))}
+            <option value={BUILTIN_TRACK_V1_ID}>V1 Scènes</option>
+            <option value={BUILTIN_TRACK_A1_ID}>A1 Audio principal</option>
+            {universalTracks
+              .filter((tr) => !isBuiltinTrackId(tr.id))
+              .map((tr) => (
+                <option key={tr.id} value={tr.id}>
+                  {tr.name} ({tr.elements.length})
+                </option>
+              ))}
           </select>
           {onAddUniversalTrack && (
             <button
@@ -713,6 +786,14 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
               return (
                 <div
                   key={`${entry.entryType}-${entry.id}`}
+                  draggable
+                  onDragStart={(e) => {
+                    writeDraggedPoolItemToDataTransfer(
+                      e.dataTransfer,
+                      buildDragPayload(entry)
+                    );
+                  }}
+                  onDragEnd={() => setActiveDraggedPoolItem(null)}
                   onClick={() => handleActivateEntry(entry)}
                   role="button"
                   tabIndex={0}
@@ -722,8 +803,8 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                       handleActivateEntry(entry);
                     }
                   }}
-                  title={entry.name}
-                  className="group flex flex-col gap-1 cursor-pointer outline-none min-w-0"
+                  title={`${entry.name} • Glisser vers une piste de la timeline`}
+                  className="group flex flex-col gap-1 cursor-grab active:cursor-grabbing outline-none min-w-0"
                 >
                   <div
                     className={`relative aspect-[16/10] w-full bg-[#151619] overflow-hidden rounded-[2px] border transition-colors ${
@@ -822,8 +903,17 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                 <button
                   key={`${entry.entryType}-${entry.id}`}
                   type="button"
+                  draggable
+                  onDragStart={(e) => {
+                    writeDraggedPoolItemToDataTransfer(
+                      e.dataTransfer,
+                      buildDragPayload(entry)
+                    );
+                  }}
+                  onDragEnd={() => setActiveDraggedPoolItem(null)}
                   onClick={() => handleActivateEntry(entry)}
-                  className={`w-full px-2 py-1.5 flex items-center gap-2.5 text-left cursor-pointer transition-colors ${
+                  title={`${entry.name} • Glisser vers une piste de la timeline`}
+                  className={`w-full px-2 py-1.5 flex items-center gap-2.5 text-left cursor-grab active:cursor-grabbing transition-colors ${
                     selected ? 'bg-[#31343e] text-white' : 'hover:bg-[#2a2c34] text-[#b9bec9]'
                   }`}
                 >
