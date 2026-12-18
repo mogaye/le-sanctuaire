@@ -99,6 +99,10 @@ export type StudioMediaFilterId =
   | 'videos'
   | 'favorites'
   | 'recent'
+  | 'audio'
+  | 'overlays'
+  | 'logo'
+  | 'subtitles'
   | 'noir'
   | 'blanc'
   | '4k';

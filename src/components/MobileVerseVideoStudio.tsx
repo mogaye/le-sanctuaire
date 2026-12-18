@@ -1962,6 +1962,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const visibleBackgroundCards = useMemo(() => {
     let base = allBackgroundCards;
+    if (
+      bgFilter === 'audio' ||
+      bgFilter === 'overlays' ||
+      bgFilter === 'logo' ||
+      bgFilter === 'subtitles'
+    ) {
+      return [];
+    }
     if (bgFilter === 'custom') base = base.filter((c) => c.isCustom);
     else if (bgFilter === 'images') base = base.filter((c) => c.kind === 'image');
     else if (bgFilter === 'videos') base = base.filter((c) => c.kind === 'video');
@@ -7394,7 +7402,41 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         >
           <StudioDaVinciMediaPool
             items={visibleBackgroundCards}
+            audioItems={voiceAudioLibrary.map((a) => ({
+              id: a.id,
+              name: a.name,
+              durationSec: a.durationSec,
+              peaks: a.peaks,
+            }))}
+            overlayItems={imageOverlays.map((ov) => ({
+              id: ov.id,
+              name: ov.label,
+              url: ov.url,
+              startSec: ov.startSec,
+              durationSec: ov.durationSec,
+            }))}
+            logoItem={
+              customLogoUrl
+                ? {
+                    id: 'studio-custom-logo',
+                    name: customLogoName || 'Logo personnalisé',
+                    url: customLogoUrl,
+                  }
+                : null
+            }
+            subtitleItem={
+              activeSubtitleCues.length > 0
+                ? {
+                    id: 'studio-active-subtitles',
+                    name: `Sous-titres (${activeSubtitleCues.length})`,
+                    cueCount: activeSubtitleCues.length,
+                    previewText: activeSubtitleCues[0]?.text || '',
+                  }
+                : null
+            }
             activeBgId={bgId}
+            activeAudioId={activeVoiceAudioId}
+            activeOverlayId={selectedImageOverlayId}
             mediaFilter={bgFilter}
             onChangeMediaFilter={setBgFilter}
             searchQuery={mediaSearchQuery}
@@ -7418,6 +7460,29 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 );
               }
             }}
+            onSelectAudioItem={(audioId) => {
+              setActiveVoiceAudioId(audioId);
+            }}
+            onSelectOverlayItem={(overlayId) => {
+              setSelectedImageOverlayId(overlayId);
+              setSelectedTextOverlayId(null);
+              setSelectedAudioClip(null);
+              setSelectedUniversalElement(null);
+              const found = imageOverlays.find((o) => o.id === overlayId);
+              if (found) {
+                handleSeekSimulation(found.startSec);
+              }
+            }}
+            onRemoveOverlayItem={handleRemoveImageOverlay}
+            onSelectLogoItem={() => {
+              setDvRightPanelMode('inspector');
+              setIsInspectorCollapsed(false);
+              handleSelectLeftTool('branding');
+            }}
+            onRemoveLogoItem={handleRemoveCustomLogo}
+            onSelectSubtitlesItem={() => {
+              setIsSubtitleDrawerOpen(true);
+            }}
             onInsertImageOverlay={(url, label) => handleInsertImageOverlay(url, label, simTimeSec)}
             onRemoveCustomMedia={handleRemoveCustomMedia}
             onTriggerUploadMedia={() => mediaFileInputRef.current?.click()}
@@ -7435,7 +7500,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               logoFileInputRef.current?.click();
             }}
             onTriggerImportSubtitles={() => subtitleFileInputRef.current?.click()}
-            onTriggerImportImageOverlay={() => imageFileInputRef.current?.click()}
+            onTriggerImportImageOverlay={handleTriggerImportImageOverlay}
             importNotice={mediaPoolImportNotice}
             onOpenFullMediaLibrary={() => {
               setDvRightPanelMode('inspector');
@@ -7452,6 +7517,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             onChangeTargetTrackId={setActiveTargetTrackId}
             onAddUniversalTrack={() => handleAddUniversalTrack()}
             onAddMediaToUniversalTrack={handleAddMediaToUniversalTrack}
+            onAddAudioToUniversalTrack={(trackId, audioId) => {
+              const audioItem = voiceAudioLibrary.find((a) => a.id === audioId);
+              if (!audioItem) return;
+              handleInsertVoiceLibraryClip(`uni:${trackId}`, audioItem, simTimeSec);
+            }}
           />
         </div>
 
