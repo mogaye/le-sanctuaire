@@ -18,6 +18,10 @@ import type {
   StudioBackgroundCardItem,
   StudioMediaFilterId,
 } from './StudioMediaBrowserPanel';
+import type {
+  StudioUniversalTrack,
+  TimelineElementKind,
+} from '../../utils/studioTimelineTracks';
 
 interface StudioDaVinciMediaPoolProps {
   items: StudioBackgroundCardItem[];
@@ -52,6 +56,15 @@ interface StudioDaVinciMediaPoolProps {
   };
   isSavingMedia?: boolean;
   isLoadingLibrary?: boolean;
+  universalTracks?: StudioUniversalTrack[];
+  activeTargetTrackId?: string | null;
+  onChangeTargetTrackId?: (trackId: string) => void;
+  onAddUniversalTrack?: () => string;
+  onAddMediaToUniversalTrack?: (
+    trackId: string,
+    kind: Extract<TimelineElementKind, 'video' | 'image'>,
+    payload: { url: string; thumbUrl?: string; label: string; durationSec?: number }
+  ) => void;
 }
 
 const FILTER_CHIPS: Array<{ id: StudioMediaFilterId; label: string }> = [
@@ -90,6 +103,11 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
   mediaCounts,
   isSavingMedia = false,
   isLoadingLibrary = false,
+  universalTracks = [],
+  activeTargetTrackId = null,
+  onChangeTargetTrackId,
+  onAddUniversalTrack,
+  onAddMediaToUniversalTrack,
 }) => {
   const favSet = useMemo(() => new Set(favoriteBgIds), [favoriteBgIds]);
 
@@ -255,6 +273,38 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
         </div>
       )}
 
+      {onAddMediaToUniversalTrack && universalTracks.length > 0 && (
+        <div className="shrink-0 px-3 py-1 bg-[#1c1d22] border-b border-[#292b33] flex items-center gap-1.5 text-[10px]">
+          <span className="text-[#8a909f] shrink-0">Piste cible :</span>
+          <select
+            value={activeTargetTrackId || universalTracks[0]?.id || ''}
+            onChange={(e) => onChangeTargetTrackId?.(e.target.value)}
+            aria-label="Piste cible pour l'ajout"
+            className="flex-1 min-w-0 h-5 px-1.5 rounded bg-[#141518] border border-[#343740] text-[10px] text-[#e5e7eb] cursor-pointer"
+          >
+            {universalTracks.map((tr) => (
+              <option key={tr.id} value={tr.id}>
+                {tr.name} ({tr.elements.length})
+              </option>
+            ))}
+          </select>
+          {onAddUniversalTrack && (
+            <button
+              type="button"
+              onClick={() => {
+                const newId = onAddUniversalTrack();
+                onChangeTargetTrackId?.(newId);
+              }}
+              title="Créer une nouvelle piste libre"
+              className="h-5 px-1.5 rounded bg-[#2d313b] hover:bg-[#3a3f4b] text-[#e5e7eb] cursor-pointer shrink-0 inline-flex items-center gap-0.5"
+            >
+              <Plus className="w-2.5 h-2.5 text-[#e04f3e]" />
+              <span>Piste</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Airy thumbnail grid with soft spacing */}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-3 bg-[#222328]">
 
@@ -325,6 +375,33 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
 
                     {/* Hover actions only */}
                     <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-1 right-1 flex items-center gap-0.5">
+                      {onAddMediaToUniversalTrack && universalTracks.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid={`dv-pool-add-to-track-${item.id}`}
+                          title="Ajouter à la piste cible (sans remplacer les éléments existants)"
+                          aria-label={`Ajouter ${item.name} à la piste cible`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const destId = activeTargetTrackId || universalTracks[0]?.id;
+                            if (!destId) return;
+                            onAddMediaToUniversalTrack(
+                              destId,
+                              isVideo ? 'video' : 'image',
+                              {
+                                url: item.url,
+                                thumbUrl: item.thumbUrl,
+                                label: item.name,
+                                durationSec: item.durationSec,
+                              }
+                            );
+                          }}
+                          className="h-4 px-1 rounded-[2px] bg-[#1f344d]/95 hover:bg-[#e04f3e] border border-white/25 flex items-center gap-0.5 text-[8.5px] font-semibold text-white cursor-pointer"
+                        >
+                          <Plus className="w-2 h-2" />
+                          <span>Piste</span>
+                        </button>
+                      )}
                       {!isVideo && onInsertImageOverlay && (
                         <button
                           type="button"
@@ -400,6 +477,32 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                     className="w-10 h-6 object-cover rounded-[2px] shrink-0 bg-black"
                   />
                   <span className="flex-1 text-[10.5px] font-mono truncate">{item.name}</span>
+                  {onAddMediaToUniversalTrack && universalTracks.length > 0 && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      title="Ajouter à la piste cible"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const destId = activeTargetTrackId || universalTracks[0]?.id;
+                        if (!destId) return;
+                        onAddMediaToUniversalTrack(
+                          destId,
+                          item.kind === 'video' ? 'video' : 'image',
+                          {
+                            url: item.url,
+                            thumbUrl: item.thumbUrl,
+                            label: item.name,
+                            durationSec: item.durationSec,
+                          }
+                        );
+                      }}
+                      className="h-5 px-1.5 rounded bg-[#233246] hover:bg-[#e04f3e] text-[9px] font-semibold text-white inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-2.5 h-2.5" />
+                      <span>Piste</span>
+                    </span>
+                  )}
                   {isFav && <Star className="w-3 h-3 text-[#facc15] fill-[#facc15] shrink-0" />}
                 </button>
               );

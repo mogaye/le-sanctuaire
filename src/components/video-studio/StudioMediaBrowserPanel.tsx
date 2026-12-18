@@ -1,4 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type {
+  StudioUniversalTrack,
+  TimelineElementKind,
+} from '../../utils/studioTimelineTracks';
 import {
   AlertCircle,
   Bell,
@@ -213,6 +217,15 @@ export interface StudioMediaBrowserPanelProps {
   onTriggerImportImageOverlay?: () => void;
   onInsertImageOverlay?: (url: string, label: string, startSec?: number) => void;
   imageOverlaysCount?: number;
+  universalTracks?: StudioUniversalTrack[];
+  activeTargetTrackId?: string | null;
+  onChangeTargetTrackId?: (trackId: string) => void;
+  onAddUniversalTrack?: () => string;
+  onAddMediaToUniversalTrack?: (
+    trackId: string,
+    kind: Extract<TimelineElementKind, 'video' | 'image'>,
+    payload: { url: string; thumbUrl?: string; label: string; durationSec?: number }
+  ) => void;
 }
 
 export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = ({
@@ -283,6 +296,11 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
   onTriggerImportImageOverlay,
   onInsertImageOverlay,
   imageOverlaysCount = 0,
+  universalTracks = [],
+  activeTargetTrackId = null,
+  onChangeTargetTrackId,
+  onAddUniversalTrack,
+  onAddMediaToUniversalTrack,
 }) => {
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
@@ -911,6 +929,31 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {onAddMediaToUniversalTrack && universalTracks.length > 0 && (
+                            <button
+                              type="button"
+                              title="Ajouter à la piste cible"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                const destId = activeTargetTrackId || universalTracks[0]?.id;
+                                if (!destId) return;
+                                onAddMediaToUniversalTrack(
+                                  destId,
+                                  bg.kind === 'video' ? 'video' : 'image',
+                                  {
+                                    url: bg.url,
+                                    thumbUrl: bg.thumbUrl,
+                                    label: bg.name,
+                                    durationSec: bg.durationSec,
+                                  }
+                                );
+                              }}
+                              className="h-6 px-1.5 rounded-full bg-[#1E3A8A] text-white text-[9.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Piste</span>
+                            </button>
+                          )}
                           {bg.kind === 'image' && onInsertImageOverlay && (
                             <button
                               type="button"
@@ -1030,6 +1073,31 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                         )}
 
                         <div className="flex items-center gap-0.5">
+                          {onAddMediaToUniversalTrack && universalTracks.length > 0 && (
+                            <button
+                              type="button"
+                              title="Ajouter à la piste cible (sans remplacer l’existant)"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                const destId = activeTargetTrackId || universalTracks[0]?.id;
+                                if (!destId) return;
+                                onAddMediaToUniversalTrack(
+                                  destId,
+                                  bg.kind === 'video' ? 'video' : 'image',
+                                  {
+                                    url: bg.url,
+                                    thumbUrl: bg.thumbUrl,
+                                    label: bg.name,
+                                    durationSec: bg.durationSec,
+                                  }
+                                );
+                              }}
+                              className="h-5 px-1.5 rounded-full bg-[#1E3A8A]/95 hover:bg-[#2563EB] text-white text-[8.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer shadow-sm opacity-0 group-hover:opacity-100 transition-all"
+                            >
+                              <Plus className="w-2.5 h-2.5" />
+                              <span>Piste</span>
+                            </button>
+                          )}
                           {bg.kind === 'image' && onInsertImageOverlay && (
                             <button
                               type="button"
@@ -1131,15 +1199,34 @@ export const StudioMediaBrowserPanel: React.FC<StudioMediaBrowserPanelProps> = (
                 <select
                   data-testid="studio-audio-target-track-select"
                   value={targetAudioTrackId || ''}
-                  onChange={(e) => onChangeTargetAudioTrackId(e.target.value || null)}
+                  onChange={(e) => {
+                    const val = e.target.value || null;
+                    onChangeTargetAudioTrackId(val);
+                    if (val && val.startsWith('uni:')) {
+                      onChangeTargetTrackId?.(val.slice(4));
+                    }
+                  }}
                   className="flex-1 min-w-0 h-7 px-2 rounded-xl bg-white/90 ring-1 ring-[#C6C3BA] text-[10.5px] font-bold text-[#1F2421] cursor-pointer"
                 >
-                  <option value="">Nouvelle piste automatique</option>
-                  {extraAudioTracks.map((trk, idx) => (
-                    <option key={trk.id} value={trk.id}>
-                      A{idx + 2} • {trk.label} ({trk.clips.length} élém.)
-                    </option>
-                  ))}
+                  <option value="">Sélectionner une piste</option>
+                  {universalTracks.length > 0 && (
+                    <optgroup label="Pistes libres (multi-éléments)">
+                      {universalTracks.map((ut) => (
+                        <option key={`uni:${ut.id}`} value={`uni:${ut.id}`}>
+                          {ut.name} ({ut.elements.length} élém.)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {extraAudioTracks.length > 0 && (
+                    <optgroup label="Pistes audio">
+                      {extraAudioTracks.map((trk, idx) => (
+                        <option key={trk.id} value={trk.id}>
+                          A{idx + 2} • {trk.label} ({trk.clips.length} élém.)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
 

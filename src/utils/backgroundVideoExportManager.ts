@@ -93,6 +93,12 @@ import {
   renderTextOverlaysOnCanvas,
 } from './studioTextOverlays';
 import type { StudioCanvasElementsConfig } from './studioCanvasElements';
+import {
+  type StudioUniversalTrack,
+  computeMaxUniversalTimelineDuration,
+  renderUniversalTracksVisualsOnCanvas,
+  universalTracksToSerializedAudioTracks,
+} from './studioTimelineTracks';
 
 const MAX_STAGE_DOWNLOAD_BYTES = 1500 * 1024 * 1024;
 
@@ -201,6 +207,7 @@ export interface StartBackgroundVideoExportParams {
   extraAudioTracks?: SerializedExtraAudioTrack[];
   imageOverlays?: StudioImageOverlayItem[];
   textOverlays?: StudioTextOverlayItem[];
+  universalTracks?: StudioUniversalTrack[];
   canvasElements?: StudioCanvasElementsConfig;
 }
 
@@ -1062,6 +1069,70 @@ export async function startBackgroundVideoExport(
           })()
         : Promise.resolve(new Map<string, HTMLImageElement>());
 
+    const activeUniversalTracks = Array.isArray(params.universalTracks)
+      ? params.universalTracks
+      : [];
+    const universalMediaPromise: Promise<{
+      images: Map<string, HTMLImageElement>;
+      videos: Map<string, HTMLVideoElement>;
+    }> =
+      activeUniversalTracks.length > 0
+        ? (async () => {
+            const imgUrls = new Set<string>();
+            const vidUrls = new Set<string>();
+            for (const tr of activeUniversalTracks) {
+              if (tr.hidden) continue;
+              for (const el of tr.elements || []) {
+                if (!el.url) continue;
+                if (el.kind === 'image') imgUrls.add(el.url);
+                else if (el.kind === 'video') vidUrls.add(el.url);
+              }
+            }
+            const images = new Map<string, HTMLImageElement>();
+            const videos = new Map<string, HTMLVideoElement>();
+            await Promise.all([
+              ...Array.from(imgUrls).map(async (origUrl) => {
+                let loadUrl = origUrl;
+                if (origUrl.startsWith('blob:')) {
+                  try {
+                    const res = await withStageTimeout(fetch(origUrl), 6000, null);
+                    if (res && res.ok) {
+                      const clonedUrl = URL.createObjectURL(await res.blob());
+                      activeOwnedMediaBlobUrls.push(clonedUrl);
+                      loadUrl = clonedUrl;
+                    }
+                  } catch {}
+                }
+                const img = await loadCanvasBackgroundImage(loadUrl);
+                if (img && img.width > 0 && img.height > 0) {
+                  images.set(origUrl, img);
+                }
+              }),
+              ...Array.from(vidUrls).map(async (origUrl) => {
+                let loadUrl = origUrl;
+                if (origUrl.startsWith('blob:')) {
+                  try {
+                    const res = await withStageTimeout(fetch(origUrl), 6000, null);
+                    if (res && res.ok) {
+                      const clonedUrl = URL.createObjectURL(await res.blob());
+                      activeOwnedMediaBlobUrls.push(clonedUrl);
+                      loadUrl = clonedUrl;
+                    }
+                  } catch {}
+                }
+                const vid = await loadExportBackgroundVideo(loadUrl);
+                if (vid) {
+                  videos.set(origUrl, vid);
+                }
+              }),
+            ]);
+            return { images, videos };
+          })()
+        : Promise.resolve({
+            images: new Map<string, HTMLImageElement>(),
+            videos: new Map<string, HTMLVideoElement>(),
+          });
+
     updateSnapshot({
       progressPct: 4,
       statusLabel: 'Chargement audio et arrière-plan...',
@@ -1135,16 +1206,25 @@ export async function startBackgroundVideoExport(
           abortCtrl.signal
         );
 
-    const [decodedBase, quizPlan, bgImg, bgSlideshowImages, bgVideo, logoImg, overlayImagesMap] =
-      await Promise.all([
-        audioPromise,
-        quizPlanPromise,
-        bgImgPromise,
-        bgSlideshowPromise,
-        bgVideoPromise,
-        logoImgPromise,
-        overlayImagesPromise,
-      ]);
+    const [
+      decodedBase,
+      quizPlan,
+      bgImg,
+      bgSlideshowImages,
+      bgVideo,
+      logoImg,
+      overlayImagesMap,
+      universalMediaCache,
+    ] = await Promise.all([
+      audioPromise,
+      quizPlanPromise,
+      bgImgPromise,
+      bgSlideshowPromise,
+      bgVideoPromise,
+      logoImgPromise,
+      overlayImagesPromise,
+      universalMediaPromise,
+    ]);
 
     activeExportBgVideo = bgVideo;
 
@@ -1241,6 +1321,19 @@ export async function startBackgroundVideoExport(
         }
       }
     }
+
+    const maxUniversalDurSec = computeMaxUniversalTimelineDuration(activeUniversalTracks);
+    if (maxUniversalDurSec > exactTimeline.totalDurationSec) {
+      exactTimeline = {
+        ...exactTimeline,
+        totalDurationSec: maxUniversalDurSec,
+      };
+    }
+
+    const mergedExportExtraAudioTracks: SerializedExtraAudioTrack[] = [
+      ...(Array.isArray(params.extraAudioTracks) ? params.extraAudioTracks : []),
+      ...universalTracksToSerializedAudioTracks(activeUniversalTracks),
+    ];
 
     const resolvedVoiceNotePeaks = isVoiceNoteMode
       ? isVoiceNoteQuranMode || (params.voiceNoteIntervals && params.voiceNoteIntervals.length > 0)
@@ -1423,8 +1516,15 @@ export async function startBackgroundVideoExport(
     const activeTextOverlays = Array.isArray(params.textOverlays)
       ? params.textOverlays.filter((t) => t && t.text && t.text.trim().length > 0)
       : [];
+    const hasUniversalVisuals = activeUniversalTracks.some(
+      (tr) =>
+        !tr.hidden &&
+        (tr.elements || []).some(
+          (el) => el.kind === 'image' || el.kind === 'video' || el.kind === 'text'
+        )
+    );
     const shouldCompositeOverlays =
-      activeImageOverlays.length > 0 || activeTextOverlays.length > 0;
+      activeImageOverlays.length > 0 || activeTextOverlays.length > 0 || hasUniversalVisuals;
     const customRenderFrameFn =
       shouldBurnSubtitles || shouldCompositeOverlays
         ? (
@@ -1436,6 +1536,38 @@ export async function startBackgroundVideoExport(
               baseRenderFrameFn(targetCtx, tSec, effectiveOpts);
             } else {
               renderVideoCanvasFrame(targetCtx, layout, exactTimeline, tSec, effectiveOpts);
+            }
+            if (hasUniversalVisuals) {
+              for (const tr of activeUniversalTracks) {
+                if (tr.hidden) continue;
+                for (const el of tr.elements || []) {
+                  if (el.kind !== 'video' || !el.url) continue;
+                  const end = el.startSec + el.durationSec;
+                  if (tSec < el.startSec || tSec >= end) continue;
+                  const vid = universalMediaCache.videos.get(el.url);
+                  if (!vid) continue;
+                  const localTime = Math.max(0, (el.trimStartSec || 0) + (tSec - el.startSec));
+                  const targetVidTime =
+                    Number.isFinite(vid.duration) && vid.duration > 0
+                      ? el.loop
+                        ? localTime % vid.duration
+                        : Math.min(vid.duration - 0.02, localTime)
+                      : localTime;
+                  if (Math.abs(vid.currentTime - targetVidTime) > 0.12) {
+                    try {
+                      vid.currentTime = Math.max(0, targetVidTime);
+                    } catch {}
+                  }
+                }
+              }
+              renderUniversalTracksVisualsOnCanvas(
+                targetCtx,
+                activeUniversalTracks,
+                universalMediaCache,
+                tSec,
+                effectiveOpts.width,
+                effectiveOpts.height
+              );
             }
             if (activeImageOverlays.length > 0) {
               renderImageOverlaysOnCanvas(
@@ -1491,7 +1623,7 @@ export async function startBackgroundVideoExport(
       renderOpts,
       audioCtx: ctx,
       decodedBuffers: exportDecoded,
-      extraAudioTracks: params.extraAudioTracks,
+      extraAudioTracks: mergedExportExtraAudioTracks,
       paceMultiplier: params.paceMultiplier,
       monitorAudioDuringExport: false,
       abortSignal: abortCtrl.signal,

@@ -4,6 +4,10 @@ import type { StudioTextOverlayItem } from '../../utils/studioTextOverlays';
 import type { StudioImageOverlayItem } from '../../utils/studioImageOverlays';
 import type { StudioExtraAudioTrack } from '../../utils/studioAmbientAudio';
 import type { SubtitleCue } from '../../utils/subtitleUtils';
+import {
+  type StudioUniversalTrack,
+  TIMELINE_ELEMENT_KIND_META,
+} from '../../utils/studioTimelineTracks';
 
 export interface TimelineMarkerItem {
   id: string;
@@ -19,6 +23,7 @@ interface StudioDaVinciOverviewTimelineProps {
   textOverlays: StudioTextOverlayItem[];
   imageOverlays: StudioImageOverlayItem[];
   extraAudioTracks: StudioExtraAudioTrack[];
+  universalTracks?: StudioUniversalTrack[];
   subtitleCues: SubtitleCue[];
   markers: TimelineMarkerItem[];
   onRemoveMarker?: (id: string) => void;
@@ -40,6 +45,7 @@ export const StudioDaVinciOverviewTimeline: React.FC<StudioDaVinciOverviewTimeli
   textOverlays,
   imageOverlays,
   extraAudioTracks,
+  universalTracks = [],
   subtitleCues,
   markers,
   onRemoveMarker,
@@ -107,8 +113,8 @@ export const StudioDaVinciOverviewTimeline: React.FC<StudioDaVinciOverviewTimeli
             ))}
           </div>
 
-          {/* 4 overview lanes matching screenshot */}
-          <div className="relative h-[50px] bg-[#141518] border border-[#262930] flex flex-col justify-between py-[3px] overflow-hidden">
+          {/* Overview lanes (including universal tracks when present) */}
+          <div className="relative min-h-[50px] bg-[#141518] border border-[#262930] flex flex-col justify-between py-[3px] gap-[2px] overflow-hidden">
             {/* V4: Titles / Texts (Warm Beige #cfc5a1 like DaVinci screenshot) */}
             <div className="relative h-[9px] w-full">
               {textOverlays.map((t) => {
@@ -173,6 +179,36 @@ export const StudioDaVinciOverviewTimeline: React.FC<StudioDaVinciOverviewTimeli
             <div className="relative h-[10px] w-full px-[1px]">
               <div className="w-full h-full rounded-[1.5px] bg-[#3d76ad] border border-[#5f97cc]/70" />
             </div>
+
+            {/* Universal multi-element tracks overview */}
+            {universalTracks.length > 0 && (
+              <div className="relative flex flex-col gap-[1.5px] w-full pt-[1px]">
+                {universalTracks.slice(0, 6).map((tr) => (
+                  <div
+                    key={tr.id}
+                    className={`relative h-[4px] w-full ${tr.hidden ? 'opacity-40' : ''}`}
+                  >
+                    {(tr.elements || []).map((el) => {
+                      const left = (el.startSec / safeDur) * 100;
+                      const width = Math.max(0.8, (el.durationSec / safeDur) * 100);
+                      const color = TIMELINE_ELEMENT_KIND_META[el.kind]?.overviewColor || '#4f8fd0';
+                      return (
+                        <div
+                          key={el.id}
+                          title={`${tr.name} · ${el.label}`}
+                          className="absolute top-0 h-full rounded-[1px]"
+                          style={{
+                            left: `${left}%`,
+                            width: `${Math.min(100 - left, width)}%`,
+                            backgroundColor: color,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* User Markers */}
             {markers.map((m) => (

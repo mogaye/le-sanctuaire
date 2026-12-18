@@ -1,15 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Check,
   ChevronDown,
   ChevronUp,
+  ClipboardCopy,
   ClipboardPaste,
   Copy,
+  Eye,
+  EyeOff,
   Film,
   Flag,
   Image as ImageIcon,
+  Lock,
   MessageSquareQuote,
+  Mic,
   Music,
+  Pencil,
   Plus,
   Repeat,
   Scissors,
@@ -17,7 +24,9 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Unlock,
   Upload,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -59,6 +68,16 @@ import {
   StudioDaVinciOverviewTimeline,
   type TimelineMarkerItem,
 } from './StudioDaVinciOverviewTimeline';
+import {
+  type StudioUniversalTrack,
+  TIMELINE_ELEMENT_KIND_META,
+  type TimelineElementKind,
+  type TimelineTrackElement,
+  computeTrackKindSummary,
+  isAudioTimelineElementKind,
+  isVisualTimelineElementKind,
+  packElementsIntoSubLanes,
+} from '../../utils/studioTimelineTracks';
 
 export interface StudioOptionalTimelineTracks {
   textOverlay: boolean;
@@ -69,6 +88,11 @@ export interface StudioOptionalTimelineTracks {
 export interface SelectedAudioClipRef {
   trackId: string;
   clipId: string;
+}
+
+export interface SelectedUniversalElementRef {
+  trackId: string;
+  elementId: string;
 }
 
 interface StudioBottomTimelineDockProps {
@@ -141,13 +165,55 @@ interface StudioBottomTimelineDockProps {
   markers?: TimelineMarkerItem[];
   onAddMarker?: (timeSec: number) => void;
   onRemoveMarker?: (id: string) => void;
+  // Universal Multi-Track / Multi-Element Timeline
+  universalTracks?: StudioUniversalTrack[];
+  activeTargetTrackId?: string | null;
+  selectedUniversalElement?: SelectedUniversalElementRef | null;
+  hasClipboard?: boolean;
+  placementMode?: 'sequential' | 'playhead';
+  onChangePlacementMode?: (mode: 'sequential' | 'playhead') => void;
+  onSelectTargetTrack?: (trackId: string) => void;
+  onAddUniversalTrack?: () => string;
+  onRenameUniversalTrack?: (trackId: string, name: string) => void;
+  onUpdateUniversalTrack?: (
+    trackId: string,
+    patch: Partial<StudioUniversalTrack>
+  ) => void;
+  onRemoveUniversalTrack?: (trackId: string) => void;
+  onSelectUniversalElement?: (sel: SelectedUniversalElementRef | null) => void;
+  onAddElementToTrackRequest?: (
+    trackId: string,
+    kind: TimelineElementKind
+  ) => void;
+  onUpdateUniversalElement?: (
+    trackId: string,
+    elementId: string,
+    patch: Partial<TimelineTrackElement>
+  ) => void;
+  onMoveUniversalElementToTrack?: (
+    fromTrackId: string,
+    toTrackId: string,
+    elementId: string,
+    newStartSec?: number
+  ) => void;
+  onDuplicateUniversalElement?: (trackId: string, elementId: string) => void;
+  onSplitUniversalElement?: (
+    trackId: string,
+    elementId: string,
+    atSec: number
+  ) => void;
+  onCopyUniversalElement?: (trackId: string, elementId: string) => void;
+  onPasteUniversalElement?: (targetTrackId?: string, startSec?: number) => void;
+  onRemoveUniversalElement?: (trackId: string, elementId: string) => void;
 }
 
 interface ClipDragState {
-  targetType: 'audio' | 'image' | 'text';
+  targetType: 'audio' | 'image' | 'text' | 'universal';
   mode: 'move' | 'resize_left' | 'resize_right';
   trackId: string;
+  currentTrackId: string;
   clipId: string;
+  elementKind?: TimelineElementKind;
   startClientX: number;
   initialStartSec: number;
   initialDurationSec: number;
@@ -207,11 +273,40 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   markers = [],
   onAddMarker,
   onRemoveMarker,
+  universalTracks = [],
+  activeTargetTrackId = null,
+  selectedUniversalElement = null,
+  hasClipboard = false,
+  placementMode = 'sequential',
+  onChangePlacementMode,
+  onSelectTargetTrack,
+  onAddUniversalTrack,
+  onRenameUniversalTrack,
+  onUpdateUniversalTrack,
+  onRemoveUniversalTrack,
+  onSelectUniversalElement,
+  onAddElementToTrackRequest,
+  onUpdateUniversalElement,
+  onMoveUniversalElementToTrack,
+  onDuplicateUniversalElement,
+  onSplitUniversalElement,
+  onCopyUniversalElement,
+  onPasteUniversalElement,
+  onRemoveUniversalElement,
 }) => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1);
   const [addTrackMenuOpen, setAddTrackMenuOpen] = useState(false);
   const [showAdvancedInspector, setShowAdvancedInspector] = useState(false);
+  const [showUniversalAdvanced, setShowUniversalAdvanced] = useState(false);
+  const [openAddElementMenuAnchor, setOpenAddElementMenuAnchor] = useState<{
+    trackId: string;
+    left: number;
+    bottom: number;
+  } | null>(null);
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
+  const [editingTrackName, setEditingTrackName] = useState<string>('');
+  const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<ClipDragState | null>(null);
   const suppressNextTrackSeekRef = useRef<boolean>(false);
@@ -255,6 +350,77 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         drag.moved = true;
       }
       const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * totalDur;
+
+      if (drag.targetType === 'universal') {
+        if (drag.mode === 'move') {
+          const nextStart = Math.max(0, drag.initialStartSec + deltaSec);
+          // Detect cross-track vertical drag via row bounding rects
+          let hoveredTrackId: string | null = null;
+          const rows = tracksContainerRef.current?.querySelectorAll<HTMLElement>(
+            '[data-universal-track-id]'
+          );
+          if (rows && rows.length > 0) {
+            for (const row of Array.from(rows) as HTMLElement[]) {
+              const r = row.getBoundingClientRect();
+              if (ev.clientY >= r.top && ev.clientY <= r.bottom) {
+                hoveredTrackId = row.dataset.universalTrackId || null;
+                break;
+              }
+            }
+          }
+          setDragOverTrackId(
+            hoveredTrackId && hoveredTrackId !== drag.currentTrackId ? hoveredTrackId : null
+          );
+          if (
+            hoveredTrackId &&
+            hoveredTrackId !== drag.currentTrackId &&
+            onMoveUniversalElementToTrack
+          ) {
+            onMoveUniversalElementToTrack(
+              drag.currentTrackId,
+              hoveredTrackId,
+              drag.clipId,
+              Number(nextStart.toFixed(2))
+            );
+            drag.currentTrackId = hoveredTrackId;
+            setDragOverTrackId(null);
+            onSelectUniversalElement?.({
+              trackId: hoveredTrackId,
+              elementId: drag.clipId,
+            });
+            onSelectTargetTrack?.(hoveredTrackId);
+          } else {
+            onUpdateUniversalElement?.(drag.currentTrackId, drag.clipId, {
+              startSec: Number(nextStart.toFixed(2)),
+            });
+          }
+        } else if (drag.mode === 'resize_right') {
+          const nextDur = Math.max(0.15, drag.initialDurationSec + deltaSec);
+          onUpdateUniversalElement?.(drag.currentTrackId, drag.clipId, {
+            durationSec: Number(nextDur.toFixed(2)),
+          });
+        } else if (drag.mode === 'resize_left') {
+          const origEnd = drag.initialStartSec + drag.initialDurationSec;
+          const clampedStart = Math.max(
+            0,
+            Math.min(origEnd - 0.15, drag.initialStartSec + deltaSec)
+          );
+          const nextDur = Math.max(0.15, origEnd - clampedStart);
+          const deltaTrim = clampedStart - drag.initialStartSec;
+          const advanceTrim =
+            drag.elementKind === 'video' ||
+            drag.elementKind === 'music' ||
+            drag.elementKind === 'voice';
+          onUpdateUniversalElement?.(drag.currentTrackId, drag.clipId, {
+            startSec: Number(clampedStart.toFixed(2)),
+            durationSec: Number(nextDur.toFixed(2)),
+            ...(advanceTrim
+              ? { trimStartSec: Number(Math.max(0, drag.initialTrimStartSec + deltaTrim).toFixed(2)) }
+              : {}),
+          });
+        }
+        return;
+      }
 
       if (drag.targetType === 'text') {
         if (!onUpdateTextOverlay) return;
@@ -352,6 +518,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
           suppressNextTrackSeekRef.current = false;
         }, 60);
       }
+      setDragOverTrackId(null);
       dragStateRef.current = null;
     };
 
@@ -363,7 +530,16 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [totalDur, onUpdateAudioClip, onUpdateImageOverlay, onUpdateTextOverlay]);
+  }, [
+    totalDur,
+    onUpdateAudioClip,
+    onUpdateImageOverlay,
+    onUpdateTextOverlay,
+    onUpdateUniversalElement,
+    onMoveUniversalElementToTrack,
+    onSelectUniversalElement,
+    onSelectTargetTrack,
+  ]);
 
   const startClipDrag = (
     ev: React.PointerEvent,
@@ -380,6 +556,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       targetType: 'audio',
       mode,
       trackId,
+      currentTrackId: trackId,
       clipId: clip.id,
       startClientX: ev.clientX,
       initialStartSec: clip.startSec,
@@ -399,11 +576,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
     onSelectAudioClip(null);
     onSelectTextOverlay?.(null);
+    onSelectUniversalElement?.(null);
     onSelectImageOverlay?.(item.id);
     dragStateRef.current = {
       targetType: 'image',
       mode,
       trackId: 'image_overlays',
+      currentTrackId: 'image_overlays',
       clipId: item.id,
       startClientX: ev.clientX,
       initialStartSec: item.startSec,
@@ -423,16 +602,48 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
     onSelectAudioClip(null);
     onSelectImageOverlay?.(null);
+    onSelectUniversalElement?.(null);
     onSelectTextOverlay?.(item.id);
     dragStateRef.current = {
       targetType: 'text',
       mode,
       trackId: 'text_overlays',
+      currentTrackId: 'text_overlays',
       clipId: item.id,
       startClientX: ev.clientX,
       initialStartSec: item.startSec,
       initialDurationSec: item.durationSec,
       initialTrimStartSec: 0,
+      containerWidthPx: containerW,
+      moved: false,
+    };
+  };
+
+  const startUniversalElementDrag = (
+    ev: React.PointerEvent,
+    mode: ClipDragState['mode'],
+    track: StudioUniversalTrack,
+    element: TimelineTrackElement
+  ) => {
+    ev.stopPropagation();
+    if (track.locked) return;
+    const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
+    onSelectAudioClip(null);
+    onSelectImageOverlay?.(null);
+    onSelectTextOverlay?.(null);
+    onSelectTargetTrack?.(track.id);
+    onSelectUniversalElement?.({ trackId: track.id, elementId: element.id });
+    dragStateRef.current = {
+      targetType: 'universal',
+      mode,
+      trackId: track.id,
+      currentTrackId: track.id,
+      clipId: element.id,
+      elementKind: element.kind,
+      startClientX: ev.clientX,
+      initialStartSec: element.startSec,
+      initialDurationSec: element.durationSec,
+      initialTrimStartSec: element.trimStartSec || 0,
       containerWidthPx: containerW,
       moved: false,
     };
@@ -470,6 +681,47 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     return textOverlays.find((t) => t.id === selectedTextOverlayId) || null;
   }, [textOverlays, selectedTextOverlayId]);
 
+  const activeUniversalInfo = useMemo(() => {
+    if (!selectedUniversalElement) return null;
+    const trackIndex = universalTracks.findIndex(
+      (t) => t.id === selectedUniversalElement.trackId
+    );
+    if (trackIndex === -1) return null;
+    const track = universalTracks[trackIndex];
+    const element = (track.elements || []).find(
+      (el) => el.id === selectedUniversalElement.elementId
+    );
+    if (!element) return null;
+    return { track, trackIndex, element };
+  }, [universalTracks, selectedUniversalElement]);
+
+  const universalTrackLayouts = useMemo(() => {
+    const map = new Map<
+      string,
+      { lanes: Array<{ element: TimelineTrackElement; laneIndex: number }>; laneCount: number; rowHeightPx: number }
+    >();
+    for (const tr of universalTracks) {
+      const packed = packElementsIntoSubLanes(tr.elements || []);
+      const rowHeightPx =
+        (tr.elements || []).length === 0 ? 38 : Math.max(38, packed.laneCount * 28 + 8);
+      map.set(tr.id, { ...packed, rowHeightPx });
+    }
+    return map;
+  }, [universalTracks]);
+
+  const universalElementKindOptions: Array<{
+    kind: TimelineElementKind;
+    label: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { kind: 'video', label: 'Vidéo', Icon: Video },
+    { kind: 'image', label: 'Image', Icon: ImageIcon },
+    { kind: 'music', label: 'Musique', Icon: Music },
+    { kind: 'voice', label: 'Voix', Icon: Mic },
+    { kind: 'sfx', label: 'Effet sonore', Icon: Bell },
+    { kind: 'text', label: 'Texte', Icon: Type },
+  ];
+
   const activeTrackCount =
     5 +
     extraAudioTracks.length +
@@ -483,13 +735,70 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       aria-label="Timeline multipiste"
       className="relative shrink-0 border-t border-[#141518] bg-[#1e1f24] flex flex-col overflow-visible"
     >
-      {/* Ultra-simple timeline header: Timeline + '+' + 1x 2x 4x zoom */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-[#16171b] bg-[#24252a] h-[30px]">
-        <div className="flex items-center gap-2.5">
-          <span className="text-[11px] font-medium text-[#d8dce3]">Timeline</span>
-          <span className="text-[10.5px] font-mono text-[#8f95a2] tabular-nums">
+      {/* Timeline header: Timeline + + Piste + placement mode + Coller + 1x 2x 4x zoom */}
+      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-[#16171b] bg-[#24252a] h-[32px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[11px] font-medium text-[#d8dce3] shrink-0">Timeline</span>
+          <span className="text-[10.5px] font-mono text-[#8f95a2] tabular-nums shrink-0">
             {formatTimeMMSS(simTimeSec)} / {formatTimeMMSS(totalDur)}
           </span>
+          {onAddUniversalTrack && (
+            <button
+              type="button"
+              data-testid="studio-add-universal-track-btn"
+              onClick={() => {
+                setTimelineCollapsed(false);
+                onAddUniversalTrack();
+              }}
+              title="Créer une nouvelle piste libre (accepte un nombre illimité de vidéos, images, musiques, voix, SFX et textes)"
+              className="h-5 px-2 rounded bg-[#2e323c] hover:bg-[#3a3f4b] border border-[#434857] text-[10px] font-semibold text-[#e6e9f0] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+            >
+              <Plus className="w-3 h-3 text-[#e04f3e]" />
+              <span>Piste</span>
+            </button>
+          )}
+          {universalTracks.length > 0 && onChangePlacementMode && (
+            <div className="hidden sm:flex items-center bg-[#18191e] border border-[#2c303a] rounded p-[1px] text-[9.5px]">
+              <button
+                type="button"
+                onClick={() => onChangePlacementMode('sequential')}
+                title="Ajouter chaque nouvel élément à la suite du dernier sur la piste"
+                className={`h-4 px-1.5 rounded-[2px] cursor-pointer transition-colors ${
+                  placementMode === 'sequential'
+                    ? 'bg-[#343946] text-white font-semibold'
+                    : 'text-[#848a98] hover:text-[#d0d5df]'
+                }`}
+              >
+                À la suite
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangePlacementMode('playhead')}
+                title="Ajouter chaque nouvel élément à la position du curseur (superposition libre)"
+                className={`h-4 px-1.5 rounded-[2px] cursor-pointer transition-colors ${
+                  placementMode === 'playhead'
+                    ? 'bg-[#343946] text-white font-semibold'
+                    : 'text-[#848a98] hover:text-[#d0d5df]'
+                }`}
+              >
+                Au curseur
+              </button>
+            </div>
+          )}
+          {hasClipboard && onPasteUniversalElement && universalTracks.length > 0 && (
+            <button
+              type="button"
+              data-testid="studio-universal-paste-header-btn"
+              onClick={() =>
+                onPasteUniversalElement(activeTargetTrackId || universalTracks[0].id, simTimeSec)
+              }
+              title="Coller l’élément copié au curseur sur la piste active (Ctrl+V)"
+              className="h-5 px-2 rounded bg-[#233246] hover:bg-[#2d415c] border border-[#4f8fd0]/60 text-[9.5px] font-semibold text-[#dbeafe] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              <span>Coller</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -498,7 +807,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               type="button"
               data-testid="studio-timeline-add-track-btn"
               aria-label="Ajouter une piste"
-              title="Ajouter une piste"
+              title="Options de pistes"
               aria-expanded={addTrackMenuOpen}
               onClick={() => {
                 setTimelineCollapsed(false);
@@ -667,7 +976,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       {/* Multi-Track Body */}
       {!timelineCollapsed && (
         <>
-          <div className="flex max-h-[210px] overflow-y-auto overflow-x-auto no-scrollbar bg-[#141518]">
+          <div className="flex max-h-[260px] overflow-y-auto overflow-x-auto no-scrollbar bg-[#141518]">
             {/* Track Labels Column */}
             <div className="w-[126px] sm:w-[148px] shrink-0 border-r border-[#0d0e10] bg-[#1e1f24] flex flex-col text-[10px] font-semibold text-[#b8bec9]">
               <div className="h-5 px-2 flex items-center border-b border-[#252830] bg-[#18191d] text-[9px] text-[#7a808d] font-mono shrink-0">
@@ -828,6 +1137,178 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   </div>
                 </div>
               ))}
+
+              {/* Universal Mixed-Media Tracks Headers */}
+              {universalTracks.map((track) => {
+                const layoutInfo = universalTrackLayouts.get(track.id);
+                const rowHeightPx = layoutInfo?.rowHeightPx || 38;
+                const isTarget = activeTargetTrackId === track.id;
+                const isEditing = editingTrackId === track.id;
+                const isAddOpen = openAddElementMenuAnchor?.trackId === track.id;
+                return (
+                  <div
+                    key={track.id}
+                    data-testid={`studio-universal-track-header-${track.id}`}
+                    onClick={() => onSelectTargetTrack?.(track.id)}
+                    style={{ height: `${rowHeightPx}px` }}
+                    className={`relative px-1.5 flex items-center justify-between gap-1 border-b border-[#252830] shrink-0 cursor-pointer transition-colors ${
+                      isTarget
+                        ? 'bg-[#262b36] ring-1 ring-inset ring-[#e04f3e]/65'
+                        : 'bg-[#1e1f24] hover:bg-[#23252c]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 leading-tight">
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const trimmed = editingTrackName.trim();
+                            if (trimmed) onRenameUniversalTrack?.(track.id, trimmed);
+                            setEditingTrackId(null);
+                          }}
+                          className="flex items-center gap-0.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingTrackName}
+                            onChange={(e) => setEditingTrackName(e.target.value)}
+                            onBlur={() => {
+                              const trimmed = editingTrackName.trim();
+                              if (trimmed) onRenameUniversalTrack?.(track.id, trimmed);
+                              setEditingTrackId(null);
+                            }}
+                            className="w-full h-4 px-1 rounded bg-[#141518] border border-[#e04f3e] text-[9.5px] text-white outline-none"
+                          />
+                        </form>
+                      ) : (
+                        <div
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            setEditingTrackId(track.id);
+                            setEditingTrackName(track.name);
+                          }}
+                          className="flex items-center gap-1 min-w-0"
+                        >
+                          <span
+                            className={`truncate text-[10px] font-semibold ${
+                              isTarget ? 'text-white' : 'text-[#d3d7e0]'
+                            }`}
+                          >
+                            {track.name}
+                          </span>
+                        </div>
+                      )}
+                      <div className="text-[8px] font-mono text-[#7c8291] truncate">
+                        {computeTrackKindSummary(track)}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-0.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="relative">
+                        <button
+                          type="button"
+                          data-testid={`studio-universal-track-add-btn-${track.id}`}
+                          title="Ajouter un élément (Vidéo, Image, Musique, Voix, Effet sonore, Texte)"
+                          onClick={(e) => {
+                            if (isAddOpen) {
+                              setOpenAddElementMenuAnchor(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setOpenAddElementMenuAnchor({
+                              trackId: track.id,
+                              left: Math.max(8, Math.min(window.innerWidth - 190, rect.left)),
+                              bottom: Math.max(8, window.innerHeight - rect.top + 6),
+                            });
+                          }}
+                          className="w-4 h-4 rounded bg-[#2c313d] hover:bg-[#e04f3e] text-[#e5e7eb] flex items-center justify-center cursor-pointer"
+                        >
+                          <Plus className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        title="Renommer la piste"
+                        onClick={() => {
+                          setEditingTrackId(track.id);
+                          setEditingTrackName(track.name);
+                        }}
+                        className="w-4 h-4 rounded hover:bg-[#2f333e] text-[#8d93a1] hover:text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil className="w-2.5 h-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title={track.hidden ? 'Afficher les visuels' : 'Masquer les visuels'}
+                        onClick={() =>
+                          onUpdateUniversalTrack?.(track.id, { hidden: !track.hidden })
+                        }
+                        className={`w-4 h-4 rounded flex items-center justify-center cursor-pointer ${
+                          track.hidden
+                            ? 'text-[#f59e0b]'
+                            : 'text-[#8d93a1] hover:text-white'
+                        }`}
+                      >
+                        {track.hidden ? (
+                          <EyeOff className="w-2.5 h-2.5" />
+                        ) : (
+                          <Eye className="w-2.5 h-2.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        title={track.muted ? 'Activer le son' : 'Couper le son'}
+                        onClick={() =>
+                          onUpdateUniversalTrack?.(track.id, { muted: !track.muted })
+                        }
+                        className={`w-4 h-4 rounded flex items-center justify-center cursor-pointer ${
+                          track.muted
+                            ? 'text-[#ef4444]'
+                            : 'text-[#8d93a1] hover:text-white'
+                        }`}
+                      >
+                        {track.muted ? (
+                          <VolumeX className="w-2.5 h-2.5" />
+                        ) : (
+                          <Volume2 className="w-2.5 h-2.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        title={track.locked ? 'Déverrouiller la piste' : 'Verrouiller la piste'}
+                        onClick={() =>
+                          onUpdateUniversalTrack?.(track.id, { locked: !track.locked })
+                        }
+                        className={`w-4 h-4 rounded flex items-center justify-center cursor-pointer ${
+                          track.locked
+                            ? 'text-[#facc15]'
+                            : 'text-[#8d93a1] hover:text-white'
+                        }`}
+                      >
+                        {track.locked ? (
+                          <Lock className="w-2.5 h-2.5" />
+                        ) : (
+                          <Unlock className="w-2.5 h-2.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`studio-remove-universal-track-${track.id}`}
+                        title="Supprimer cette piste"
+                        onClick={() => onRemoveUniversalTrack?.(track.id)}
+                        className="w-4 h-4 rounded hover:bg-[#4a2020] text-[#8d93a1] hover:text-[#fca5a5] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Scrollable Multi-Track Canvas */}
@@ -1326,6 +1807,142 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   );
                 })}
 
+                {/* Universal Mixed-Media Tracks Lanes */}
+                {universalTracks.map((track) => {
+                  const layoutInfo = universalTrackLayouts.get(track.id);
+                  const lanes = layoutInfo?.lanes || [];
+                  const rowHeightPx = layoutInfo?.rowHeightPx || 38;
+                  const isTarget = activeTargetTrackId === track.id;
+                  const isDragOver = dragOverTrackId === track.id;
+
+                  return (
+                    <div
+                      key={track.id}
+                      data-testid={`studio-universal-track-lane-${track.id}`}
+                      data-universal-track-id={track.id}
+                      onClick={() => onSelectTargetTrack?.(track.id)}
+                      style={{ height: `${rowHeightPx}px` }}
+                      className={`relative border-b border-[#252830] transition-colors ${
+                        isDragOver
+                          ? 'bg-[#2a2220] ring-1 ring-inset ring-[#e04f3e]'
+                          : isTarget
+                          ? 'bg-[#1b1e25]'
+                          : 'bg-[#141518]'
+                      } ${track.hidden ? 'opacity-55' : ''}`}
+                    >
+                      {lanes.length === 0 ? (
+                        <div
+                          onClick={(ev) => ev.stopPropagation()}
+                          className="absolute inset-y-1 left-2 flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[96%]"
+                        >
+                          {universalElementKindOptions.map(({ kind, label, Icon }) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={() => onAddElementToTrackRequest?.(track.id, kind)}
+                              className="h-6 px-1.5 rounded bg-[#23262f] hover:bg-[#2f3441] border border-[#323642] text-[9px] text-[#c8cdd8] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <Icon className="w-2.5 h-2.5 text-[#8c93a3]" />
+                              <span>{label}</span>
+                            </button>
+                          ))}
+                          {hasClipboard && onPasteUniversalElement && (
+                            <button
+                              type="button"
+                              onClick={() => onPasteUniversalElement(track.id, simTimeSec)}
+                              className="h-6 px-1.5 rounded bg-[#223247] hover:bg-[#2b405a] border border-[#4f8fd0]/60 text-[9px] text-[#dbeafe] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <ClipboardPaste className="w-2.5 h-2.5" />
+                              <span>Coller</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        lanes.map(({ element, laneIndex }) => {
+                          const leftPct = Math.max(
+                            0,
+                            Math.min(99, (element.startSec / totalDur) * 100)
+                          );
+                          const widthPct = Math.max(
+                            1.8,
+                            Math.min(100 - leftPct, (element.durationSec / totalDur) * 100)
+                          );
+                          const isSelected =
+                            selectedUniversalElement?.trackId === track.id &&
+                            selectedUniversalElement?.elementId === element.id;
+                          const meta = TIMELINE_ELEMENT_KIND_META[element.kind];
+                          const topPx = 4 + laneIndex * 28;
+
+                          return (
+                            <div
+                              key={element.id}
+                              data-testid={`studio-universal-el-${element.id}`}
+                              onPointerDown={(ev) =>
+                                startUniversalElementDrag(ev, 'move', track, element)
+                              }
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                onSelectAudioClip(null);
+                                onSelectImageOverlay?.(null);
+                                onSelectTextOverlay?.(null);
+                                onSelectTargetTrack?.(track.id);
+                                onSelectUniversalElement?.({
+                                  trackId: track.id,
+                                  elementId: element.id,
+                                });
+                              }}
+                              title={`${meta.label} · ${element.label} (${element.startSec.toFixed(1)}s → ${(element.startSec + element.durationSec).toFixed(1)}s) · Glisser pour déplacer ou changer de piste`}
+                              style={{
+                                left: `${leftPct}%`,
+                                width: `${widthPct}%`,
+                                top: `${topPx}px`,
+                                height: '24px',
+                              }}
+                              className={`group absolute rounded-[3px] border flex items-center overflow-hidden select-none transition-shadow ${
+                                track.locked ? 'cursor-not-allowed opacity-75' : 'cursor-grab active:cursor-grabbing'
+                              } ${
+                                isSelected
+                                  ? `${meta.selectedBgClass} border-[#e04f3e] ring-1 ring-[#e04f3e] z-10 shadow-md`
+                                  : `${meta.bgClass} ${meta.borderClass} hover:brightness-110`
+                              } ${element.muted ? 'opacity-45' : ''}`}
+                            >
+                              {/* Left Resize Handle */}
+                              <div
+                                onPointerDown={(ev) =>
+                                  startUniversalElementDrag(ev, 'resize_left', track, element)
+                                }
+                                title="Ajuster le début"
+                                className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/25 hover:bg-[#e04f3e]/80"
+                              />
+                              <div className="relative flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
+                                <span
+                                  className={`px-1 rounded-[2px] text-[7.5px] font-mono font-bold text-white shrink-0 ${meta.badgeBgClass}`}
+                                >
+                                  {meta.shortLabel}
+                                </span>
+                                <span className={`text-[9px] font-semibold truncate ${meta.textClass}`}>
+                                  {element.kind === 'text' && element.text ? element.text : element.label}
+                                </span>
+                                <span className="ml-auto pl-1 text-[8px] font-mono tabular-nums opacity-75 shrink-0 hidden sm:inline text-white/80">
+                                  {element.durationSec.toFixed(1)}s
+                                </span>
+                              </div>
+                              {/* Right Resize Handle */}
+                              <div
+                                onPointerDown={(ev) =>
+                                  startUniversalElementDrag(ev, 'resize_right', track, element)
+                                }
+                                title="Modifier la durée"
+                                className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/25 hover:bg-[#e04f3e]/80"
+                              />
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  );
+                })}
+
                 {/* Red DaVinci Playhead */}
                 <div
                   aria-hidden="true"
@@ -1337,6 +1954,538 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               </div>
             </div>
           </div>
+
+          {/* Selected Universal Element Inspector Bar (DaVinci Dark Graphite) */}
+          {activeUniversalInfo && onUpdateUniversalElement && (
+            <div
+              data-testid="studio-selected-universal-inspector"
+              className="px-3 py-1.5 border-t border-[#141518] bg-[#1e2026] text-[#d6dae3] space-y-1.5 text-[10.5px]"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`px-1.5 py-0.5 rounded-[2px] text-[9px] font-mono font-bold text-white shrink-0 ${
+                    TIMELINE_ELEMENT_KIND_META[activeUniversalInfo.element.kind].badgeBgClass
+                  }`}
+                >
+                  {TIMELINE_ELEMENT_KIND_META[activeUniversalInfo.element.kind].label}
+                </span>
+
+                <input
+                  type="text"
+                  value={activeUniversalInfo.element.label}
+                  onChange={(ev) =>
+                    onUpdateUniversalElement(
+                      activeUniversalInfo.track.id,
+                      activeUniversalInfo.element.id,
+                      { label: ev.target.value }
+                    )
+                  }
+                  className="w-32 h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10.5px] font-semibold text-white outline-none focus:border-[#e04f3e]"
+                />
+
+                {/* Move to ANY track */}
+                {universalTracks.length > 1 && onMoveUniversalElementToTrack && (
+                  <label className="inline-flex items-center gap-1 text-[10px] text-[#9ea4b2]">
+                    <span>Piste</span>
+                    <select
+                      data-testid="studio-universal-move-track-select"
+                      value={activeUniversalInfo.track.id}
+                      onChange={(ev) => {
+                        const destId = ev.target.value;
+                        if (destId && destId !== activeUniversalInfo.track.id) {
+                          onMoveUniversalElementToTrack(
+                            activeUniversalInfo.track.id,
+                            destId,
+                            activeUniversalInfo.element.id
+                          );
+                          onSelectUniversalElement?.({
+                            trackId: destId,
+                            elementId: activeUniversalInfo.element.id,
+                          });
+                          onSelectTargetTrack?.(destId);
+                        }
+                      }}
+                      className="h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10px] text-[#e5e7eb] cursor-pointer"
+                    >
+                      {universalTracks.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {tr.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {/* Timing: Start, Snap, Duration, End */}
+                <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                  <span>Début</span>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0}
+                    value={Number(activeUniversalInfo.element.startSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const v = Number(ev.target.value);
+                      if (!Number.isFinite(v)) return;
+                      onUpdateUniversalElement(
+                        activeUniversalInfo.track.id,
+                        activeUniversalInfo.element.id,
+                        { startSec: Math.max(0, Number(v.toFixed(2))) }
+                      );
+                    }}
+                    className="w-14 h-6 px-1 rounded bg-[#141518] border border-[#323642] text-[10.5px] font-mono tabular-nums text-white"
+                  />
+                  <span className="text-[9px]">s</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateUniversalElement(
+                      activeUniversalInfo.track.id,
+                      activeUniversalInfo.element.id,
+                      { startSec: Math.max(0, Number(simTimeSec.toFixed(2))) }
+                    )
+                  }
+                  className="h-6 px-2 rounded bg-[#2b303c] hover:bg-[#383e4d] text-[9.5px] font-semibold text-[#dbeafe] cursor-pointer"
+                >
+                  Caler ici
+                </button>
+
+                <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                  <span>Durée</span>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.15}
+                    value={Number(activeUniversalInfo.element.durationSec.toFixed(2))}
+                    onChange={(ev) => {
+                      const v = Number(ev.target.value);
+                      if (!Number.isFinite(v)) return;
+                      onUpdateUniversalElement(
+                        activeUniversalInfo.track.id,
+                        activeUniversalInfo.element.id,
+                        { durationSec: Math.max(0.15, Number(v.toFixed(2))) }
+                      );
+                    }}
+                    className="w-14 h-6 px-1 rounded bg-[#141518] border border-[#323642] text-[10.5px] font-mono tabular-nums text-white"
+                  />
+                  <span className="text-[9px]">s</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                  <span>Fin</span>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={Number((activeUniversalInfo.element.startSec + 0.15).toFixed(2))}
+                    value={Number(
+                      (
+                        activeUniversalInfo.element.startSec +
+                        activeUniversalInfo.element.durationSec
+                      ).toFixed(2)
+                    )}
+                    onChange={(ev) => {
+                      const v = Number(ev.target.value);
+                      if (!Number.isFinite(v)) return;
+                      const nextDur = Math.max(
+                        0.15,
+                        v - activeUniversalInfo.element.startSec
+                      );
+                      onUpdateUniversalElement(
+                        activeUniversalInfo.track.id,
+                        activeUniversalInfo.element.id,
+                        { durationSec: Number(nextDur.toFixed(2)) }
+                      );
+                    }}
+                    className="w-14 h-6 px-1 rounded bg-[#141518] border border-[#323642] text-[10.5px] font-mono tabular-nums text-white"
+                  />
+                  <span className="text-[9px]">s</span>
+                </label>
+
+                {(isAudioTimelineElementKind(activeUniversalInfo.element.kind) ||
+                  activeUniversalInfo.element.kind === 'video') && (
+                  <>
+                    <label className="inline-flex items-center gap-1 text-[#9ea4b2] font-mono">
+                      <span className="font-sans text-[9.5px]">Vol</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={
+                          activeUniversalInfo.element.muted
+                            ? 0
+                            : activeUniversalInfo.element.volumePct
+                        }
+                        onChange={(ev) => {
+                          const v = Number(ev.target.value);
+                          onUpdateUniversalElement(
+                            activeUniversalInfo.track.id,
+                            activeUniversalInfo.element.id,
+                            { volumePct: v, muted: v === 0 }
+                          );
+                        }}
+                        className="w-14 accent-[#e04f3e] cursor-pointer"
+                      />
+                      <span className="w-7 text-right text-[9.5px] text-white tabular-nums">
+                        {activeUniversalInfo.element.muted
+                          ? '0%'
+                          : `${activeUniversalInfo.element.volumePct}%`}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      title={activeUniversalInfo.element.loop ? 'Boucle activée' : 'Boucle désactivée'}
+                      onClick={() =>
+                        onUpdateUniversalElement(
+                          activeUniversalInfo.track.id,
+                          activeUniversalInfo.element.id,
+                          { loop: !activeUniversalInfo.element.loop }
+                        )
+                      }
+                      className={`h-6 px-1.5 rounded flex items-center gap-1 text-[9.5px] cursor-pointer ${
+                        activeUniversalInfo.element.loop
+                          ? 'bg-[#28485a] text-[#7dd3fc] border border-[#38bdf8]/50'
+                          : 'bg-[#282b34] text-[#9ea4b2] hover:text-white'
+                      }`}
+                    >
+                      <Repeat className="w-3 h-3" />
+                    </button>
+                  </>
+                )}
+
+                <div className="flex items-center gap-1 ml-auto">
+                  {onSplitUniversalElement &&
+                    simTimeSec > activeUniversalInfo.element.startSec + 0.15 &&
+                    simTimeSec <
+                      activeUniversalInfo.element.startSec +
+                        activeUniversalInfo.element.durationSec -
+                        0.15 && (
+                      <button
+                        type="button"
+                        data-testid="studio-universal-split-btn"
+                        title="Scinder au curseur (S)"
+                        onClick={() =>
+                          onSplitUniversalElement(
+                            activeUniversalInfo.track.id,
+                            activeUniversalInfo.element.id,
+                            simTimeSec
+                          )
+                        }
+                        className="h-6 px-2 rounded bg-[#2b303c] hover:bg-[#383e4d] text-[#dbeafe] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Scissors className="w-3 h-3" />
+                        <span>Scinder</span>
+                      </button>
+                    )}
+                  {onDuplicateUniversalElement && (
+                    <button
+                      type="button"
+                      data-testid="studio-universal-duplicate-btn"
+                      title="Dupliquer (Ctrl+D)"
+                      onClick={() =>
+                        onDuplicateUniversalElement(
+                          activeUniversalInfo.track.id,
+                          activeUniversalInfo.element.id
+                        )
+                      }
+                      className="h-6 px-1.5 rounded bg-[#2b303c] hover:bg-[#383e4d] text-[#e5e7eb] cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onCopyUniversalElement && (
+                    <button
+                      type="button"
+                      data-testid="studio-universal-copy-btn"
+                      title="Copier (Ctrl+C)"
+                      onClick={() =>
+                        onCopyUniversalElement(
+                          activeUniversalInfo.track.id,
+                          activeUniversalInfo.element.id
+                        )
+                      }
+                      className="h-6 px-2 rounded bg-[#2b303c] hover:bg-[#383e4d] text-[#e5e7eb] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ClipboardCopy className="w-3 h-3" />
+                      <span className="hidden sm:inline">Copier</span>
+                    </button>
+                  )}
+                  {hasClipboard && onPasteUniversalElement && (
+                    <button
+                      type="button"
+                      data-testid="studio-universal-paste-btn"
+                      title="Coller au curseur (Ctrl+V)"
+                      onClick={() =>
+                        onPasteUniversalElement(activeUniversalInfo.track.id, simTimeSec)
+                      }
+                      className="h-6 px-2 rounded bg-[#223247] hover:bg-[#2b405a] text-[#93c5fd] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3 h-3" />
+                      <span className="hidden sm:inline">Coller</span>
+                    </button>
+                  )}
+                  {onRemoveUniversalElement && (
+                    <button
+                      type="button"
+                      data-testid="studio-universal-delete-btn"
+                      title="Supprimer cet élément (Suppr)"
+                      onClick={() =>
+                        onRemoveUniversalElement(
+                          activeUniversalInfo.track.id,
+                          activeUniversalInfo.element.id
+                        )
+                      }
+                      className="h-6 px-1.5 rounded bg-[#4a2020] hover:bg-[#632929] text-[#fca5a5] cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={showUniversalAdvanced}
+                    onClick={() => setShowUniversalAdvanced((v) => !v)}
+                    className={`h-6 px-2 rounded text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                      showUniversalAdvanced
+                        ? 'bg-[#e04f3e] text-white'
+                        : 'bg-[#2b303c] hover:bg-[#383e4d] text-[#d6dae3]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>{showUniversalAdvanced ? 'Moins' : '+ Réglages'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Fermer l'inspecteur d'élément"
+                    onClick={() => onSelectUniversalElement?.(null)}
+                    className="w-6 h-6 rounded bg-[#2b303c] hover:bg-[#383e4d] text-[#9ea4b2] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              {showUniversalAdvanced && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#2c303a]">
+                  {isVisualTimelineElementKind(activeUniversalInfo.element.kind) && (
+                    <>
+                      <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                        <span>X</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={activeUniversalInfo.element.xPct}
+                          onChange={(ev) =>
+                            onUpdateUniversalElement(
+                              activeUniversalInfo.track.id,
+                              activeUniversalInfo.element.id,
+                              { xPct: Number(ev.target.value) }
+                            )
+                          }
+                          className="w-14 accent-[#e04f3e] cursor-pointer"
+                        />
+                        <span className="font-mono text-[9.5px] text-white w-7">
+                          {Math.round(activeUniversalInfo.element.xPct)}%
+                        </span>
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                        <span>Y</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={activeUniversalInfo.element.yPct}
+                          onChange={(ev) =>
+                            onUpdateUniversalElement(
+                              activeUniversalInfo.track.id,
+                              activeUniversalInfo.element.id,
+                              { yPct: Number(ev.target.value) }
+                            )
+                          }
+                          className="w-14 accent-[#e04f3e] cursor-pointer"
+                        />
+                        <span className="font-mono text-[9.5px] text-white w-7">
+                          {Math.round(activeUniversalInfo.element.yPct)}%
+                        </span>
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                        <span>Taille</span>
+                        <input
+                          type="range"
+                          min={8}
+                          max={100}
+                          step={1}
+                          value={activeUniversalInfo.element.widthPct}
+                          onChange={(ev) =>
+                            onUpdateUniversalElement(
+                              activeUniversalInfo.track.id,
+                              activeUniversalInfo.element.id,
+                              { widthPct: Number(ev.target.value) }
+                            )
+                          }
+                          className="w-14 accent-[#e04f3e] cursor-pointer"
+                        />
+                        <span className="font-mono text-[9.5px] text-white w-8">
+                          {Math.round(activeUniversalInfo.element.widthPct)}%
+                        </span>
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                        <span>Opacité</span>
+                        <input
+                          type="range"
+                          min={5}
+                          max={100}
+                          step={5}
+                          value={activeUniversalInfo.element.opacityPct}
+                          onChange={(ev) =>
+                            onUpdateUniversalElement(
+                              activeUniversalInfo.track.id,
+                              activeUniversalInfo.element.id,
+                              { opacityPct: Number(ev.target.value) }
+                            )
+                          }
+                          className="w-14 accent-[#e04f3e] cursor-pointer"
+                        />
+                        <span className="font-mono text-[9.5px] text-white w-8">
+                          {activeUniversalInfo.element.opacityPct}%
+                        </span>
+                      </label>
+                      {(activeUniversalInfo.element.kind === 'image' ||
+                        activeUniversalInfo.element.kind === 'video') && (
+                        <>
+                          <select
+                            value={activeUniversalInfo.element.fitMode}
+                            onChange={(ev) =>
+                              onUpdateUniversalElement(
+                                activeUniversalInfo.track.id,
+                                activeUniversalInfo.element.id,
+                                { fitMode: ev.target.value as StudioImageOverlayFitMode }
+                              )
+                            }
+                            className="h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10px] text-white cursor-pointer"
+                          >
+                            <option value="contain">Image entière</option>
+                            <option value="cover">Remplir</option>
+                          </select>
+                          <select
+                            value={activeUniversalInfo.element.transition}
+                            onChange={(ev) =>
+                              onUpdateUniversalElement(
+                                activeUniversalInfo.track.id,
+                                activeUniversalInfo.element.id,
+                                { transition: ev.target.value as StudioImageOverlayTransition }
+                              )
+                            }
+                            className="h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10px] text-white cursor-pointer"
+                          >
+                            <option value="none">Direct</option>
+                            <option value="fade">Fondu</option>
+                            <option value="zoom">Zoom</option>
+                            <option value="slide_up">Glisser haut</option>
+                          </select>
+                        </>
+                      )}
+                      {activeUniversalInfo.element.kind === 'text' && (
+                        <>
+                          <input
+                            type="text"
+                            placeholder="Texte affiché..."
+                            value={activeUniversalInfo.element.text || ''}
+                            onChange={(ev) =>
+                              onUpdateUniversalElement(
+                                activeUniversalInfo.track.id,
+                                activeUniversalInfo.element.id,
+                                { text: ev.target.value }
+                              )
+                            }
+                            className="w-44 h-6 px-2 rounded bg-[#141518] border border-[#323642] text-[10.5px] text-white"
+                          />
+                          <input
+                            type="color"
+                            value={activeUniversalInfo.element.color || '#FFFFFF'}
+                            onChange={(ev) =>
+                              onUpdateUniversalElement(
+                                activeUniversalInfo.track.id,
+                                activeUniversalInfo.element.id,
+                                { color: ev.target.value }
+                              )
+                            }
+                            className="w-6 h-6 rounded border border-[#323642] bg-transparent cursor-pointer"
+                          />
+                          <select
+                            value={activeUniversalInfo.element.bgStyle || 'dark_pill'}
+                            onChange={(ev) =>
+                              onUpdateUniversalElement(
+                                activeUniversalInfo.track.id,
+                                activeUniversalInfo.element.id,
+                                { bgStyle: ev.target.value as TextOverlayBgStyleId }
+                              )
+                            }
+                            className="h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10px] text-white cursor-pointer"
+                          >
+                            <option value="dark_pill">Fond sombre</option>
+                            <option value="light_pill">Fond clair</option>
+                            <option value="accent_pill">Fond bleu</option>
+                            <option value="none">Sans fond</option>
+                          </select>
+                          <select
+                            value={activeUniversalInfo.element.align || 'center'}
+                            onChange={(ev) =>
+                              onUpdateUniversalElement(
+                                activeUniversalInfo.track.id,
+                                activeUniversalInfo.element.id,
+                                { align: ev.target.value as TextOverlayAlignId }
+                              )
+                            }
+                            className="h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10px] text-white cursor-pointer"
+                          >
+                            <option value="left">Gauche</option>
+                            <option value="center">Centre</option>
+                            <option value="right">Droite</option>
+                          </select>
+                        </>
+                      )}
+                    </>
+                  )}
+                  {isAudioTimelineElementKind(activeUniversalInfo.element.kind) && (
+                    <label className="inline-flex items-center gap-1 text-[#9ea4b2]">
+                      <span>Effet voix</span>
+                      <select
+                        value={activeUniversalInfo.element.voiceEffectId || 'original'}
+                        onChange={(ev) =>
+                          onUpdateUniversalElement(
+                            activeUniversalInfo.track.id,
+                            activeUniversalInfo.element.id,
+                            {
+                              voiceEffectId: ev.target.value as VoiceEffectPresetId,
+                              voicePitchSemitones: null,
+                            }
+                          )
+                        }
+                        className="h-6 px-1.5 rounded bg-[#141518] border border-[#323642] text-[10px] text-white cursor-pointer"
+                      >
+                        {VOICE_EFFECT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                          <optgroup key={cat.id} label={cat.groupLabel}>
+                            {VOICE_EFFECT_PRESETS.filter((p) => p.category === cat.id).map(
+                              (preset) => (
+                                <option key={preset.id} value={preset.id}>
+                                  {preset.label}
+                                </option>
+                              )
+                            )}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Selected Audio Clip Compact Editor Bar */}
           {activeClipInfo && (
@@ -2320,6 +3469,53 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               )}
             </div>
           )}
+        </>
+      )}
+      {openAddElementMenuAnchor && (
+        <>
+          <div
+            className="fixed inset-0 z-[10085]"
+            onClick={() => setOpenAddElementMenuAnchor(null)}
+          />
+          <div
+            data-testid={`studio-universal-track-add-menu-${openAddElementMenuAnchor.trackId}`}
+            style={{
+              left: `${openAddElementMenuAnchor.left}px`,
+              bottom: `${openAddElementMenuAnchor.bottom}px`,
+            }}
+            className="fixed z-[10090] w-44 rounded-lg bg-[#202229] border border-[#3a3f4d] shadow-2xl p-1 space-y-0.5"
+          >
+            {universalElementKindOptions.map(({ kind, label, Icon }) => (
+              <button
+                key={kind}
+                type="button"
+                data-testid={`studio-universal-add-${kind}-${openAddElementMenuAnchor.trackId}`}
+                onClick={() => {
+                  const targetId = openAddElementMenuAnchor.trackId;
+                  setOpenAddElementMenuAnchor(null);
+                  onAddElementToTrackRequest?.(targetId, kind);
+                }}
+                className="w-full px-2 py-1 rounded hover:bg-[#2f3441] text-left flex items-center gap-2 text-[10.5px] text-[#e5e7eb] cursor-pointer"
+              >
+                <Icon className="w-3 h-3 text-[#9ca3af] shrink-0" />
+                <span>{label}</span>
+              </button>
+            ))}
+            {hasClipboard && onPasteUniversalElement && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = openAddElementMenuAnchor.trackId;
+                  setOpenAddElementMenuAnchor(null);
+                  onPasteUniversalElement(targetId, simTimeSec);
+                }}
+                className="w-full px-2 py-1 rounded hover:bg-[#283a50] border-t border-[#323642] text-left flex items-center gap-2 text-[10.5px] text-[#93c5fd] cursor-pointer"
+              >
+                <ClipboardPaste className="w-3 h-3 shrink-0" />
+                <span>Coller ici</span>
+              </button>
+            )}
+          </div>
         </>
       )}
     </section>

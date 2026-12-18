@@ -35,6 +35,7 @@ import type { VoiceEffectPresetId, VoiceEffectSegment } from './studioVoiceEffec
 
 import type { StudioTextOverlayItem } from './studioTextOverlays';
 import type { StudioImageOverlayItem } from './studioImageOverlays';
+import type { SerializedDraftUniversalTrack } from './studioTimelineTracks';
 
 export type StudioDraftSaveKind = 'auto' | 'manual';
 
@@ -131,6 +132,7 @@ export interface StudioDraftData {
   audioVolumePct: number;
   textOverlays?: StudioTextOverlayItem[];
   imageOverlays?: StudioImageOverlayItem[];
+  universalTracks?: SerializedDraftUniversalTrack[];
   projectSelectionActive?: boolean;
   selectedMediaIds?: string[];
   selectedAudioIds?: string[];
