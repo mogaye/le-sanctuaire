@@ -72,6 +72,9 @@ export interface TimelineTrackElement {
   voiceEffectId?: VoiceEffectPresetId;
   voicePitchSemitones?: number | null;
   voiceEffectSegments?: VoiceEffectSegment[];
+  // Continuity placement on built-in V1 Scènes / A1 Audio principal rows (never overlaps base clip)
+  continuitySlot?: 'before' | 'after';
+  continuityOrder?: number;
 }
 
 export interface StudioUniversalTrack {
@@ -314,6 +317,14 @@ export function normalizeTimelineElement(
     voiceEffectSegments: raw.voiceEffectSegments
       ? normalizeVoiceEffectSegments(raw.voiceEffectSegments)
       : undefined,
+    continuitySlot:
+      raw.continuitySlot === 'before' || raw.continuitySlot === 'after'
+        ? raw.continuitySlot
+        : undefined,
+    continuityOrder:
+      typeof raw.continuityOrder === 'number' && Number.isFinite(raw.continuityOrder)
+        ? raw.continuityOrder
+        : undefined,
   };
 }
 
@@ -359,6 +370,79 @@ export function computeSequentialStartSec(track: StudioUniversalTrack): number {
  * Computes total duration needed to fit every element across all universal tracks.
  * Never truncates or deletes elements placed beyond base sequence duration.
  */
+export interface ContinuityReflowResult {
+  elements: TimelineTrackElement[];
+  beforeTotalSec: number;
+  afterTotalSec: number;
+  totalSec: number;
+}
+
+/**
+ * Packs elements on built-in V1 Scènes / A1 Audio principal into strict contiguous continuity:
+ * - 'before' elements sit sequentially at [0, beforeTotalSec)
+ * - Base scene/audio sits at [beforeTotalSec, beforeTotalSec + baseDur)
+ * - 'after' elements sit sequentially at [beforeTotalSec + baseDur, totalSec)
+ */
+export function reflowBuiltinContinuityElements(
+  elements: TimelineTrackElement[],
+  baseDur: number
+): ContinuityReflowResult {
+  const safeBase = Math.max(0.5, Number.isFinite(baseDur) ? baseDur : 0.5);
+  const sortFn = (a: TimelineTrackElement, b: TimelineTrackElement) => {
+    const oa = typeof a.continuityOrder === 'number' ? a.continuityOrder : a.startSec;
+    const ob = typeof b.continuityOrder === 'number' ? b.continuityOrder : b.startSec;
+    if (oa !== ob) return oa - ob;
+    return a.id.localeCompare(b.id);
+  };
+  const beforeEls = elements.filter((e) => e.continuitySlot === 'before').sort(sortFn);
+  const afterEls = elements.filter((e) => e.continuitySlot !== 'before').sort(sortFn);
+
+  let beforeCursor = 0;
+  const packedBefore = beforeEls.map((el, idx) => {
+    const startSec = Number(beforeCursor.toFixed(3));
+    beforeCursor += Math.max(0.15, el.durationSec);
+    return {
+      ...el,
+      continuitySlot: 'before' as const,
+      continuityOrder: idx,
+      startSec,
+    };
+  });
+
+  const beforeTotalSec = Number(beforeCursor.toFixed(3));
+  let afterCursor = beforeTotalSec + safeBase;
+  const packedAfter = afterEls.map((el, idx) => {
+    const startSec = Number(afterCursor.toFixed(3));
+    afterCursor += Math.max(0.15, el.durationSec);
+    return {
+      ...el,
+      continuitySlot: 'after' as const,
+      continuityOrder: idx,
+      startSec,
+    };
+  });
+
+  const afterTotalSec = Number(Math.max(0, afterCursor - (beforeTotalSec + safeBase)).toFixed(3));
+  return {
+    elements: [...packedBefore, ...packedAfter],
+    beforeTotalSec,
+    afterTotalSec,
+    totalSec: Number((beforeTotalSec + safeBase + afterTotalSec).toFixed(3)),
+  };
+}
+
+export function reflowBuiltinTrackInList(
+  tracks: StudioUniversalTrack[],
+  trackId: string,
+  baseDur: number
+): StudioUniversalTrack[] {
+  return tracks.map((tr) => {
+    if (tr.id !== trackId) return tr;
+    const packed = reflowBuiltinContinuityElements(tr.elements || [], baseDur);
+    return { ...tr, elements: packed.elements };
+  });
+}
+
 export function computeMaxUniversalTimelineDuration(
   tracks: StudioUniversalTrack[]
 ): number {

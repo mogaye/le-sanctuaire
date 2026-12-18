@@ -13,6 +13,7 @@ import {
   moveElementBetweenTracks,
   packElementsIntoSubLanes,
   pasteElementFromClipboard,
+  reflowBuiltinContinuityElements,
   removeElementFromTrack,
   resolveActiveVisualElements,
   serializeUniversalTracksForDraft,
@@ -214,4 +215,46 @@ test('Audio conversion, active visuals resolution, and draft round-trip preserve
     restored[0].elements.map((e) => e.kind),
     ['image', 'music', 'sfx']
   );
+});
+
+test('Built-in V1/A1 continuity reflow places clips strictly before or after base clip with zero overlap', () => {
+  const baseDur = 30;
+  const intro = createTimelineElement({
+    kind: 'image',
+    label: 'Intro',
+    durationSec: 5,
+    continuitySlot: 'before',
+    continuityOrder: 0,
+  });
+  const outro1 = createTimelineElement({
+    kind: 'video',
+    label: 'Suite 1',
+    durationSec: 8,
+    continuitySlot: 'after',
+    continuityOrder: 0,
+  });
+  const outro2 = createTimelineElement({
+    kind: 'image',
+    label: 'Suite 2',
+    durationSec: 4,
+    continuitySlot: 'after',
+    continuityOrder: 1,
+  });
+
+  const packed = reflowBuiltinContinuityElements([outro2, intro, outro1], baseDur);
+  assert.equal(packed.beforeTotalSec, 5);
+  assert.equal(packed.afterTotalSec, 12);
+  assert.equal(packed.totalSec, 47);
+  const byLabel = new Map(packed.elements.map((e) => [e.label, e]));
+  assert.equal(byLabel.get('Intro')?.startSec, 0);
+  // Base clip occupies [5, 35) — after clips start right at 35
+  assert.equal(byLabel.get('Suite 1')?.startSec, 35);
+  assert.equal(byLabel.get('Suite 2')?.startSec, 43);
+
+  // Removing intro shifts base back to 0 and outro clips back by 5s
+  const withoutIntro = reflowBuiltinContinuityElements([outro1, outro2], baseDur);
+  assert.equal(withoutIntro.beforeTotalSec, 0);
+  assert.equal(withoutIntro.totalSec, 42);
+  assert.equal(withoutIntro.elements[0].startSec, 30);
+  assert.equal(withoutIntro.elements[1].startSec, 38);
 });
