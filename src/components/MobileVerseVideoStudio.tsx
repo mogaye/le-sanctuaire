@@ -2658,9 +2658,26 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       tSec: number,
       opts: VideoCanvasRenderOptions
     ) => {
-      renderVoiceNoteCanvasFrame(ctx, voiceNoteRenderConfig, voiceNoteTimeline, tSec, opts);
+      const hasBaseVoice =
+        isVoiceNoteQuranSource || Boolean(voiceNoteRenderConfig.durationSec > 0.05);
+      if (hasBaseVoice) {
+        renderVoiceNoteCanvasFrame(ctx, voiceNoteRenderConfig, voiceNoteTimeline, tSec, opts);
+      } else {
+        ctx.fillStyle = '#090a0d';
+        ctx.fillRect(0, 0, opts.width, opts.height);
+      }
+      if (universalTracksRef.current.length > 0) {
+        renderUniversalTracksVisualsOnCanvas(
+          ctx,
+          universalTracksRef.current,
+          universalMediaCacheRef.current,
+          tSec,
+          opts.width,
+          opts.height
+        );
+      }
     };
-  }, [isVoiceNoteMode, voiceNoteRenderConfig, voiceNoteTimeline]);
+  }, [isVoiceNoteMode, isVoiceNoteQuranSource, voiceNoteRenderConfig, voiceNoteTimeline]);
 
   const voiceNoteSignature = useMemo(
     () =>
@@ -3596,6 +3613,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       opts: VideoCanvasRenderOptions
     ) => {
       renderQuizCanvasFrame(ctx, quizRenderConfig, quizTimeline, tSec, opts);
+      if (universalTracksRef.current.length > 0) {
+        renderUniversalTracksVisualsOnCanvas(
+          ctx,
+          universalTracksRef.current,
+          universalMediaCacheRef.current,
+          tSec,
+          opts.width,
+          opts.height
+        );
+      }
     };
   }, [isQuizMode, quizRenderConfig, quizTimeline]);
 
@@ -6271,16 +6298,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   );
 
   const handleToggleSimulationPlay = async () => {
-    if (
-      (isVoiceNoteMode
-        ? isVoiceNoteQuranSource
-          ? baseVideoSequence.length === 0
-          : !activeVoiceAudio
-        : isQuizMode
-        ? quizQuestions.length === 0
-        : baseVideoSequence.length === 0) ||
-      downloadStatus === 'preparing'
-    ) {
+    const hasBaseSource = isVoiceNoteMode
+      ? isVoiceNoteQuranSource
+        ? baseVideoSequence.length > 0
+        : Boolean(activeVoiceAudio)
+      : isQuizMode
+      ? quizQuestions.length > 0
+      : baseVideoSequence.length > 0;
+    const hasTimelineMedia =
+      universalTracksRef.current.some((t) => (t.elements || []).length > 0) ||
+      extraAudioTracksRef.current.some((t) => (t.clips || []).length > 0);
+    if ((!hasBaseSource && !hasTimelineMedia) || downloadStatus === 'preparing') {
       return;
     }
 
@@ -6306,14 +6334,27 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       await ctx.resume().catch(() => {});
     }
 
-    const startOffset = resolveSimulationStartOffset({
+    let startOffset = resolveSimulationStartOffset({
       simStatus,
       simTimeSec,
       hasExplicitSeek: hasExplicitPlaybackSeekRef.current,
     });
+    const fullDur = Math.max(0.1, activeTimeline.totalDurationSec || 0);
+    if (startOffset >= fullDur - 0.05) {
+      startOffset = 0;
+    }
     if (startOffset === 0 && simTimeSec !== 0) {
       setSimTimeSec(0);
       drawSimFrameAt(0);
+    }
+
+    // Direct multi-track timeline playback when no base Surah / Quiz / single Voice Note source is set
+    if (!hasBaseSource && hasTimelineMedia) {
+      decodedBuffersRef.current = [];
+      decodedSimKeyRef.current = currentSimKey;
+      simTimelineRef.current = activeTimeline;
+      beginInlineSimulationFromOffset(ctx, [], activeTimeline, startOffset);
+      return;
     }
 
     if (isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio) {
@@ -6329,10 +6370,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 effectiveDurationSec: targetVoice.durationSec,
               },
             ];
-      const targetTl =
+      const baseTl =
         voiceNoteSlicedPlan && voiceNoteSlicedPlan.timeline.totalDurationSec > 0
           ? voiceNoteSlicedPlan.timeline
           : voiceNoteTimeline;
+      const targetTl =
+        activeTimeline.totalDurationSec > baseTl.totalDurationSec
+          ? { ...baseTl, totalDurationSec: activeTimeline.totalDurationSec }
+          : baseTl;
       decodedBuffersRef.current = voiceDecoded;
       decodedSimKeyRef.current = currentSimKey;
       simTimelineRef.current = targetTl;
@@ -6932,12 +6977,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const hasUniversalElements = universalTracks.some(
     (t) => (t.elements || []).length > 0
   );
+  const hasExtraAudioClips = extraAudioTracks.some(
+    (t) => (t.clips || []).length > 0
+  );
+  const hasAnyTimelineElements = hasUniversalElements || hasExtraAudioClips;
   const hasPlayableContent = isVoiceNoteMode
     ? (isVoiceNoteQuranSource ? baseVideoSequence.length > 0 : Boolean(activeVoiceAudio)) ||
-      hasUniversalElements
+      hasAnyTimelineElements
     : isQuizMode
-    ? quizQuestions.length > 0 || hasUniversalElements
-    : baseVideoSequence.length > 0 || hasUniversalElements;
+    ? quizQuestions.length > 0 || hasAnyTimelineElements
+    : baseVideoSequence.length > 0 || hasAnyTimelineElements;
 
   const isSourceBusy =
     isQuizMode || (isVoiceNoteMode && !isVoiceNoteQuranSource)
@@ -8553,8 +8602,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     }
               }
               animateBackgroundWhenIdle={isQuizMode}
-              segmentCount={
-                isVoiceNoteMode
+              segmentCount={(() => {
+                const baseCount = isVoiceNoteMode
                   ? isVoiceNoteQuranSource
                     ? voiceNoteSlicedPlan && voiceNoteSlicedPlan.ayahs.length > 0
                       ? voiceNoteSlicedPlan.ayahs.length
@@ -8564,8 +8613,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     : 0
                   : isQuizMode
                   ? quizOrderedSteps.length
-                  : videoSequence.length
-              }
+                  : videoSequence.length;
+                return hasAnyTimelineElements ? Math.max(1, baseCount) : baseCount;
+              })()}
               onTogglePlay={handleToggleSimulationPlay}
               onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
               onJumpToSegmentIndex={(idx) =>

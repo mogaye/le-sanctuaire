@@ -2521,7 +2521,7 @@ export const StudioLiveMonitor: React.FC<StudioLiveMonitorProps> = ({
         disabled={isLoadingVerses || effectiveSegmentCount === 0 || isPreparingDownload}
         onClick={onTogglePlay}
         aria-label={isPlaying ? 'Mettre en pause' : 'Lire la vidéo'}
-        className="w-7 h-7 flex items-center justify-center cursor-pointer shrink-0 transition-colors disabled:opacity-35 text-[#c8a45d] hover:text-[#f06959]"
+        className="w-7 h-7 flex items-center justify-center cursor-pointer shrink-0 transition-colors disabled:opacity-35 text-[#c8a45d] hover:text-[#dfc07a]"
       >
         {isBufferingSim ? (
           <Loader2 className="w-4 h-4 animate-spin text-[#c8a45d]" />
