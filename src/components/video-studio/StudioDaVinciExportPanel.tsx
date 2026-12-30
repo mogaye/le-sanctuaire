@@ -170,7 +170,7 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
   return (
     <div
       data-testid="dv-deliver-panel"
-      className="h-full overflow-y-auto no-scrollbar bg-[#1a1c20] text-[#e4e7ec] p-3 space-y-4"
+      className="h-full overflow-y-auto no-scrollbar bg-[#121317] text-[#e5e7eb] p-3 space-y-4"
     >
       <div>
         <div className="text-[11px] font-bold uppercase tracking-wider text-[#9ca3af] mb-2">
@@ -196,12 +196,12 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
                 }}
                 className={`w-full px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#e04f3e]/15 border-[#e04f3e] text-white'
-                    : 'bg-[#22252b] border-[#30343d] text-[#d1d5db] hover:border-[#4b5160]'
+                    ? 'bg-[#c8a45d]/14 border-[#c8a45d] text-white'
+                    : 'bg-[#17191f] border-[#262932] text-[#d1d5db] hover:border-[#4b5160]'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#e04f3e]' : 'text-[#9ca3af]'}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#c8a45d]' : 'text-[#9ca3af]'}`} />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{p.label}</div>
                     <div className="text-[10px] text-[#8e95a3]">{p.subtitle}</div>
@@ -249,8 +249,8 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
                 onClick={() => setFpsChoice(fps)}
                 className={`h-7 rounded text-[11px] font-mono font-semibold cursor-pointer ${
                   fpsChoice === fps
-                    ? 'bg-[#e04f3e] text-white'
-                    : 'bg-[#22252b] text-[#b4bac6] border border-[#30343d] hover:text-white'
+                    ? 'bg-[#c8a45d] text-[#0e0e11]'
+                    : 'bg-[#17191f] text-[#b4bac6] border border-[#282b34] hover:text-white'
                 }`}
               >
                 {fps} fps
@@ -278,8 +278,8 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
                   }}
                   className={`flex-1 h-7 rounded text-[10.5px] font-mono font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
                     active && allowed
-                      ? 'bg-[#e04f3e] text-white'
-                      : 'bg-[#22252b] text-[#b4bac6] border border-[#30343d] hover:text-white'
+                      ? 'bg-[#c8a45d] text-[#0e0e11]'
+                      : 'bg-[#17191f] text-[#b4bac6] border border-[#282b34] hover:text-white'
                   }`}
                 >
                   <span>{q.shortLabel}</span>
@@ -326,7 +326,7 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
               if (remainingVideos === 0) return onRequestUpgrade?.();
               onStartDownload();
             }}
-            className="w-full h-10 rounded-lg bg-[#e04f3e] hover:bg-[#eb5e4d] disabled:opacity-45 text-white font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full h-10 rounded-lg bg-[#c8a45d] hover:bg-[#d6b56f] disabled:opacity-45 text-[#0e0e11] font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             {isPreparing ? (
               <>
@@ -345,7 +345,7 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
         {isPreparing && (
           <div className="space-y-1.5 rounded-lg bg-[#14161a] border border-[#2b2e35] p-2.5">
             <div className="flex items-center justify-between text-[10.5px]">
-              <span className="text-[#93c5fd] truncate">{downloadState.statusLabel || 'Encodage…'}</span>
+              <span className="text-[#dfc07a] truncate">{downloadState.statusLabel || 'Encodage…'}</span>
               <button
                 type="button"
                 onClick={onCancelDownload}
@@ -356,7 +356,7 @@ export const StudioDaVinciExportPanel: React.FC<StudioDaVinciExportPanelProps> =
             </div>
             <div className="h-1.5 rounded-full bg-[#24272f] overflow-hidden">
               <div
-                className="h-full bg-[#e04f3e] transition-all duration-200"
+                className="h-full bg-[#c8a45d] transition-all duration-200"
                 style={{ width: `${downloadState.progressPct}%` }}
               />
             </div>

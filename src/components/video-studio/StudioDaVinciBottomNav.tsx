@@ -66,11 +66,10 @@ export const StudioDaVinciBottomNav: React.FC<StudioDaVinciBottomNavProps> = ({
   return (
     <footer
       data-testid="dv-bottom-workspace-nav"
-      className="shrink-0 h-[32px] bg-[#1e1f24] border-t border-[#121316] px-3 flex items-center justify-between gap-2 select-none text-[#a8aeb9]"
+      className="shrink-0 h-[32px] bg-[#0d0e12] border-t border-[#23252d] px-3 flex items-center justify-between gap-2 select-none text-[#9ca3b0]"
     >
       {/* Left: Brand badge */}
       <div className="hidden md:flex items-center gap-2 min-w-0 shrink-0">
-        <span className="w-2 h-2 rounded-full bg-[#df5343]" />
         <span className="text-[11px] font-medium tracking-tight text-[#d8dce3] whitespace-nowrap">
           Le Sanctuaire Studio
         </span>
@@ -81,7 +80,7 @@ export const StudioDaVinciBottomNav: React.FC<StudioDaVinciBottomNavProps> = ({
         )}
       </div>
 
-      {/* Center: Quiet DaVinci Icon Page Switcher */}
+      {/* Center: Quiet Icon Page Switcher */}
       <nav
         aria-label="Espaces de travail du studio"
         className="flex items-center justify-center gap-1 mx-auto overflow-x-auto no-scrollbar h-full"
@@ -103,10 +102,10 @@ export const StudioDaVinciBottomNav: React.FC<StudioDaVinciBottomNavProps> = ({
                   : 'text-[#7e8491] hover:text-[#cfd4de]'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#df5343]' : ''}`} />
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#c8a45d]' : ''}`} />
               <span className="hidden xl:inline">{pg.label}</span>
               {active && (
-                <span className="absolute inset-x-1 bottom-0 h-[2px] bg-[#df5343]" />
+                <span className="absolute inset-x-1 bottom-0 h-[2px] bg-[#c8a45d]" />
               )}
             </button>
           );

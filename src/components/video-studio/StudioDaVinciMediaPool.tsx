@@ -671,7 +671,7 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
             onChange={(e) => onChangeSearchQuery(e.target.value)}
             placeholder="Search"
             aria-label="Rechercher un média"
-            className="w-full h-[22px] pl-6 pr-5 rounded-[3px] bg-[#1a1b1f] border border-[#343740] text-[10.5px] text-[#e1e4eb] placeholder:text-[#6b707c] focus:outline-none focus:border-[#df5343]"
+            className="w-full h-[22px] pl-6 pr-5 rounded-[3px] bg-[#0d0e12] border border-[#272932] text-[10.5px] text-[#e5e7eb] placeholder:text-[#6b7280] focus:outline-none focus:border-[#c8a45d]"
           />
           {searchQuery && (
             <button
@@ -750,7 +750,7 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
               title="Créer une nouvelle piste libre"
               className="h-5 px-1.5 rounded bg-[#2d313b] hover:bg-[#3a3f4b] text-[#e5e7eb] cursor-pointer shrink-0 inline-flex items-center gap-0.5"
             >
-              <Plus className="w-2.5 h-2.5 text-[#e04f3e]" />
+              <Plus className="w-2.5 h-2.5 text-[#c8a45d]" />
               <span>Piste</span>
             </button>
           )}
@@ -809,7 +809,7 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                   <div
                     className={`relative aspect-[16/10] w-full bg-[#151619] overflow-hidden rounded-[2px] border transition-colors ${
                       selected
-                        ? 'border-[#df5343]'
+                        ? 'border-[#c8a45d]'
                         : 'border-[#32353e] group-hover:border-[#626877]'
                     }`}
                   >
@@ -834,7 +834,7 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                             e.stopPropagation();
                             handleAddEntryToUniversalTrack(entry);
                           }}
-                          className="h-4 px-1 rounded-[2px] bg-[#1f344d]/95 hover:bg-[#e04f3e] border border-white/25 flex items-center gap-0.5 text-[8.5px] font-semibold text-white cursor-pointer"
+                          className="h-4 px-1 rounded-[2px] bg-[#1c1e24]/95 hover:bg-[#c8a45d] hover:text-[#0e0e11] border border-white/20 flex items-center gap-0.5 text-[8.5px] font-semibold text-white cursor-pointer"
                         >
                           <Plus className="w-2 h-2" />
                           <span>Piste</span>
@@ -849,7 +849,7 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                             e.stopPropagation();
                             onInsertImageOverlay(entry.item.url, entry.name);
                           }}
-                          className="w-4 h-4 rounded-[2px] bg-black/70 hover:bg-[#df5343] flex items-center justify-center text-white cursor-pointer"
+                          className="w-4 h-4 rounded-[2px] bg-black/70 hover:bg-[#c8a45d] hover:text-[#0e0e11] flex items-center justify-center text-white cursor-pointer"
                         >
                           <Plus className="w-2.5 h-2.5" />
                         </button>
@@ -930,7 +930,7 @@ export const StudioDaVinciMediaPool: React.FC<StudioDaVinciMediaPoolProps> = ({
                         e.stopPropagation();
                         handleAddEntryToUniversalTrack(entry);
                       }}
-                      className="h-5 px-1.5 rounded bg-[#233246] hover:bg-[#e04f3e] text-[9px] font-semibold text-white inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                      className="h-5 px-1.5 rounded bg-[#1c1e24] hover:bg-[#c8a45d] hover:text-[#0e0e11] text-[9px] font-semibold text-white inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
                     >
                       <Plus className="w-2.5 h-2.5" />
                       <span>Piste</span>

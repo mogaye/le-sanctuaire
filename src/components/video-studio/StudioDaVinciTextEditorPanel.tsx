@@ -125,18 +125,18 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
   return (
     <div
       data-testid="dv-text-editor-panel"
-      className="h-full flex flex-col bg-[#1a1c20] text-[#e4e7ec] overflow-hidden"
+      className="h-full flex flex-col bg-[#121317] text-[#e5e7eb] overflow-hidden"
     >
       {/* Header + Add Title */}
-      <div className="shrink-0 p-2.5 border-b border-[#2b2e35] flex items-center justify-between gap-2 bg-[#16181c]">
+      <div className="shrink-0 p-2.5 border-b border-[#23252d] flex items-center justify-between gap-2 bg-[#14151a]">
         <div className="flex items-center gap-1.5">
-          <Type className="w-4 h-4 text-[#e2d9b8]" />
-          <span className="text-xs font-semibold">Titres, Textes & Animations</span>
+          <Type className="w-4 h-4 text-[#c8a45d]" />
+          <span className="text-xs font-semibold">Titres & Textes</span>
         </div>
         <button
           type="button"
           onClick={() => onAddText('Nouveau titre')}
-          className="h-7 px-2.5 rounded bg-[#e04f3e] hover:bg-[#eb5e4d] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          className="h-7 px-2.5 rounded bg-[#c8a45d] hover:bg-[#d6b56f] text-[#0e0e11] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Ajouter</span>
@@ -197,7 +197,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                 onClick={() => setSubTab(tab.id)}
                 className={`h-8 text-[10.5px] font-semibold cursor-pointer border-b-2 transition-colors ${
                   subTab === tab.id
-                    ? 'border-[#e04f3e] text-white bg-[#1f2228]'
+                    ? 'border-[#c8a45d] text-white bg-[#191b22]'
                     : 'border-transparent text-[#8e95a3] hover:text-white'
                 }`}
               >
@@ -265,7 +265,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                     rows={2}
                     value={selected.text}
                     onChange={(e) => onUpdateText(selected.id, { text: e.target.value })}
-                    className="w-full p-2 rounded bg-[#121316] border border-[#30343d] text-xs text-white focus:outline-none focus:border-[#e04f3e] resize-none"
+                    className="w-full p-2 rounded bg-[#0d0e12] border border-[#2a2d36] text-xs text-white focus:outline-none focus:border-[#c8a45d] resize-none"
                   />
                 </div>
 
@@ -311,7 +311,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                     type="button"
                     onClick={() => onUpdateText(selected.id, { bold: !selected.bold, fontWeight: selected.bold ? 400 : 700 })}
                     className={`w-7 h-7 rounded border flex items-center justify-center cursor-pointer ${
-                      selected.bold ? 'bg-[#e04f3e] border-[#e04f3e] text-white' : 'bg-[#23262d] border-[#313540]'
+                      selected.bold ? 'bg-[#c8a45d] border-[#c8a45d] text-[#0e0e11]' : 'bg-[#1c1e24] border-[#2c2f38]'
                     }`}
                   >
                     <Bold className="w-3.5 h-3.5" />
@@ -320,7 +320,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                     type="button"
                     onClick={() => onUpdateText(selected.id, { italic: !selected.italic })}
                     className={`w-7 h-7 rounded border flex items-center justify-center cursor-pointer ${
-                      selected.italic ? 'bg-[#e04f3e] border-[#e04f3e] text-white' : 'bg-[#23262d] border-[#313540]'
+                      selected.italic ? 'bg-[#c8a45d] border-[#c8a45d] text-[#0e0e11]' : 'bg-[#1c1e24] border-[#2c2f38]'
                     }`}
                   >
                     <Italic className="w-3.5 h-3.5" />
@@ -329,7 +329,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                     type="button"
                     onClick={() => onUpdateText(selected.id, { underline: !selected.underline })}
                     className={`w-7 h-7 rounded border flex items-center justify-center cursor-pointer ${
-                      selected.underline ? 'bg-[#e04f3e] border-[#e04f3e] text-white' : 'bg-[#23262d] border-[#313540]'
+                      selected.underline ? 'bg-[#c8a45d] border-[#c8a45d] text-[#0e0e11]' : 'bg-[#1c1e24] border-[#2c2f38]'
                     }`}
                   >
                     <Underline className="w-3.5 h-3.5" />
@@ -343,7 +343,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                         type="button"
                         onClick={() => onUpdateText(selected.id, { align: al })}
                         className={`w-7 h-7 rounded border flex items-center justify-center cursor-pointer ${
-                          selected.align === al ? 'bg-[#3b82f6] border-[#3b82f6] text-white' : 'bg-[#23262d] border-[#313540]'
+                          selected.align === al ? 'bg-[#c8a45d]/22 border-[#c8a45d] text-[#dfc07a]' : 'bg-[#1c1e24] border-[#2c2f38]'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -454,8 +454,8 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                         onClick={() => onUpdateText(selected.id, { bgStyle: b.id })}
                         className={`h-6 rounded text-[9.5px] font-semibold cursor-pointer ${
                           selected.bgStyle === b.id
-                            ? 'bg-[#e04f3e] text-white'
-                            : 'bg-[#23262d] text-[#9ca3af] border border-[#313540]'
+                            ? 'bg-[#c8a45d] text-[#0e0e11]'
+                            : 'bg-[#1c1e24] text-[#9ca3af] border border-[#2c2f38]'
                         }`}
                       >
                         {b.label}
@@ -690,7 +690,7 @@ export const StudioDaVinciTextEditorPanel: React.FC<StudioDaVinciTextEditorPanel
                 <button
                   type="button"
                   onClick={handleAddKeyframe}
-                  className="w-full h-8 rounded bg-[#3b82f6] hover:bg-[#2563eb] text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full h-8 rounded bg-[#c8a45d] hover:bg-[#d6b56f] text-[#0e0e11] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Diamond className="w-3.5 h-3.5" />
                   <span>Ajouter image clé à {currentTimeSec.toFixed(1)}s</span>

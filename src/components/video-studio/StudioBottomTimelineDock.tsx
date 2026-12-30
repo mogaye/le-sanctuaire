@@ -383,9 +383,24 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   const suppressNextTrackSeekRef = useRef<boolean>(false);
 
   const totalDur = Math.max(1, timeline.totalDurationSec || 1);
-  // Free zoom-out expands displayDur cleanly while filling 100% width; zoom-in widens the scrollable track canvas
-  const displayDur = timelineZoom < 1 ? totalDur / timelineZoom : totalDur;
-  const trackCanvasWidthPct = timelineZoom >= 1 ? timelineZoom * 100 : 100;
+  const hasTimelineContent =
+    totalDur > 1.05 || universalTracks.some((t) => (t.elements || []).length > 0);
+  // Keep horizontal px/sec anchored once content exists so adding new clips NEVER shrinks existing clips.
+  const [anchorDurSec, setAnchorDurSec] = useState<number>(() => Math.max(1, totalDur));
+  const hadContentRef = useRef<boolean>(hasTimelineContent);
+  useEffect(() => {
+    if (!hadContentRef.current && hasTimelineContent) {
+      setAnchorDurSec(Math.max(1, totalDur));
+      hadContentRef.current = true;
+    } else if (!hasTimelineContent) {
+      hadContentRef.current = false;
+      setAnchorDurSec(Math.max(1, totalDur));
+    }
+  }, [hasTimelineContent, totalDur]);
+
+  const visibleDur = Math.max(1, anchorDurSec / timelineZoom);
+  const displayDur = Math.max(totalDur, visibleDur);
+  const trackCanvasWidthPct = Math.max(100, (displayDur / visibleDur) * 100);
   const playheadPct = Math.max(0, Math.min(100, (simTimeSec / displayDur) * 100));
 
   const universalTracksRef = useRef(universalTracks);
@@ -396,7 +411,8 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   displayDurRef.current = displayDur;
 
   const rulerTicks = useMemo(() => {
-    const count = Math.max(4, Math.min(24, Math.round(6 * Math.max(1, Math.min(4, timelineZoom)))));
+    const spanRatio = Math.max(1, displayDur / Math.max(1, visibleDur));
+    const count = Math.max(4, Math.min(64, Math.round(6 * spanRatio)));
     const list: Array<{ pct: number; label: string }> = [];
     for (let i = 0; i <= count; i++) {
       const ratio = i / count;
@@ -406,7 +422,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       });
     }
     return list;
-  }, [timelineZoom, displayDur]);
+  }, [visibleDur, displayDur]);
 
   const effectivePeaks = useMemo(() => {
     if (audioWaveformPeaks.length >= 12) return audioWaveformPeaks;
@@ -1054,13 +1070,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-y-0 z-30 w-[2px] ${
-          poolDragHover.allowed ? 'bg-[#e04f3e]' : 'bg-[#f59e0b]'
+          poolDragHover.allowed ? 'bg-[#c8a45d]' : 'bg-[#f59e0b]'
         }`}
         style={{ left: `${leftPct}%` }}
       >
         <span
           className={`absolute top-0.5 left-1 px-1 py-0.5 rounded-[2px] text-[8px] font-mono font-bold whitespace-nowrap text-white shadow ${
-            poolDragHover.allowed ? 'bg-[#e04f3e]' : 'bg-[#b45309]'
+            poolDragHover.allowed ? 'bg-[#c8a45d]' : 'bg-[#b45309]'
           }`}
         >
           {poolDragHover.hint}
@@ -1101,10 +1117,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
           style={{ left: `${leftPct}%`, top: `${topPx}px` }}
           className={`absolute -translate-x-1/2 z-30 w-[18px] h-[18px] rounded-[4px] flex items-center justify-center border shadow-md cursor-pointer transition-transform hover:scale-110 ${
             isSelected
-              ? 'bg-[#df5343] border-white text-white scale-110'
+              ? 'bg-[#c8a45d] border-white text-white scale-110'
               : hasTransition
-              ? 'bg-[#df5343] border-[#ffd4cd] text-white'
-              : 'bg-[#202229]/95 border-[#8f97a8] text-[#e5e9f2] hover:bg-[#df5343] hover:border-white hover:text-white'
+              ? 'bg-[#c8a45d] border-[#ffd4cd] text-white'
+              : 'bg-[#202229]/95 border-[#8f97a8] text-[#e5e9f2] hover:bg-[#c8a45d] hover:border-white hover:text-white'
           }`}
         >
           <ArrowLeftRight className="w-2.5 h-2.5" />
@@ -1177,16 +1193,16 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         } ${
           isAudio
             ? isSelected
-              ? 'bg-[#131917] border-[#e04f3e] ring-1 ring-[#e04f3e] z-20 shadow-md'
+              ? 'bg-[#131917] border-[#c8a45d] ring-1 ring-[#c8a45d] z-20 shadow-md'
               : isSeamlessA1Audio
               ? 'bg-[#131917] border-transparent hover:border-[#4fd16e]/60 z-10'
               : 'bg-[#131917] border-[#2e6b3f]/80 hover:border-[#4fd16e] z-10'
             : isVisual
             ? isSelected
-              ? 'bg-[#141518] border-[#e04f3e] ring-1 ring-[#e04f3e] z-20 shadow-md'
+              ? 'bg-[#141518] border-[#c8a45d] ring-1 ring-[#c8a45d] z-20 shadow-md'
               : 'bg-[#141518] border-[#4c88c4]/70 hover:border-[#7fb2e5] z-10'
             : isSelected
-            ? `${meta.selectedBgClass} border-[#e04f3e] ring-1 ring-[#e04f3e] z-20 shadow-md`
+            ? `${meta.selectedBgClass} border-[#c8a45d] ring-1 ring-[#c8a45d] z-20 shadow-md`
             : `${meta.bgClass} ${meta.borderClass} z-10 hover:brightness-110`
         } ${element.muted ? 'opacity-45' : ''}`}
       >
@@ -1205,7 +1221,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         <div
           onPointerDown={(ev) => startUniversalElementDrag(ev, 'resize_left', track, element)}
           title="Ajuster le début"
-          className={`relative z-20 w-2 h-full shrink-0 touch-none cursor-ew-resize hover:bg-[#e04f3e]/90 ${
+          className={`relative z-20 w-2 h-full shrink-0 touch-none cursor-ew-resize hover:bg-[#c8a45d]/90 ${
             isSeamlessA1Audio ? 'bg-transparent group-hover:bg-black/25' : 'bg-black/30'
           }`}
         />
@@ -1261,7 +1277,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       element.continuitySlot === 'before' ? 999 : -1,
                   })
                 }
-                className="w-4 h-4 rounded-[2px] bg-black/75 hover:bg-[#e04f3e] text-white text-[9px] font-bold flex items-center justify-center cursor-pointer"
+                className="w-4 h-4 rounded-[2px] bg-black/75 hover:bg-[#c8a45d] text-white text-[9px] font-bold flex items-center justify-center cursor-pointer"
               >
                 {element.continuitySlot === 'before' ? '→' : '←'}
               </button>
@@ -1271,7 +1287,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 type="button"
                 title="Scinder (S)"
                 onClick={() => onSplitUniversalElement(track.id, element.id, simTimeSec)}
-                className="w-4 h-4 rounded-[2px] bg-black/75 hover:bg-[#e04f3e] text-white flex items-center justify-center cursor-pointer"
+                className="w-4 h-4 rounded-[2px] bg-black/75 hover:bg-[#c8a45d] text-white flex items-center justify-center cursor-pointer"
               >
                 <Scissors className="w-2.5 h-2.5" />
               </button>
@@ -1293,7 +1309,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         <div
           onPointerDown={(ev) => startUniversalElementDrag(ev, 'resize_right', track, element)}
           title="Modifier la durée"
-          className={`relative z-20 w-2 h-full shrink-0 touch-none cursor-ew-resize hover:bg-[#e04f3e]/90 ${
+          className={`relative z-20 w-2 h-full shrink-0 touch-none cursor-ew-resize hover:bg-[#c8a45d]/90 ${
             isSeamlessA1Audio ? 'bg-transparent group-hover:bg-black/25' : 'bg-black/30'
           }`}
         />
@@ -1325,10 +1341,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     <section
       data-testid="studio-bottom-dock"
       aria-label="Timeline multipiste"
-      className="relative shrink-0 border-t border-[#141518] bg-[#1e1f24] flex flex-col overflow-visible"
+      className="relative shrink-0 h-full min-h-0 border-t border-[#23252d] bg-[#101115] flex flex-col overflow-hidden"
     >
       {/* Timeline header: Timeline + + Piste + placement mode + Coller + 1x 2x 4x zoom */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1 border-b border-[#16171b] bg-[#24252a] h-[32px]">
+      <div className="flex items-center justify-between gap-2 px-3 py-1 shrink-0 border-b border-[#23252d] bg-[#14151a] h-[32px]">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[11px] font-medium text-[#d8dce3] shrink-0">Timeline</span>
           <span className="text-[10.5px] font-mono text-[#8f95a2] tabular-nums shrink-0">
@@ -1345,7 +1361,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               title="Créer une nouvelle piste libre (accepte un nombre illimité de vidéos, images, musiques, voix, SFX et textes)"
               className="h-5 px-2 rounded bg-[#2e323c] hover:bg-[#3a3f4b] border border-[#434857] text-[10px] font-semibold text-[#e6e9f0] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
             >
-              <Plus className="w-3 h-3 text-[#e04f3e]" />
+              <Plus className="w-3 h-3 text-[#c8a45d]" />
               <span>Piste</span>
             </button>
           )}
@@ -1556,7 +1572,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               step={0.05}
               value={Math.min(8, timelineZoom)}
               onChange={(e) => setTimelineZoom(clampZoom(Number(e.target.value)))}
-              className="w-16 sm:w-20 accent-[#e04f3e] cursor-pointer"
+              className="w-16 sm:w-20 accent-[#c8a45d] cursor-pointer"
             />
             <button
               type="button"
@@ -1571,8 +1587,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             <button
               type="button"
               data-testid="studio-timeline-zoom-reset"
-              onClick={() => setTimelineZoom(1)}
-              title="Réinitialiser à 100%"
+              onClick={() => {
+                setAnchorDurSec(Math.max(1, totalDur));
+                setTimelineZoom(1);
+              }}
+              title="Ajuster toute la timeline à l’écran (100%)"
               className="h-5 px-1 rounded text-[9.5px] text-[#cfd3dc] hover:text-white hover:bg-[#343740] tabular-nums cursor-pointer min-w-[34px]"
             >
               {Math.round(timelineZoom * 100)}%
@@ -1597,10 +1616,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       {/* Multi-Track Body */}
       {!timelineCollapsed && (
         <>
-          <div className="flex max-h-[260px] overflow-y-auto overflow-x-auto no-scrollbar bg-[#141518]">
+          <div className="flex flex-1 min-h-0 overflow-y-auto overflow-x-auto no-scrollbar bg-[#0f1014]">
             {/* Track Labels Column */}
-            <div className="w-[126px] sm:w-[148px] shrink-0 border-r border-[#0d0e10] bg-[#1e1f24] flex flex-col text-[10px] font-semibold text-[#b8bec9]">
-              <div className="h-5 px-2 flex items-center border-b border-[#252830] bg-[#18191d] text-[9px] text-[#7a808d] font-mono shrink-0">
+            <div className="w-[126px] sm:w-[148px] shrink-0 border-r border-[#1f2129] bg-[#14151a] flex flex-col text-[10px] font-semibold text-[#b8bec9]">
+              <div className="h-5 px-2 flex items-center border-b border-[#23252d] bg-[#101115] text-[9px] text-[#7a808d] font-mono shrink-0">
                 TIMECODE
               </div>
 
@@ -1804,7 +1823,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     style={{ height: `${rowHeightPx}px` }}
                     className={`relative px-1.5 flex items-center justify-between gap-1 border-b border-[#252830] shrink-0 cursor-pointer transition-colors ${
                       isTarget
-                        ? 'bg-[#262b36] ring-1 ring-inset ring-[#e04f3e]/65'
+                        ? 'bg-[#262b36] ring-1 ring-inset ring-[#c8a45d]/65'
                         : 'bg-[#1e1f24] hover:bg-[#23252c]'
                     }`}
                   >
@@ -1830,7 +1849,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                               if (trimmed) onRenameUniversalTrack?.(track.id, trimmed);
                               setEditingTrackId(null);
                             }}
-                            className="w-full h-4 px-1 rounded bg-[#141518] border border-[#e04f3e] text-[9.5px] text-white outline-none"
+                            className="w-full h-4 px-1 rounded bg-[#141518] border border-[#c8a45d] text-[9.5px] text-white outline-none"
                           />
                         </form>
                       ) : (
@@ -1881,7 +1900,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                               bottom: Math.max(8, window.innerHeight - rect.top + 6),
                             });
                           }}
-                          className="w-4 h-4 rounded bg-[#2c313d] hover:bg-[#e04f3e] text-[#e5e7eb] flex items-center justify-center cursor-pointer"
+                          className="w-4 h-4 rounded bg-[#2c313d] hover:bg-[#c8a45d] text-[#e5e7eb] flex items-center justify-center cursor-pointer"
                         >
                           <Plus className="w-2.5 h-2.5" />
                         </button>
@@ -2028,7 +2047,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   }
                 }}
                 className={`relative cursor-pointer select-none min-h-[96px] ${
-                  smartDropActive && !poolDragHover ? 'ring-1 ring-inset ring-[#e04f3e]/60' : ''
+                  smartDropActive && !poolDragHover ? 'ring-1 ring-inset ring-[#c8a45d]/60' : ''
                 }`}
                 style={{ width: `${trackCanvasWidthPct}%`, minWidth: '100%' }}
               >
@@ -2158,14 +2177,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                           className={`group absolute top-0.5 bottom-0.5 rounded-[2px] border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
                             isSel
-                              ? 'bg-[#dcd2ad] text-[#17150f] border-[#e04f3e] ring-1 ring-[#e04f3e] z-10'
+                              ? 'bg-[#dcd2ad] text-[#17150f] border-[#c8a45d] ring-1 ring-[#c8a45d] z-10'
                               : 'bg-[#cfc5a1] text-[#1a1812] border-[#b7ad88] hover:border-[#efe6c6]'
                           }`}
                         >
                           <div
                             onPointerDown={(ev) => startTextOverlayDrag(ev, 'resize_left', txt)}
                             title="Ajuster le début"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/15 hover:bg-[#e04f3e]"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/15 hover:bg-[#c8a45d]"
                           />
                           <div className="flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
                             <span className="px-1 py-0.5 rounded-[1.5px] bg-[#1b1a16]/85 text-[#f3ebd0] text-[7.5px] font-bold leading-none shrink-0">
@@ -2179,7 +2198,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           <div
                             onPointerDown={(ev) => startTextOverlayDrag(ev, 'resize_right', txt)}
                             title="Modifier la durée"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/15 hover:bg-[#e04f3e]"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/15 hover:bg-[#c8a45d]"
                           />
                         </div>
                       );
@@ -2244,14 +2263,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                           className={`group absolute top-0.5 bottom-0.5 rounded-[2px] border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none ${
                             isSel
-                              ? 'bg-[#4f6e27] text-white border-[#e04f3e] ring-1 ring-[#e04f3e] z-10'
+                              ? 'bg-[#4f6e27] text-white border-[#c8a45d] ring-1 ring-[#c8a45d] z-10'
                               : 'bg-[#31421d] text-[#d9f2b3] border-[#92c938]/80 hover:border-[#92c938]'
                           }`}
                         >
                           <div
                             onPointerDown={(ev) => startImageOverlayDrag(ev, 'resize_left', ov)}
                             title="Ajuster le début"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/20 hover:bg-[#e04f3e]"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/20 hover:bg-[#c8a45d]"
                           />
                           <div className="flex-1 min-w-0 h-full flex items-center gap-1 px-1 overflow-hidden">
                             <img
@@ -2267,7 +2286,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           <div
                             onPointerDown={(ev) => startImageOverlayDrag(ev, 'resize_right', ov)}
                             title="Modifier la durée"
-                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/20 hover:bg-[#e04f3e]"
+                            className="w-1.5 h-full shrink-0 cursor-ew-resize bg-black/20 hover:bg-[#c8a45d]"
                           />
                         </div>
                       );
@@ -2310,7 +2329,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           title={cue.text}
                           className={`absolute top-0.5 bottom-0.5 rounded-[2px] px-1 text-[9px] font-semibold truncate text-left cursor-pointer border ${
                             active
-                              ? 'bg-[#8155a3] border-[#e04f3e] text-white z-10'
+                              ? 'bg-[#8155a3] border-[#c8a45d] text-white z-10'
                               : 'bg-[#362842] border-[#a976c3]/80 text-[#e7d6f5]'
                           }`}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
@@ -2333,10 +2352,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   className={`relative border-b border-[#252830] transition-colors ${
                     poolDragHover?.trackId === BUILTIN_TRACK_V1_ID
                       ? poolDragHover.allowed
-                        ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
+                        ? 'bg-[#2a2220] ring-2 ring-inset ring-[#c8a45d]'
                         : 'bg-[#2b2416] ring-2 ring-inset ring-[#f59e0b]'
                       : dragOverTrackId === BUILTIN_TRACK_V1_ID
-                      ? 'bg-[#232b36] ring-1 ring-inset ring-[#e04f3e]'
+                      ? 'bg-[#232b36] ring-1 ring-inset ring-[#c8a45d]'
                       : 'bg-[#141518]'
                   }`}
                 >
@@ -2367,9 +2386,9 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         title={`Scène ${idx + 1} (${formatTimeMMSS(shiftedStart)}) • Cliquer pour supprimer ou déplacer`}
                         className={`group absolute top-0.5 bottom-0.5 rounded-[2px] overflow-hidden text-left cursor-pointer border transition-colors bg-[#141518] ${
                           selectedBaseBlock === 'v1'
-                            ? 'border-[#e04f3e] ring-1 ring-[#e04f3e] text-white z-20'
+                            ? 'border-[#c8a45d] ring-1 ring-[#c8a45d] text-white z-20'
                             : active
-                            ? 'border-[#e04f3e] text-white z-10'
+                            ? 'border-[#c8a45d] text-white z-10'
                             : 'border-[#4c88c4] text-[#f0f6fc] hover:border-[#7fb2e5]'
                         }`}
                         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
@@ -2439,10 +2458,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                   className={`relative border-b border-[#252830] overflow-hidden transition-colors ${
                     poolDragHover?.trackId === BUILTIN_TRACK_A1_ID
                       ? poolDragHover.allowed
-                        ? 'bg-[#19281d] ring-2 ring-inset ring-[#e04f3e]'
+                        ? 'bg-[#19281d] ring-2 ring-inset ring-[#c8a45d]'
                         : 'bg-[#2b2416] ring-2 ring-inset ring-[#f59e0b]'
                       : dragOverTrackId === BUILTIN_TRACK_A1_ID
-                      ? 'bg-[#19261d] ring-1 ring-inset ring-[#e04f3e]'
+                      ? 'bg-[#19261d] ring-1 ring-inset ring-[#c8a45d]'
                       : 'bg-[#131917]'
                   }`}
                 >
@@ -2461,7 +2480,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     title="Audio principal • Cliquer pour supprimer ou déplacer vers une piste libre"
                     className={`group relative h-full flex items-center px-0.5 gap-[1.5px] rounded-[2px] border overflow-hidden cursor-pointer transition-colors ${
                       selectedBaseBlock === 'a1'
-                        ? 'border-[#e04f3e] ring-1 ring-inset ring-[#e04f3e] bg-[#1a241f]'
+                        ? 'border-[#c8a45d] ring-1 ring-inset ring-[#c8a45d] bg-[#1a241f]'
                         : 'border-[#2e6b3f]/80 hover:border-[#4fd16e] hover:bg-[#19231d]'
                     }`}
                     style={{
@@ -2531,7 +2550,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       className={`relative h-10 border-b border-[#DCD9D0] transition-colors ${
                         poolDragHover?.trackId === track.id
                           ? poolDragHover.allowed
-                            ? 'bg-[#dbeafe] ring-2 ring-inset ring-[#e04f3e]'
+                            ? 'bg-[#dbeafe] ring-2 ring-inset ring-[#c8a45d]'
                             : 'bg-[#fef3c7] ring-2 ring-inset ring-[#f59e0b]'
                           : track.muted
                           ? 'bg-[#ECEAE2]/85 opacity-60'
@@ -2688,10 +2707,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       className={`relative border-b border-[#252830] transition-colors ${
                         isPoolHover
                           ? poolDragHover?.allowed
-                            ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
+                            ? 'bg-[#2a2220] ring-2 ring-inset ring-[#c8a45d]'
                             : 'bg-[#2b2416] ring-2 ring-inset ring-[#f59e0b]'
                           : isDragOver
-                          ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
+                          ? 'bg-[#2a2220] ring-2 ring-inset ring-[#c8a45d]'
                           : isTarget
                           ? 'bg-[#1b1e25]'
                           : 'bg-[#141518]'
@@ -2744,14 +2763,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     isBlankProject ? 'min-h-[84px]' : 'min-h-[38px]'
                   } ${
                     smartDropActive && !poolDragHover
-                      ? 'bg-[#2a2220] text-[#ffd4cd] border-t border-dashed border-[#e04f3e]'
+                      ? 'bg-[#2a2220] text-[#ffd4cd] border-t border-dashed border-[#c8a45d]'
                       : isBlankProject
                       ? 'text-[#7c8494]'
                       : 'text-[#636b7a]'
                   }`}
                 >
                   {smartDropActive && !poolDragHover ? (
-                    <span className="px-2 py-0.5 rounded bg-[#e04f3e] text-white font-semibold shadow text-[9.5px]">
+                    <span className="px-2 py-0.5 rounded bg-[#c8a45d] text-white font-semibold shadow text-[9.5px]">
                       {smartDropActive.hint}
                     </span>
                   ) : isBlankProject ? (
@@ -2764,10 +2783,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 {/* Red DaVinci Playhead */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-[1.5px] bg-[#e04f3e] dv-gpu"
+                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-[1.5px] bg-[#c8a45d] dv-gpu"
                   style={{ left: `${playheadPct}%` }}
                 >
-                  <span className="absolute top-0 -left-[4.5px] w-[10px] h-[8px] bg-[#e04f3e] [clip-path:polygon(0_0,100%_0,50%_100%)]" />
+                  <span className="absolute top-0 -left-[4.5px] w-[10px] h-[8px] bg-[#c8a45d] [clip-path:polygon(0_0,100%_0,50%_100%)]" />
                 </div>
               </div>
             </div>
@@ -2880,7 +2899,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       value={element.text || ''}
                       onChange={(ev) => updateEl({ text: ev.target.value, label: ev.target.value || 'Texte' })}
                       placeholder="Votre texte..."
-                      className="h-6 px-2 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] text-white min-w-[130px] max-w-[210px] flex-1 outline-none focus:border-[#e04f3e]"
+                      className="h-6 px-2 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] text-white min-w-[130px] max-w-[210px] flex-1 outline-none focus:border-[#c8a45d]"
                     />
                   )}
 
@@ -2899,7 +2918,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             if (!Number.isFinite(val)) return;
                             updateEl({ startSec: Number(Math.max(0, val).toFixed(2)) });
                           }}
-                          className="w-14 h-6 px-1 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] font-mono tabular-nums text-white outline-none focus:border-[#e04f3e]"
+                          className="w-14 h-6 px-1 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] font-mono tabular-nums text-white outline-none focus:border-[#c8a45d]"
                         />
                         <span className="text-[9px] text-[#7c8494]">s</span>
                       </label>
@@ -2950,7 +2969,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         if (!Number.isFinite(val)) return;
                         updateEl({ durationSec: Number(Math.max(0.15, val).toFixed(2)) });
                       }}
-                      className="w-14 h-6 px-1 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] font-mono tabular-nums text-white outline-none focus:border-[#e04f3e]"
+                      className="w-14 h-6 px-1 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] font-mono tabular-nums text-white outline-none focus:border-[#c8a45d]"
                     />
                     <span className="text-[9px] text-[#7c8494]">s</span>
                   </label>
@@ -3003,7 +3022,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         step={1}
                         value={element.widthPct}
                         onChange={(ev) => updateEl({ widthPct: Number(ev.target.value) })}
-                        className="w-14 accent-[#e04f3e] cursor-pointer"
+                        className="w-14 accent-[#c8a45d] cursor-pointer"
                       />
                       <span className="font-mono text-[9.5px] tabular-nums w-7 text-right text-[#d8dce3]">
                         {Math.round(element.widthPct)}%
@@ -3043,7 +3062,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           onClick={() => onSplitUniversalElement(track.id, element.id, simTimeSec)}
                           className="h-6 px-2 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[9.5px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Scissors className="w-3 h-3 text-[#e04f3e]" />
+                          <Scissors className="w-3 h-3 text-[#c8a45d]" />
                           <span>Scinder</span>
                         </button>
                       )}
@@ -3075,7 +3094,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         onClick={() => setShowAdvancedInspector((v) => !v)}
                         className={`h-6 px-2 rounded border text-[9.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
                           showAdvancedInspector
-                            ? 'bg-[#e04f3e] border-[#e04f3e] text-white'
+                            ? 'bg-[#c8a45d] border-[#c8a45d] text-white'
                             : 'bg-[#2b2f39] hover:bg-[#373d4a] border-[#3d4352] text-[#d8dce3]'
                         }`}
                       >
@@ -3107,7 +3126,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             step={1}
                             value={element.xPct}
                             onChange={(ev) => updateEl({ xPct: Number(ev.target.value) })}
-                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                            className="w-14 accent-[#c8a45d] cursor-pointer"
                           />
                           <span className="font-mono text-[9px] w-7 text-right tabular-nums text-[#d8dce3]">
                             {Math.round(element.xPct)}%
@@ -3122,7 +3141,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             step={1}
                             value={element.yPct}
                             onChange={(ev) => updateEl({ yPct: Number(ev.target.value) })}
-                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                            className="w-14 accent-[#c8a45d] cursor-pointer"
                           />
                           <span className="font-mono text-[9px] w-7 text-right tabular-nums text-[#d8dce3]">
                             {Math.round(element.yPct)}%
@@ -3137,7 +3156,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             step={5}
                             value={element.opacityPct}
                             onChange={(ev) => updateEl({ opacityPct: Number(ev.target.value) })}
-                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                            className="w-14 accent-[#c8a45d] cursor-pointer"
                           />
                           <span className="font-mono text-[9px] w-8 text-right tabular-nums text-[#d8dce3]">
                             {Math.round(element.opacityPct)}%
@@ -3167,7 +3186,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             step={2}
                             value={element.fontSizePx || 44}
                             onChange={(ev) => updateEl({ fontSizePx: Number(ev.target.value) })}
-                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                            className="w-14 accent-[#c8a45d] cursor-pointer"
                           />
                           <span className="font-mono text-[9px] w-7 text-right tabular-nums text-[#d8dce3]">
                             {element.fontSizePx || 44}
@@ -3182,7 +3201,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             step={1}
                             value={element.yPct}
                             onChange={(ev) => updateEl({ yPct: Number(ev.target.value) })}
-                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                            className="w-14 accent-[#c8a45d] cursor-pointer"
                           />
                         </label>
                       </>

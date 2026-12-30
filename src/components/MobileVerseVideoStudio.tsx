@@ -251,11 +251,12 @@ import {
   normalizeTextOverlayItem,
   renderTextOverlaysOnCanvas,
 } from '../utils/studioTextOverlays';
-import { StudioTopBar } from './video-studio/StudioTopBar';
+import { StudioTopBar, type StudioLayoutPresetId } from './video-studio/StudioTopBar';
 import {
   StudioLeftToolId,
   StudioLeftToolRail,
 } from './video-studio/StudioLeftToolRail';
+import { StudioLibraryPanel } from './video-studio/StudioLibraryPanel';
 import {
   SelectedAudioClipRef,
   SelectedUniversalElementRef,
@@ -595,12 +596,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [rightTab, setRightTab] = useState<StudioRightInspectorTab>('content');
   const [inspectorTier, setInspectorTier] = useState<StudioInspectorTier>('basic');
   const [bottomBrowserTab, setBottomBrowserTab] = useState<StudioBottomBrowserTab>('media');
-  const [isInspectorCollapsed, setIsInspectorCollapsed] = useState<boolean>(true);
+  const [isInspectorCollapsed, setIsInspectorCollapsed] = useState<boolean>(false);
 
   const [colorGrading, setColorGrading] = useState<StudioColorGradingConfig>(() =>
     normalizeStudioColorGrading(loadStudioBgPreferences().colorGrading)
   );
   const [colorUndoStack, setColorUndoStack] = useState<StudioColorGradingConfig[]>([]);
+  const [colorRedoStack, setColorRedoStack] = useState<StudioColorGradingConfig[]>([]);
   const [customColorPresets, setCustomColorPresets] = useState<StudioColorPreset[]>(() =>
     loadCustomColorPresets()
   );
@@ -1986,6 +1988,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         const next = normalizeStudioColorGrading({ ...prev, ...patch });
         if (serializeColorGradingSignature(next) !== serializeColorGradingSignature(prev)) {
           setColorUndoStack((stk) => [...stk.slice(-14), prev]);
+          setColorRedoStack([]);
         }
         return next;
       });
@@ -1997,6 +2000,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setColorGrading((prev) => {
       const next = applyColorPresetToGrading(preset);
       setColorUndoStack((stk) => [...stk.slice(-14), prev]);
+      setColorRedoStack([]);
       return next;
     });
     setBypassColorGrading(false);
@@ -2006,8 +2010,23 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setColorUndoStack((stk) => {
       if (stk.length === 0) return stk;
       const last = stk[stk.length - 1];
-      setColorGrading(last);
+      setColorGrading((curr) => {
+        setColorRedoStack((rstk) => [...rstk.slice(-14), curr]);
+        return last;
+      });
       return stk.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedoColorGrading = useCallback(() => {
+    setColorRedoStack((rstk) => {
+      if (rstk.length === 0) return rstk;
+      const next = rstk[rstk.length - 1];
+      setColorGrading((curr) => {
+        setColorUndoStack((stk) => [...stk.slice(-14), curr]);
+        return next;
+      });
+      return rstk.slice(0, -1);
     });
   }, []);
 
@@ -2015,6 +2034,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setColorGrading((prev) => {
       if (isColorGradingModified(prev)) {
         setColorUndoStack((stk) => [...stk.slice(-14), prev]);
+        setColorRedoStack([]);
       }
       return DEFAULT_STUDIO_COLOR_GRADING;
     });
@@ -2058,37 +2078,50 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const handleSelectLeftTool = useCallback(
     (tool: StudioLeftToolId) => {
       setLeftTool(tool);
-      setIsInspectorCollapsed(false);
-      if (tool === 'content') {
+      setIsLibraryCollapsed(false);
+      setMobileStudioTab('library');
+      if (tool === 'content' || tool === 'templates') {
+        setDvRightPanelMode('inspector');
         setActiveTab('verses_audio');
         setRightTab('content');
-      } else if (tool === 'media') {
+      } else if (tool === 'media' || tool === 'backgrounds') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('media');
         setBottomBrowserTab('media');
       } else if (tool === 'audio') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('media');
         setBottomBrowserTab('audio');
+      } else if (tool === 'titles') {
+        setDvRightPanelMode('inspector');
+        setActiveTab('style_bg');
+        setRightTab('effects');
       } else if (tool === 'layers') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('layers');
       } else if (tool === 'color') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('color');
       } else if (tool === 'presets_lut') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('adjustments');
       } else if (tool === 'subtitles') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('subtitles');
-      } else if (tool === 'effects') {
+      } else if (tool === 'effects' || tool === 'branding' || tool === 'logo_overlay') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('effects');
       } else if (tool === 'transitions') {
-        setDvRightPanelMode('transitions');
-        setIsInspectorCollapsed(false);
+        setDvRightPanelMode('inspector');
       } else if (tool === 'animations') {
+        setDvRightPanelMode('inspector');
         setActiveTab('style_bg');
         setRightTab('media');
         setBottomBrowserTab('effects');
@@ -2693,14 +2726,25 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       ? reflowBuiltinContinuityElements(tr.elements || [], rawActiveTimeline.totalDurationSec)
       : { elements: [], beforeTotalSec: 0, afterTotalSec: 0, totalSec: rawActiveTimeline.totalDurationSec };
   }, [universalTracks, rawActiveTimeline.totalDurationSec]);
+  const maxExtraAudioDur = useMemo(() => {
+    let maxEnd = 0;
+    for (const tr of extraAudioTracks) {
+      for (const c of tr.clips || []) {
+        const end = Math.max(0, c.startSec) + Math.max(0.15, c.durationSec);
+        if (end > maxEnd) maxEnd = end;
+      }
+    }
+    return Number(maxEnd.toFixed(3));
+  }, [extraAudioTracks]);
   const maxUniversalTimelineDur = useMemo(
     () =>
       Math.max(
         computeMaxUniversalTimelineDuration(universalTracks),
+        maxExtraAudioDur,
         v1ContinuityMeta.totalSec,
         a1ContinuityMeta.totalSec
       ),
-    [universalTracks, v1ContinuityMeta.totalSec, a1ContinuityMeta.totalSec]
+    [universalTracks, maxExtraAudioDur, v1ContinuityMeta.totalSec, a1ContinuityMeta.totalSec]
   );
   const activeTimeline = useMemo(() => {
     if (maxUniversalTimelineDur > rawActiveTimeline.totalDurationSec) {
@@ -3830,19 +3874,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         : null;
       const rawStart = resolveUniversalInsertStart(effectiveTrackId, payload.startSec);
       const continuitySlot: 'before' | 'after' | undefined = isBuiltin
-        ? baseDur <= 0.05
-          ? 'after'
-          : rawStart < (currentMeta?.beforeTotalSec || 0) + baseDur / 2 &&
-            typeof payload.startSec === 'number'
-          ? 'before'
-          : 'after'
+        ? 'after'
         : undefined;
       const continuityOrder =
-        continuitySlot === 'before'
-          ? payload.startSec !== undefined && payload.startSec <= 0.1
-            ? -1
-            : (existingEls.filter((e) => e.continuitySlot === 'before').length + 1)
-          : continuitySlot === 'after'
+        continuitySlot === 'after'
           ? baseDur <= 0.05
             ? existingEls.length
             : existingEls.filter((e) => e.continuitySlot !== 'before').length + 1
@@ -3888,12 +3923,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       setSelectedAudioClip(null);
       setSelectedImageOverlayId(null);
       setSelectedTextOverlayId(null);
-      const slotHint =
-        continuitySlot === 'before'
-          ? ' (avant)'
-          : continuitySlot === 'after'
-          ? ' (après)'
-          : '';
+      const slotHint = continuitySlot === 'after' ? ' (à la suite)' : '';
       setMediaPoolImportNotice(
         redirectedFromIncompatible
           ? `« ${payload.label} » placé sur ${trackName} (séparé de l'audio).`
@@ -4698,16 +4728,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         }
         const target = universalTracksRef.current.find((t) => t.id === utId);
         const isA1 = isBuiltinTrackId(utId);
-        const baseDur = rawBaseDurationRef.current;
-        const currentMeta = isA1
-          ? reflowBuiltinContinuityElements(target?.elements || [], baseDur)
-          : null;
-        const rawStart = resolveUniversalInsertStart(utId, startSec);
-        const continuitySlot: 'before' | 'after' | undefined = isA1
-          ? rawStart < (currentMeta?.beforeTotalSec || 0) + baseDur / 2
-            ? 'before'
-            : 'after'
-          : undefined;
+        // Never alter or reflow existing audio on A1 when adding a new audio clip:
+        // place the new audio on its own separate audio track with its exact natural duration.
+        if (isA1) {
+          const audioCount = universalTracksRef.current.filter(
+            (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+          ).length;
+          autoTrackName = `Audio ${audioCount + 1}`;
+          utId = `auto_audio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+        const rawStart =
+          typeof startSec === 'number' && Number.isFinite(startSec)
+            ? Math.max(0, Number(startSec.toFixed(3)))
+            : 0;
         const cloned = cloneAudioBufferChannels(audioItem.buffer);
         const peaks =
           audioItem.peaks && audioItem.peaks.length >= 6
@@ -4729,12 +4762,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           peaks,
           volumePct: 90,
           voiceEffectId: voiceEffectId && voiceEffectId !== 'original' ? voiceEffectId : undefined,
-          continuitySlot,
-          continuityOrder: continuitySlot
-            ? continuitySlot === 'before'
-              ? -1
-              : (target?.elements.filter((e) => e.continuitySlot !== 'before').length || 0) + 1
-            : undefined,
           zIndex: (target?.elements.length || 0) + 1,
         });
         setUniversalTracks((prev) => {
@@ -4750,8 +4777,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 },
               ]
             : ensureBuiltinTrack(prev, utId);
-          const added = addElementToTrack(withTrack, utId, el);
-          return isA1 ? reflowBuiltinTrackInList(added, utId, baseDur) : added;
+          return addElementToTrack(withTrack, utId, el);
         });
         setActiveTargetTrackId(utId);
         setSelectedUniversalElement({ trackId: utId, elementId: el.id });
@@ -4760,19 +4786,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setSelectedTextOverlayId(null);
         return;
       }
-      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
       const cloned = cloneAudioBufferChannels(audioItem.buffer);
       const peaks =
         audioItem.peaks && audioItem.peaks.length >= 6
           ? audioItem.peaks
           : extractWaveformPeaksFromAudioBuffer(audioItem.buffer, 48);
+      // Preserve the audio clip's EXACT natural duration — never clamp or pad to tlDur
       const rawClip = createClipFromCustomAudio(
         audioItem.name,
         cloned.channels,
         cloned.sampleRate,
         peaks,
-        startSec,
-        tlDur,
+        Math.max(0, Number.isFinite(startSec) ? startSec : 0),
+        undefined,
         90,
         audioItem.id
       );
@@ -4782,18 +4808,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           : rawClip;
       const finalClip =
         typeof durationSec === 'number' && durationSec >= 0.15
-          ? normalizeClipTiming({ ...withFx, durationSec }, tlDur)
+          ? normalizeClipTiming({ ...withFx, durationSec })
           : withFx;
       appendClipToTrackOrNew(trackId, finalClip, audioItem.name);
       setSelectedImageOverlayId(null);
       setSelectedTextOverlayId(null);
     },
-    [appendClipToTrackOrNew, resolveUniversalInsertStart]
+    [appendClipToTrackOrNew]
   );
 
   const handleUpdateAudioClip = useCallback(
     (trackId: string, clipId: string, patch: Partial<StudioAudioClip>) => {
-      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
       setExtraAudioTracks((prev) =>
         prev.map((t) => {
           if (t.id !== trackId) return t;
@@ -4801,7 +4826,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             ...t,
             clips: (t.clips || []).map((c) => {
               if (c.id !== clipId) return c;
-              const merged = normalizeClipTiming({ ...c, ...patch }, tlDur);
+              const merged = normalizeClipTiming({ ...c, ...patch });
               extraAudioControllerRef.current?.updateClipGain(
                 clipId,
                 merged.volumePct,
@@ -4817,27 +4842,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   );
 
   const handleDuplicateAudioClip = useCallback((trackId: string, clipId: string) => {
-    const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
     let createdClipId: string | null = null;
     setExtraAudioTracks((prev) =>
       prev.map((t) => {
         if (t.id !== trackId) return t;
         const orig = (t.clips || []).find((c) => c.id === clipId);
         if (!orig) return t;
-        const nextStart =
-          orig.startSec + orig.durationSec + 0.15 <= tlDur
-            ? orig.startSec + orig.durationSec
-            : Math.max(0, orig.startSec);
-        const dup = normalizeClipTiming(
-          {
-            ...orig,
-            id: `dup_${Date.now().toString(36)}_${Math.random()
-              .toString(36)
-              .slice(2, 6)}`,
-            startSec: nextStart,
-          },
-          tlDur
-        );
+        const dup = normalizeClipTiming({
+          ...orig,
+          id: `dup_${Date.now().toString(36)}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`,
+          startSec: orig.startSec + orig.durationSec,
+        });
         createdClipId = dup.id;
         return {
           ...t,
@@ -4854,7 +4871,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const handleSplitAudioClip = useCallback(
     (trackId: string, clipId: string, atSec: number) => {
-      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
       let createdRightClipId: string | null = null;
       setExtraAudioTracks((prev) =>
         prev.map((t) => {
@@ -4872,40 +4888,34 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           const rightDur = Number(
             (orig.startSec + orig.durationSec - splitAt).toFixed(3)
           );
-          const leftClip = normalizeClipTiming(
-            {
-              ...orig,
-              durationSec: leftDur,
-              voiceEffectSegments: normalizeVoiceEffectSegments(
-                (orig.voiceEffectSegments || [])
-                  .filter((s) => s.startSec < splitAt)
-                  .map((s) => ({ ...s, endSec: Math.min(splitAt, s.endSec) }))
-              ),
-            },
-            tlDur
-          );
+          const leftClip = normalizeClipTiming({
+            ...orig,
+            durationSec: leftDur,
+            voiceEffectSegments: normalizeVoiceEffectSegments(
+              (orig.voiceEffectSegments || [])
+                .filter((s) => s.startSec < splitAt)
+                .map((s) => ({ ...s, endSec: Math.min(splitAt, s.endSec) }))
+            ),
+          });
           const rightClipId = `split_${Date.now().toString(36)}_${Math.random()
             .toString(36)
             .slice(2, 6)}`;
           createdRightClipId = rightClipId;
-          const rightClip = normalizeClipTiming(
-            {
-              ...orig,
-              id: rightClipId,
-              startSec: splitAt,
-              durationSec: rightDur,
-              trimStartSec:
-                orig.kind === 'custom'
-                  ? Number((orig.trimStartSec + leftDur).toFixed(3))
-                  : orig.trimStartSec,
-              voiceEffectSegments: normalizeVoiceEffectSegments(
-                (orig.voiceEffectSegments || [])
-                  .filter((s) => s.endSec > splitAt)
-                  .map((s) => ({ ...s, startSec: Math.max(splitAt, s.startSec) }))
-              ),
-            },
-            tlDur
-          );
+          const rightClip = normalizeClipTiming({
+            ...orig,
+            id: rightClipId,
+            startSec: splitAt,
+            durationSec: rightDur,
+            trimStartSec:
+              orig.kind === 'custom'
+                ? Number((orig.trimStartSec + leftDur).toFixed(3))
+                : orig.trimStartSec,
+            voiceEffectSegments: normalizeVoiceEffectSegments(
+              (orig.voiceEffectSegments || [])
+                .filter((s) => s.endSec > splitAt)
+                .map((s) => ({ ...s, startSec: Math.max(splitAt, s.startSec) }))
+            ),
+          });
           return {
             ...t,
             clips: (t.clips || []).flatMap((c) =>
@@ -5251,16 +5261,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           ? audioCtxRef.current
           : new AudioContextCtor();
       const shouldCloseTempCtx = ctx !== audioCtxRef.current;
-      const tlDur = Math.max(1, simTimelineRef.current?.totalDurationSec || 15);
-      let cursorSec =
-        typeof requestedStart === 'number'
-          ? Math.min(Math.max(0, tlDur - 0.2), requestedStart)
-          : Math.min(Math.max(0, tlDur - 0.2), simTimeSec || 0);
-
-      let resolvedTrackId: string | null =
-        targetId && extraAudioTracksRef.current.some((t) => t.id === targetId)
-          ? targetId
-          : null;
+      const initialStartSec =
+        typeof requestedStart === 'number' && Number.isFinite(requestedStart)
+          ? Math.max(0, requestedStart)
+          : 0;
+      const targetTrackExists =
+        targetId && extraAudioTracksRef.current.some((t) => t.id === targetId);
+      const explicitTargetTrackId = targetTrackExists ? targetId : null;
       let storedCount = 0;
       const failedNames: string[] = [];
 
@@ -5316,13 +5323,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             }
 
             const cloned = cloneAudioBufferChannels(decoded);
+            // Preserve the imported audio file's exact natural duration — never clamp or glue
             const rawClip = createClipFromCustomAudio(
               cleanName,
               cloned.channels,
               cloned.sampleRate,
               peaks,
-              cursorSec,
-              tlDur,
+              initialStartSec,
+              undefined,
               90,
               savedVoiceAudioId
             );
@@ -5331,12 +5339,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 ? { ...rawClip, voiceEffectId: requestedVoiceEffectId }
                 : rawClip;
 
-            if (!resolvedTrackId) {
-              resolvedTrackId = `extra-audio-${Date.now().toString(36)}-${Math.random()
-                .toString(36)
-                .slice(2, 6)}`;
-            }
-            const destId = resolvedTrackId;
+            const destId =
+              explicitTargetTrackId && files.length === 1
+                ? explicitTargetTrackId
+                : `extra-audio-${Date.now().toString(36)}-${Math.random()
+                    .toString(36)
+                    .slice(2, 6)}`;
             setExtraAudioTracks((prev) => {
               if (prev.some((t) => t.id === destId)) {
                 return prev.map((t) =>
@@ -5366,10 +5374,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             setSelectedAudioClip({ trackId: destId, clipId: newClip.id });
             setSelectedImageOverlayId(null);
             setSelectedTextOverlayId(null);
-            cursorSec = Math.min(
-              Math.max(0, tlDur - 0.2),
-              newClip.startSec + newClip.durationSec
-            );
             await new Promise<void>((r) => setTimeout(r, 0));
           } catch {
             failedNames.push(file.name);
@@ -7484,6 +7488,128 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [dvIsFullscreen, setDvIsFullscreen] = useState<boolean>(false);
   const studioShellRef = useRef<HTMLDivElement | null>(null);
 
+  // Persisted 5-zone NLE layout state
+  const [studioLayout, setStudioLayout] = useState<{
+    layoutPreset: StudioLayoutPresetId;
+    isLibraryCollapsed: boolean;
+    libraryWidthPx: number;
+    inspectorWidthPx: number;
+    timelineHeightPx: number;
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('sanctuaire_studio_layout_v2');
+      if (raw) {
+        const p = JSON.parse(raw);
+        return {
+          layoutPreset:
+            p.layoutPreset === 'monitor' || p.layoutPreset === 'audio_subs'
+              ? p.layoutPreset
+              : 'classic',
+          isLibraryCollapsed: Boolean(p.isLibraryCollapsed),
+          libraryWidthPx: Math.max(240, Math.min(360, Number(p.libraryWidthPx) || 276)),
+          inspectorWidthPx: Math.max(260, Math.min(380, Number(p.inspectorWidthPx) || 300)),
+          timelineHeightPx: Math.max(180, Math.min(420, Number(p.timelineHeightPx) || 280)),
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      layoutPreset: 'classic',
+      isLibraryCollapsed: false,
+      libraryWidthPx: 276,
+      inspectorWidthPx: 300,
+      timelineHeightPx: 280,
+    };
+  });
+
+  const [mobileStudioTab, setMobileStudioTab] = useState<
+    'monitor' | 'library' | 'inspector' | 'timeline'
+  >('monitor');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sanctuaire_studio_layout_v2', JSON.stringify(studioLayout));
+    } catch {
+      // ignore storage errors
+    }
+  }, [studioLayout]);
+
+  const setIsLibraryCollapsed = useCallback((next: boolean | ((v: boolean) => boolean)) => {
+    setStudioLayout((prev) => ({
+      ...prev,
+      isLibraryCollapsed: typeof next === 'function' ? next(prev.isLibraryCollapsed) : next,
+    }));
+  }, []);
+
+  const handleChangeLayoutPreset = useCallback((preset: StudioLayoutPresetId) => {
+    if (preset === 'classic') {
+      setStudioLayout((prev) => ({
+        ...prev,
+        layoutPreset: 'classic',
+        isLibraryCollapsed: false,
+        libraryWidthPx: 276,
+        inspectorWidthPx: 300,
+        timelineHeightPx: 280,
+      }));
+      setIsInspectorCollapsed(false);
+    } else if (preset === 'monitor') {
+      setStudioLayout((prev) => ({
+        ...prev,
+        layoutPreset: 'monitor',
+        isLibraryCollapsed: true,
+        timelineHeightPx: 210,
+      }));
+      setIsInspectorCollapsed(true);
+    } else if (preset === 'audio_subs') {
+      setStudioLayout((prev) => ({
+        ...prev,
+        layoutPreset: 'audio_subs',
+        isLibraryCollapsed: false,
+        libraryWidthPx: 292,
+        inspectorWidthPx: 300,
+        timelineHeightPx: 340,
+      }));
+      setDvShowMixer(true);
+      setIsInspectorCollapsed(false);
+      setLeftTool('subtitles');
+      setRightTab('subtitles');
+    }
+  }, []);
+
+  // Pointer drag-resize handlers for Library / Inspector / Timeline splitters
+  const startPaneResize = useCallback(
+    (kind: 'library' | 'inspector' | 'timeline', e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const initLib = studioLayout.libraryWidthPx;
+      const initInsp = studioLayout.inspectorWidthPx;
+      const initTl = studioLayout.timelineHeightPx;
+      const onMove = (ev: PointerEvent) => {
+        if (kind === 'library') {
+          const next = Math.max(240, Math.min(360, initLib + (ev.clientX - startX)));
+          setStudioLayout((prev) => ({ ...prev, libraryWidthPx: next }));
+        } else if (kind === 'inspector') {
+          const next = Math.max(260, Math.min(380, initInsp - (ev.clientX - startX)));
+          setStudioLayout((prev) => ({ ...prev, inspectorWidthPx: next }));
+        } else {
+          const next = Math.max(180, Math.min(420, initTl - (ev.clientY - startY)));
+          setStudioLayout((prev) => ({ ...prev, timelineHeightPx: next }));
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        document.body.style.cursor = '';
+      };
+      document.body.style.cursor = kind === 'timeline' ? 'row-resize' : 'col-resize';
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [studioLayout.libraryWidthPx, studioLayout.inspectorWidthPx, studioLayout.timelineHeightPx]
+  );
+
   const allVisualCuts = useMemo(() => {
     const out: Array<{
       trackId: string;
@@ -7571,25 +7697,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       if (item.kind === 'audio') {
         const audioItem = voiceAudioLibrary.find((a) => a.id === item.id);
         if (!audioItem) return;
-        // Strict separation: audio ONLY reuses dedicated 'audio' tracks (never media, SFX, or text)
-        const existingAudioTrack = universalTracksRef.current.find(
-          (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
-        );
+        // Always place newly added audio independently on its own dedicated track
+        // at its exact natural duration (never glue onto or alter existing audio clips).
         const audioCount = universalTracksRef.current.filter(
           (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
         ).length;
-        const targetTrackId =
-          existingAudioTrack?.id || `auto_audio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-        const isCreating = !existingAudioTrack;
-        const trackName = existingAudioTrack?.name || `Audio ${audioCount + 1}`;
+        const targetTrackId = `auto_audio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const trackName = `Audio ${audioCount + 1}`;
         const cloned = cloneAudioBufferChannels(audioItem.buffer);
         const peaks =
           audioItem.peaks && audioItem.peaks.length >= 6
             ? audioItem.peaks
             : extractWaveformPeaksFromAudioBuffer(audioItem.buffer, 48);
-        const insertStart = existingAudioTrack
-          ? Math.max(0, startSec || computeSequentialStartSec(existingAudioTrack))
-          : Math.max(0, startSec);
+        const insertStart = Number.isFinite(startSec) ? Math.max(0, startSec) : 0;
         const el = createTimelineElement({
           kind: 'voice',
           label: audioItem.name,
@@ -7603,29 +7723,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           volumePct: 90,
           zIndex: 1,
         });
-        setUniversalTracks((prev) => {
-          const hasTrack = prev.some((t) => t.id === targetTrackId);
-          const withTrack = hasTrack
-            ? prev
-            : [
-                ...prev,
-                {
-                  ...createUniversalTrack(trackName, prev.length),
-                  id: targetTrackId,
-                  name: trackName,
-                },
-              ];
-          return addElementToTrack(withTrack, targetTrackId, el);
-        });
+        setUniversalTracks((prev) => [
+          ...prev,
+          {
+            ...createUniversalTrack(trackName, prev.length),
+            id: targetTrackId,
+            name: trackName,
+            elements: [el],
+          },
+        ]);
         setActiveTargetTrackId(targetTrackId);
         setSelectedUniversalElement({ trackId: targetTrackId, elementId: el.id });
         setSelectedAudioClip(null);
         setSelectedImageOverlayId(null);
         setSelectedTextOverlayId(null);
         setMediaPoolImportNotice(
-          isCreating
-            ? `Piste « ${trackName} » créée automatiquement avec « ${audioItem.name} ».`
-            : `« ${audioItem.name} » ajouté à ${trackName}.`
+          `« ${audioItem.name} » ajouté sur sa propre piste « ${trackName} » (durée d’origine).`
         );
         window.setTimeout(() => setMediaPoolImportNotice(null), 2800);
       }
@@ -7714,6 +7827,20 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       }
       if (isTyping) return;
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoColorGrading();
+        return;
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y')
+      ) {
+        e.preventDefault();
+        handleRedoColorGrading();
+        return;
+      }
+
       if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         handleDvAddMarker(simTimeSec);
@@ -7740,6 +7867,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     selectedTextOverlayId,
     textOverlays,
     handleManualSaveDraft,
+    handleUndoColorGrading,
+    handleRedoColorGrading,
     handleDvAddMarker,
     handleUpdateTextOverlay,
   ]);
@@ -7869,7 +7998,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         className="hidden"
       />
 
-      {/* Zone 1: Top Luminar NLE Header */}
+      {/* Zone 1: Top Obsidian NLE Header (58px) */}
       <StudioTopBar
         contentMode={contentMode}
         onChangeContentMode={(mode) => {
@@ -7883,6 +8012,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         onSelectQuality={(id) => setVideoQualityId(id)}
         canUndoColor={colorUndoStack.length > 0}
         onUndoColor={handleUndoColorGrading}
+        canRedo={colorRedoStack.length > 0}
+        onRedo={handleRedoColorGrading}
         hasColorChanges={
           isColorGradingModified(colorGrading) ||
           bgBrightness !== 50 ||
@@ -7894,6 +8025,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         onSaveDraft={handleManualSaveDraft}
         draftSavedLabel={draftSavedLabel}
         draftJustSaved={draftJustSaved}
+        isLibraryCollapsed={studioLayout.isLibraryCollapsed}
+        onToggleLibraryCollapsed={() => setIsLibraryCollapsed((v) => !v)}
+        layoutPreset={studioLayout.layoutPreset}
+        onChangeLayoutPreset={handleChangeLayoutPreset}
+        onOpenSettings={() => setDvShowShortcuts(true)}
         isInspectorCollapsed={isInspectorCollapsed}
         onToggleInspectorCollapsed={() => {
           if (!isInspectorCollapsed && dvRightPanelMode !== 'inspector') {
@@ -7929,49 +8065,29 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           onClose();
         }}
         activeLeftTool={leftTool}
-        onSelectLeftTool={(tool) => {
-          if (tool === 'media') {
-            setDvRightPanelMode('inspector');
-            setIsInspectorCollapsed(true);
-            setLeftTool('media');
-            return;
-          }
-          if (!isInspectorCollapsed && dvRightPanelMode === 'inspector' && leftTool === tool) {
-            setIsInspectorCollapsed(true);
-            return;
-          }
-          setDvRightPanelMode('inspector');
-          setIsInspectorCollapsed(false);
-          handleSelectLeftTool(tool);
-        }}
+        onSelectLeftTool={handleSelectLeftTool}
         showMixer={dvShowMixer}
         onToggleMixer={() => setDvShowMixer((v) => !v)}
         isFullscreen={dvIsFullscreen}
         onToggleFullscreen={handleDvToggleFullscreen}
-        isTitlesPanelActive={dvRightPanelMode === 'titles' && !isInspectorCollapsed}
-        isTransitionsPanelActive={dvRightPanelMode === 'transitions' && !isInspectorCollapsed}
+        isTitlesPanelActive={leftTool === 'titles' && !studioLayout.isLibraryCollapsed}
+        isTransitionsPanelActive={leftTool === 'transitions' && !studioLayout.isLibraryCollapsed}
         isExportPanelActive={dvRightPanelMode === 'deliver' && !isInspectorCollapsed}
         onOpenTitlesPanel={() => {
-          if (!isInspectorCollapsed && dvRightPanelMode === 'titles') {
-            setIsInspectorCollapsed(true);
-            return;
-          }
-          setDvRightPanelMode('titles');
-          setDvWorkspacePage('titles_fx');
-          setIsInspectorCollapsed(false);
+          setLeftTool('titles');
+          setIsLibraryCollapsed(false);
+          setMobileStudioTab('library');
         }}
         onOpenTransitionsPanel={() => {
-          if (!isInspectorCollapsed && dvRightPanelMode === 'transitions') {
-            setIsInspectorCollapsed(true);
-            return;
-          }
-          setDvRightPanelMode('transitions');
-          setIsInspectorCollapsed(false);
+          setLeftTool('transitions');
+          setIsLibraryCollapsed(false);
+          setMobileStudioTab('library');
         }}
         onOpenKeyframes={() => {
           setDvRightPanelMode('titles');
           setDvWorkspacePage('titles_fx');
           setIsInspectorCollapsed(false);
+          setMobileStudioTab('inspector');
         }}
         onOpenExportPage={() => {
           if (!isInspectorCollapsed && dvRightPanelMode === 'deliver') {
@@ -7981,33 +8097,38 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           setDvRightPanelMode('deliver');
           setDvWorkspacePage('deliver');
           setIsInspectorCollapsed(false);
+          setMobileStudioTab('inspector');
         }}
       />
 
-      {/* Main DaVinci Resolve Studio 20 Upper Split Row (Media Pool | Viewer | Optional Drawer | VU Meter) */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-[#1d1e22]">
-        {/* Mobile-only tool rail */}
-        <div className="lg:hidden shrink-0">
-          <StudioLeftToolRail
-            activeTool={leftTool}
-            onSelectTool={(t) => {
-              setIsInspectorCollapsed(false);
-              setDvRightPanelMode('inspector');
-              handleSelectLeftTool(t);
-            }}
-            subtitleCount={activeSubtitleCues.length}
-            allMediaCount={mediaCounts.all}
-          />
-        </div>
+      {/* Main 5-Zone NLE Upper Stage: Left Rail | Library | Splitter | Central Monitor | Splitter | Right Inspector | VU Meter */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden bg-[#09090b]">
+        {/* Zone 2: Left Vertical Tool Rail (58px desktop, horizontal strip mobile) */}
+        <StudioLeftToolRail
+          activeTool={leftTool}
+          onSelectTool={handleSelectLeftTool}
+          subtitleCount={activeSubtitleCues.length}
+          allMediaCount={mediaCounts.all}
+          onOpenSettings={() => setDvShowShortcuts(true)}
+          onOpenHelp={() => setDvShowShortcuts(true)}
+        />
 
-        {/* Left Slot: Media Pool (shown by default when no tool panel is open; swapped in-place when editing so nothing ever opens beside the video preview) */}
-        <div
-          className={
-            isInspectorCollapsed
-              ? 'hidden lg:flex lg:order-1 lg:w-[37%] xl:w-[39%] max-w-[580px] shrink-0 min-h-0 border-r border-[#141518] flex-col overflow-hidden'
-              : 'hidden'
-          }
-        >
+        {/* Zone 3: Unified Resizable Left Library Panel */}
+        {!studioLayout.isLibraryCollapsed && (
+          <div
+            style={{ width: undefined }}
+            className={`${
+              mobileStudioTab === 'library' ? 'flex flex-1 min-h-0' : 'hidden'
+            } lg:flex lg:flex-none shrink-0 min-h-0 flex-col overflow-hidden border-r border-[#23252d] bg-[#121317]`}
+          >
+            <div
+              className="w-full h-full flex flex-col overflow-hidden lg:w-[var(--studio-lib-w)]"
+              style={{ ['--studio-lib-w' as string]: `${studioLayout.libraryWidthPx}px` }}
+            >
+              <StudioLibraryPanel
+                activeTool={leftTool}
+                onCollapse={() => setIsLibraryCollapsed(true)}
+                mediaPoolNode={
           <StudioDaVinciMediaPool
             items={visibleBackgroundCards}
             audioItems={voiceAudioLibrary.map((a) => ({
@@ -8129,11 +8250,155 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               handleInsertVoiceLibraryClip(`uni:${trackId}`, audioItem, simTimeSec);
             }}
           />
-        </div>
+                }
+                transitionsNode={
+                  <StudioTransitionsPanel
+                    cuts={allVisualCuts}
+                    selectedCut={selectedVisualCut}
+                    onSelectCut={setSelectedVisualCut}
+                    onApplyTransition={handleApplyCutTransition}
+                    onApplyToAllCuts={handleApplyTransitionToAllCuts}
+                    onPreviewCut={(cutSec) => handleSeekSimulation(cutSec, { explicit: true })}
+                  />
+                }
+                titlesEditorNode={
+                  <StudioDaVinciTextEditorPanel
+                    textOverlays={textOverlays}
+                    selectedTextId={selectedTextOverlayId}
+                    currentTimeSec={simTimeSec}
+                    onSelectText={(id) => {
+                      setSelectedTextOverlayId(id);
+                      if (id) {
+                        setSelectedImageOverlayId(null);
+                        setSelectedAudioClip(null);
+                        setSelectedCanvasElementId(null);
+                      }
+                    }}
+                    onAddText={(initial) => handleAddTextOverlay(initial)}
+                    onUpdateText={handleUpdateTextOverlay}
+                    onDuplicateText={handleDuplicateTextOverlay}
+                    onRemoveText={handleRemoveTextOverlay}
+                    onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+                  />
+                }
+                voiceAudioLibrary={voiceAudioLibrary}
+                activeVoiceAudioId={activeVoiceAudioId}
+                onTriggerImportAudio={handleStoreAudioFromMediaPool}
+                onInsertAudioClip={(item) => {
+                  handleSmartDropPoolItem(
+                    { kind: 'audio', id: item.id, label: item.name, durationSec: item.durationSec },
+                    0
+                  );
+                }}
+                onOpenAudioInspector={() => {
+                  setDvRightPanelMode('inspector');
+                  setIsInspectorCollapsed(false);
+                  setRightTab('media');
+                  setBottomBrowserTab('audio');
+                  setMobileStudioTab('inspector');
+                }}
+                onAddTextTemplate={(text, patch) => {
+                  const createdId = handleAddTextOverlay(text);
+                  if (createdId && patch) {
+                    handleUpdateTextOverlay(createdId, patch);
+                  }
+                  setDvRightPanelMode('inspector');
+                  setIsInspectorCollapsed(false);
+                }}
+                selectedTextOverlay={
+                  selectedTextOverlayId
+                    ? textOverlays.find((t) => t.id === selectedTextOverlayId) || null
+                    : null
+                }
+                onUpdateTextOverlay={handleUpdateTextOverlay}
+                subtitleCues={activeSubtitleCues}
+                onTriggerImportSubtitles={() => subtitleFileInputRef.current?.click()}
+                onOpenSubtitleDrawer={() => setIsSubtitleDrawerOpen(true)}
+                onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+                bgVeilOpacity={bgVeilOpacity}
+                onChangeBgVeilOpacity={setBgVeilOpacity}
+                bgBlackBackdrop={bgBlackBackdrop}
+                onToggleBgBlackBackdrop={() => setBgBlackBackdrop((v) => !v)}
+                textShadowBoost={textShadowBoost}
+                onChangeTextShadowBoost={setTextShadowBoost}
+                textOutlineGlowEnabled={textOutlineGlowEnabled}
+                onToggleTextOutlineGlow={() => setTextOutlineGlowEnabled((v) => !v)}
+                bypassColorGrading={bypassColorGrading}
+                onToggleBypassColorGrading={() => setBypassColorGrading((v) => !v)}
+                onOpenEffectsInspector={() => {
+                  setDvRightPanelMode('inspector');
+                  setIsInspectorCollapsed(false);
+                  setRightTab('effects');
+                  setMobileStudioTab('inspector');
+                }}
+                bgImageMotion={bgImageMotion}
+                bgMotionStyle={bgMotionStyle}
+                onToggleBgImageMotion={setBgImageMotion}
+                onSelectBgMotionStyle={setBgMotionStyle}
+                allBackgroundCards={allBackgroundCards}
+                activeBgId={bgId}
+                favoriteBgIds={favoriteBgIds}
+                onToggleFavoriteBgId={toggleFavoriteBgId}
+                onSelectSingleBg={(id, kind) => {
+                  setBgId(id);
+                  markBgRecent(id);
+                  if (kind === 'video') setDurationMode('match_video');
+                  if (isQuizMode) setQuizUseCustomBackdrop(true);
+                  if (isVoiceNoteMode) {
+                    setVoiceNoteConfig((prev) =>
+                      prev.backdropMode === 'media' ? prev : { ...prev, backdropMode: 'media' }
+                    );
+                  }
+                }}
+                onTriggerUploadMedia={() => mediaFileInputRef.current?.click()}
+                contentMode={contentMode}
+                onChangeContentMode={(mode) => {
+                  setContentMode(mode);
+                  setPlanRestrictionNotice(null);
+                }}
+                activeFormatId={videoFormatId}
+                onSelectFormat={(id) => setVideoFormatId(id)}
+                onOpenSurahPicker={() => setIsSurahPickerOpen(true)}
+                onOpenContentInspector={() => {
+                  setDvRightPanelMode('inspector');
+                  setIsInspectorCollapsed(false);
+                  setActiveTab('verses_audio');
+                  setRightTab('content');
+                  setMobileStudioTab('inspector');
+                }}
+                colorGrading={colorGrading}
+                customColorPresets={customColorPresets}
+                onApplyColorPreset={handleApplyColorPreset}
+                onResetColorGrading={handleResetColorGrading}
+                onOpenColorInspector={() => {
+                  setDvRightPanelMode('inspector');
+                  setIsInspectorCollapsed(false);
+                  setRightTab('color');
+                  setMobileStudioTab('inspector');
+                }}
+              />
+            </div>
+          </div>
+        )}
 
-        {/* Center Stage: Edge-to-Edge Matte Charcoal Video Viewer (stays full-width & undisturbed) */}
-        <div className="order-1 lg:order-2 flex-1 min-w-0 lg:min-h-0 flex flex-col lg:overflow-hidden bg-[#1a1b1f]">
-          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col">
+        {/* Drag-resize splitter: Library <-> Central Monitor */}
+        {!studioLayout.isLibraryCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Redimensionner la bibliothèque"
+            onPointerDown={(e) => startPaneResize('library', e)}
+            className="hidden lg:block studio-split-handle-x shrink-0"
+          />
+        )}
+
+        {/* Zone 4: Central Video Monitor (dominant viewport) */}
+        <div
+          className={`${
+            mobileStudioTab === 'monitor' ? 'flex flex-1' : 'hidden'
+          } lg:flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden bg-[#09090b]`}
+        >
+          <div className="flex-1 min-h-0 flex flex-col">
             <StudioLiveMonitor
               canvasRef={simCanvasRef}
               isPcMode={isPcMode}
@@ -8444,49 +8709,48 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           </div>
         </div>
 
-        {/* Active Tool Panel (Replaces the Left Media Pool slot on desktop, stacks below preview on mobile — never opens on the right side) */}
+        {/* Drag-resize splitter: Central Monitor <-> Right Contextual Inspector */}
         {!isInspectorCollapsed && (
-          <div className="order-2 lg:order-1 w-full lg:w-[37%] xl:w-[39%] lg:max-w-[580px] shrink-0 border-t lg:border-t-0 lg:border-r border-[#141518] bg-[#1e1f23] flex flex-col min-h-[320px] lg:min-h-0 max-h-[55vh] lg:max-h-none overflow-hidden">
-            <div className="shrink-0 h-[34px] px-2.5 border-b border-[#141518] bg-[#24252a] flex items-center justify-between gap-2 select-none">
-              <button
-                type="button"
-                data-testid="studio-back-to-media-btn"
-                onClick={() => {
-                  setIsInspectorCollapsed(true);
-                  setDvRightPanelMode('inspector');
-                }}
-                className="h-6 px-2 rounded text-[11px] font-medium text-[#b8bec9] hover:text-white hover:bg-[#31333b] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Le Sanctuaire</span>
-              </button>
-              <span className="text-[11px] font-semibold text-[#e6e9ef] truncate">
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Redimensionner l’inspecteur"
+            onPointerDown={(e) => startPaneResize('inspector', e)}
+            className="hidden lg:block studio-split-handle-x shrink-0"
+          />
+        )}
+
+        {/* Zone 5: Right Contextual Inspector Panel (properties, effects, grading, export) */}
+        {!isInspectorCollapsed && (
+          <div
+            style={{ ['--studio-insp-w' as string]: `${studioLayout.inspectorWidthPx}px` }}
+            className={`${
+              mobileStudioTab === 'inspector' ? 'flex flex-1 min-h-0' : 'hidden'
+            } lg:flex lg:flex-none lg:w-[var(--studio-insp-w)] shrink-0 border-l border-[#23252d] bg-[#121317] flex-col overflow-hidden`}
+          >
+            <div className="shrink-0 h-[36px] px-3 border-b border-[#23252d] bg-[#14151a] flex items-center justify-between gap-2 select-none">
+              <span className="text-[11px] font-semibold tracking-wide text-[#e5e7eb] truncate">
                 {dvRightPanelMode === 'titles'
                   ? 'Titres & animations'
                   : dvRightPanelMode === 'transitions'
                   ? 'Transitions'
                   : dvRightPanelMode === 'deliver'
                   ? 'Exporter'
-                  : leftTool === 'content'
-                  ? 'Contenu'
-                  : leftTool === 'effects' || leftTool === 'animations'
-                  ? 'Effets'
-                  : leftTool === 'audio'
-                  ? 'Audio'
-                  : leftTool === 'subtitles'
-                  ? 'Sous-titres'
                   : 'Inspecteur'}
               </span>
               <button
                 type="button"
-                aria-label="Fermer le panneau"
-                onClick={() => setIsInspectorCollapsed(true)}
-                className="w-6 h-6 rounded text-[#858b98] hover:text-white hover:bg-[#31333b] flex items-center justify-center cursor-pointer transition-colors"
+                data-testid="studio-back-to-media-btn"
+                aria-label="Masquer l’inspecteur"
+                onClick={() => {
+                  setIsInspectorCollapsed(true);
+                  setDvRightPanelMode('inspector');
+                }}
+                className="w-6 h-6 rounded text-[#8e95a3] hover:text-white hover:bg-[#1e2027] flex items-center justify-center cursor-pointer transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-
             {dvRightPanelMode === 'titles' && (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 <StudioDaVinciTextEditorPanel
@@ -8951,27 +9215,42 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           </div>
         )}
 
-        {/* Right-edge Stereo VU Meter (stays fixed on the right edge) */}
+        {/* Right-edge Stereo VU Meter (optional slim bar) */}
         {dvShowMixer && (
-          <div className="hidden lg:flex lg:order-3 shrink-0 min-h-0">
-          <StudioDaVinciAudioMeter
-            isPlaying={simStatus === 'playing'}
-            muted={audioMuted}
-            volumePct={audioVolumePct}
-            onToggleMute={() => setAudioMuted((v) => !v)}
-            onChangeVolumePct={(pct) => {
-              setAudioVolumePct(pct);
-              if (pct > 0 && audioMuted) setAudioMuted(false);
-            }}
-            audioPeaks={timelineAudioPeaks}
-            currentTimeSec={simTimeSec}
-            totalDurationSec={activeTimeline.totalDurationSec || 1}
-          />
+          <div className="hidden lg:flex shrink-0 min-h-0 border-l border-[#23252d]">
+            <StudioDaVinciAudioMeter
+              isPlaying={simStatus === 'playing'}
+              muted={audioMuted}
+              volumePct={audioVolumePct}
+              onToggleMute={() => setAudioMuted((v) => !v)}
+              onChangeVolumePct={(pct) => {
+                setAudioVolumePct(pct);
+                if (pct > 0 && audioMuted) setAudioMuted(false);
+              }}
+              audioPeaks={timelineAudioPeaks}
+              currentTimeSec={simTimeSec}
+              totalDurationSec={activeTimeline.totalDurationSec || 1}
+            />
           </div>
         )}
       </div>
 
-      {/* FULL-WIDTH Edge-to-Edge Dual Timeline Dock (DaVinci Cut Page lower half) */}
+      {/* Horizontal Drag-Resize Splitter: Upper Stage <-> Bottom Timeline */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Redimensionner la timeline"
+        onPointerDown={(e) => startPaneResize('timeline', e)}
+        className="hidden lg:block studio-split-handle-y shrink-0"
+      />
+
+      {/* Bottom Multi-Track Timeline Dock (resizable 180–420px on desktop) */}
+      <div
+        style={{ ['--studio-tl-h' as string]: `${studioLayout.timelineHeightPx}px` }}
+        className={`${
+          mobileStudioTab === 'timeline' ? 'flex flex-1 min-h-0' : 'hidden'
+        } lg:flex lg:flex-none lg:h-[var(--studio-tl-h)] shrink-0 flex-col overflow-hidden bg-[#101115]`}
+      >
       <StudioBottomTimelineDock
         timeline={activeTimeline}
         simTimeSec={simTimeSec}
@@ -9290,6 +9569,42 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           }
         }}
       />
+      </div>
+
+      {/* Mobile bottom workspace switcher */}
+      <nav
+        aria-label="Vues du studio mobile"
+        className="lg:hidden shrink-0 h-[44px] bg-[#0d0e12] border-t border-[#23252d] grid grid-cols-4 text-[10px] font-medium select-none"
+      >
+        {(
+          [
+            { id: 'monitor', label: 'Moniteur' },
+            { id: 'library', label: 'Outils' },
+            { id: 'inspector', label: 'Inspecteur' },
+            { id: 'timeline', label: 'Timeline' },
+          ] as const
+        ).map((tab) => {
+          const active = mobileStudioTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setMobileStudioTab(tab.id);
+                if (tab.id === 'library') setIsLibraryCollapsed(false);
+                if (tab.id === 'inspector') setIsInspectorCollapsed(false);
+              }}
+              className={`flex items-center justify-center border-t-2 transition-colors cursor-pointer ${
+                active
+                  ? 'border-[#c8a45d] text-[#dfc07a] bg-[#14151a]'
+                  : 'border-transparent text-[#8e95a3]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
 
       <StudioDaVinciShortcutsModal
         isOpen={dvShowShortcuts}

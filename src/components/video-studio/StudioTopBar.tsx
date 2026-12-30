@@ -1,16 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  ArrowLeftRight,
-  AudioLines,
-  BookOpen,
-  Captions,
+  Check,
+  Columns3,
   Download,
-  Film,
+  Headphones,
   Loader2,
+  Maximize2,
+  Minimize2,
+  MonitorPlay,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  Sparkles,
-  Type,
+  Redo2,
+  Save,
+  Settings,
+  Undo2,
   X,
 } from 'lucide-react';
 import type { StudioContentMode } from '../../utils/quizVideoUtils';
@@ -24,6 +29,8 @@ import { formatStudioBytes } from '../../utils/studioMediaLibrary';
 import type { StudioDirectDownloadState } from './StudioLiveMonitor';
 import type { StudioLeftToolId } from './StudioLeftToolRail';
 
+export type StudioLayoutPresetId = 'classic' | 'monitor' | 'audio_subs';
+
 interface StudioTopBarProps {
   contentMode: StudioContentMode;
   onChangeContentMode: (mode: StudioContentMode) => void;
@@ -34,6 +41,8 @@ interface StudioTopBarProps {
   onSelectQuality: (id: VideoQualityId) => void;
   canUndoColor: boolean;
   onUndoColor: () => void;
+  canRedo?: boolean;
+  onRedo?: () => void;
   hasColorChanges: boolean;
   onResetColor: () => void;
   isAutoSaved: boolean;
@@ -42,6 +51,10 @@ interface StudioTopBarProps {
   draftJustSaved?: boolean;
   isInspectorCollapsed: boolean;
   onToggleInspectorCollapsed: () => void;
+  isLibraryCollapsed?: boolean;
+  onToggleLibraryCollapsed?: () => void;
+  layoutPreset?: StudioLayoutPresetId;
+  onChangeLayoutPreset?: (preset: StudioLayoutPresetId) => void;
   downloadState: StudioDirectDownloadState;
   isLoadingSource: boolean;
   hasPlayableContent: boolean;
@@ -58,6 +71,7 @@ interface StudioTopBarProps {
   onDirectLinkClicked: () => void;
   onShareVideo: () => void;
   onOpenHub?: () => void;
+  onOpenSettings?: () => void;
   onClose: () => void;
   activeLeftTool?: StudioLeftToolId;
   onSelectLeftTool?: (tool: StudioLeftToolId) => void;
@@ -74,26 +88,49 @@ interface StudioTopBarProps {
   onOpenExportPage?: () => void;
 }
 
-const TOP_TOOL_TABS: Array<{
-  id: 'media' | 'content' | 'titles' | 'transitions' | 'effects' | 'audio' | 'subtitles';
+const LAYOUT_PRESETS: Array<{
+  id: StudioLayoutPresetId;
   label: string;
+  title: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'media', label: 'Le Sanctuaire', icon: Film },
-  { id: 'content', label: 'Contenu', icon: BookOpen },
-  { id: 'titles', label: 'Titres', icon: Type },
-  { id: 'transitions', label: 'Transitions', icon: ArrowLeftRight },
-  { id: 'effects', label: 'Effets', icon: Sparkles },
-  { id: 'audio', label: 'Audio', icon: AudioLines },
-  { id: 'subtitles', label: 'Sous-titres', icon: Captions },
+  {
+    id: 'classic',
+    label: 'Classique',
+    title: 'Montage classique (Bibliothèque + Moniteur + Inspecteur + Timeline)',
+    icon: Columns3,
+  },
+  {
+    id: 'monitor',
+    label: 'Moniteur',
+    title: 'Grand moniteur (Bibliothèque et Inspecteur repliés)',
+    icon: MonitorPlay,
+  },
+  {
+    id: 'audio_subs',
+    label: 'Audio',
+    title: 'Audio et sous-titres (Timeline élargie + VU-mètre)',
+    icon: Headphones,
+  },
 ];
 
-/**
- * Ultra-minimal, non-overlapping top header bar.
- */
 export const StudioTopBar: React.FC<StudioTopBarProps> = ({
+  summaryLabel,
+  format,
+  onSelectFormat,
+  canUndoColor,
+  onUndoColor,
+  canRedo = false,
+  onRedo,
+  onSaveDraft,
+  draftSavedLabel,
+  draftJustSaved = false,
   isInspectorCollapsed,
   onToggleInspectorCollapsed,
+  isLibraryCollapsed = false,
+  onToggleLibraryCollapsed,
+  layoutPreset = 'classic',
+  onChangeLayoutPreset,
   downloadState,
   isLoadingSource,
   hasPlayableContent,
@@ -104,97 +141,231 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
   onStartDownload,
   onCancelDownload,
   onDirectLinkClicked,
-  onClose,
-  activeLeftTool,
-  onSelectLeftTool,
-  onOpenTitlesPanel,
-  isTitlesPanelActive = false,
-  onOpenTransitionsPanel,
-  isTransitionsPanelActive = false,
+  onOpenSettings,
+  onToggleFullscreen,
+  isFullscreen = false,
   isExportPanelActive = false,
   onOpenExportPage,
+  onClose,
 }) => {
+  const [logoError, setLogoError] = useState(false);
   const isPreparingDownload = downloadState.status === 'preparing';
   const isDownloadReady =
     downloadState.status === 'ready' && Boolean(downloadState.url);
 
-  const handleTopTabClick = (id: typeof TOP_TOOL_TABS[number]['id']) => {
-    if (id === 'titles') return onOpenTitlesPanel?.();
-    if (id === 'transitions') return onOpenTransitionsPanel?.();
-    if (id === 'media') return onSelectLeftTool?.('media');
-    if (id === 'content') return onSelectLeftTool?.('content');
-    if (id === 'effects') return onSelectLeftTool?.('effects');
-    if (id === 'audio') return onSelectLeftTool?.('audio');
-    if (id === 'subtitles') return onSelectLeftTool?.('subtitles');
-  };
-
-  const isTopTabActive = (id: typeof TOP_TOOL_TABS[number]['id']) => {
-    if (id === 'media') return isInspectorCollapsed;
-    if (isInspectorCollapsed) return false;
-    if (id === 'titles') return isTitlesPanelActive;
-    if (id === 'transitions') return isTransitionsPanelActive;
-    if (isExportPanelActive) return false;
-    if (id === 'content') return activeLeftTool === 'content' && !isTitlesPanelActive && !isTransitionsPanelActive;
-    if (id === 'effects')
-      return (activeLeftTool === 'effects' || activeLeftTool === 'animations') && !isTitlesPanelActive && !isTransitionsPanelActive;
-    if (id === 'audio') return activeLeftTool === 'audio' && !isTitlesPanelActive && !isTransitionsPanelActive;
-    if (id === 'subtitles') return activeLeftTool === 'subtitles' && !isTitlesPanelActive && !isTransitionsPanelActive;
-    return false;
+  const cycleFormat = () => {
+    const order: VideoFormatId[] = ['youtube_1080p', 'shorts_916', 'square_1080'];
+    const idx = order.indexOf(format.id);
+    const next = order[(idx + 1) % order.length];
+    onSelectFormat(next);
   };
 
   return (
     <header
       data-testid="studio-nle-topbar"
-      className="shrink-0 bg-[#232429] border-b border-[#141518] text-[#c8ccd6] px-3 pt-[env(safe-area-inset-top)] select-none"
+      className="shrink-0 bg-[#0d0e12] border-b border-[#23252d] text-[#e5e7eb] px-3 pt-[env(safe-area-inset-top)] select-none"
     >
-      <div className="flex items-center justify-between gap-4 h-[38px]">
-        {/* Left: Brand + Minimal Navigation Tabs (no overlap possible) */}
-        <div className="flex items-center gap-1 sm:gap-2 min-w-0 overflow-x-auto no-scrollbar">
-          {TOP_TOOL_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = isTopTabActive(tab.id);
-            const isBrand = tab.id === 'media';
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`dv-top-tab-${tab.id}`}
-                onClick={() => handleTopTabClick(tab.id)}
-                className={`h-7 px-2 rounded inline-flex items-center gap-1.5 text-[11.5px] cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                  isBrand
-                    ? active
-                      ? 'font-semibold text-[#f3f5f8] mr-1'
-                      : 'font-semibold text-[#d8dce3] hover:text-white mr-1'
-                    : active
-                    ? 'font-medium text-[#f3f5f8]'
-                    : 'font-medium text-[#8e94a1] hover:text-[#e1e4eb]'
+      <div className="flex items-center justify-between gap-3 h-[50px] sm:h-[58px]">
+        {/* Left Zone: Brand, project title, save status */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          {onToggleLibraryCollapsed && (
+            <button
+              type="button"
+              onClick={onToggleLibraryCollapsed}
+              title={isLibraryCollapsed ? 'Afficher la bibliothèque' : 'Masquer la bibliothèque'}
+              aria-label={isLibraryCollapsed ? 'Afficher la bibliothèque' : 'Masquer la bibliothèque'}
+              className="hidden lg:flex w-7 h-7 rounded-md text-[#9ca3b0] hover:text-[#f3f4f6] hover:bg-[#1d1f26] items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              {isLibraryCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          )}
+
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-md overflow-hidden bg-[#18191f] border border-[#2d303a] flex items-center justify-center shrink-0">
+              {!logoError ? (
+                <img
+                  src="/images/sanctuaire_logo.jpg"
+                  alt="Le Sanctuaire"
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoError(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-[11px] font-semibold text-[#c8a45d]">S</span>
+              )}
+            </div>
+
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="text-[13px] font-semibold tracking-tight text-[#f3f4f6] whitespace-nowrap shrink-0">
+                Le Sanctuaire
+              </span>
+              <span className="hidden sm:inline text-[#3a3e4b]" aria-hidden="true">
+                /
+              </span>
+              <span
+                className="hidden sm:inline text-[12px] text-[#9ca3b0] truncate max-w-[160px] xl:max-w-[240px]"
+                title={summaryLabel || 'Nouveau projet'}
+              >
+                {summaryLabel || 'Nouveau projet'}
+              </span>
+            </div>
+
+            {draftSavedLabel && (
+              <span
+                className={`hidden xl:inline-flex items-center gap-1 text-[11px] whitespace-nowrap shrink-0 ml-1 ${
+                  draftJustSaved ? 'text-[#dfc07a]' : 'text-[#6f7582]'
                 }`}
               >
-                <Icon
-                  className={`w-3.5 h-3.5 ${
-                    active || isBrand ? 'text-[#df5343]' : 'opacity-75'
-                  }`}
-                />
-                <span className={isBrand ? 'inline' : 'hidden md:inline'}>
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
+                {draftJustSaved && <Check className="w-3 h-3" />}
+                <span>{draftJustSaved ? 'Enregistré' : draftSavedLabel}</span>
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Right: Minimal Export, Inspector & Close */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Center Zone: History, Layout presets, Format */}
+        <div className="hidden md:flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-0.5 pr-2 border-r border-[#23252d]">
+            <button
+              type="button"
+              disabled={!canUndoColor}
+              onClick={onUndoColor}
+              title="Annuler (Ctrl+Z)"
+              aria-label="Annuler"
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[#9ca3b0] hover:text-[#f3f4f6] hover:bg-[#1d1f26] disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={onRedo}
+              title="Rétablir (Ctrl+Shift+Z)"
+              aria-label="Rétablir"
+              className="w-7 h-7 rounded-md flex items-center justify-center text-[#9ca3b0] hover:text-[#f3f4f6] hover:bg-[#1d1f26] disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {onChangeLayoutPreset && (
+            <div
+              role="group"
+              aria-label="Disposition du studio"
+              className="hidden lg:flex items-center gap-0.5 p-0.5 rounded-md bg-[#15161b] border border-[#23252d]"
+            >
+              {LAYOUT_PRESETS.map((preset) => {
+                const Icon = preset.icon;
+                const active = layoutPreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`studio-layout-${preset.id}`}
+                    aria-pressed={active}
+                    title={preset.title}
+                    onClick={() => onChangeLayoutPreset(preset.id)}
+                    className={`h-6 px-2 rounded text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? 'bg-[#23252e] text-[#f3f4f6]'
+                        : 'text-[#848a97] hover:text-[#d6dae2]'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#c8a45d]' : ''}`} />
+                    <span className="hidden xl:inline">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={cycleFormat}
+            title="Changer le format vidéo du projet"
+            className="h-7 px-2.5 rounded-md bg-[#15161b] hover:bg-[#1d1f26] border border-[#23252d] text-[11px] font-mono tabular-nums text-[#b8beca] hover:text-[#f3f4f6] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+          >
+            {format.aspectLabel} · {format.width}×{format.height}
+          </button>
+        </div>
+
+        {/* Right Zone: Save, Settings, Fullscreen, Inspector toggle, Export, Close */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onSaveDraft && (
+            <button
+              type="button"
+              onClick={onSaveDraft}
+              title="Enregistrer le projet (Ctrl+S)"
+              aria-label="Enregistrer"
+              className="hidden sm:flex h-8 px-2.5 rounded-md text-[#b8beca] hover:text-[#f3f4f6] hover:bg-[#1d1f26] items-center gap-1.5 text-[11.5px] font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Enregistrer</span>
+            </button>
+          )}
+
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="Paramètres et raccourcis (Ctrl+K)"
+              aria-label="Paramètres"
+              className="hidden sm:flex w-8 h-8 rounded-md text-[#9ca3b0] hover:text-[#f3f4f6] hover:bg-[#1d1f26] items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          )}
+
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              title={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+              aria-label={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+              className="hidden md:flex w-8 h-8 rounded-md text-[#9ca3b0] hover:text-[#f3f4f6] hover:bg-[#1d1f26] items-center justify-center cursor-pointer transition-colors shrink-0"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleInspectorCollapsed}
+            title={isInspectorCollapsed ? 'Afficher l’inspecteur' : 'Masquer l’inspecteur'}
+            aria-label={isInspectorCollapsed ? 'Afficher l’inspecteur' : 'Masquer l’inspecteur'}
+            className={`hidden lg:flex w-8 h-8 rounded-md items-center justify-center cursor-pointer transition-colors shrink-0 ${
+              !isInspectorCollapsed && !isExportPanelActive
+                ? 'text-[#dfc07a] bg-[#c8a45d]/12'
+                : 'text-[#9ca3b0] hover:text-[#f3f4f6] hover:bg-[#1d1f26]'
+            }`}
+          >
+            {isInspectorCollapsed ? (
+              <PanelRightOpen className="w-4 h-4" />
+            ) : (
+              <PanelRightClose className="w-4 h-4" />
+            )}
+          </button>
+
           {isDownloadReady && downloadState.url && downloadState.filename ? (
             <a
               data-testid="download-exported-video-link"
               href={downloadState.url}
               download={downloadState.filename}
               onClick={onDirectLinkClicked}
-              className="h-7 px-2.5 rounded text-[#4ade80] hover:text-[#86efac] text-[11.5px] font-medium inline-flex items-center gap-1.5 no-underline cursor-pointer whitespace-nowrap transition-colors"
+              className="h-8 px-3.5 rounded-md bg-[#235b4c] hover:bg-[#2c705e] text-[#ecfdf5] text-[12px] font-semibold inline-flex items-center gap-1.5 no-underline cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{downloadState.sizeBytes ? formatStudioBytes(downloadState.sizeBytes) : 'MP4'}</span>
+              <span>
+                Télécharger{downloadState.sizeBytes ? ` · ${formatStudioBytes(downloadState.sizeBytes)}` : ''}
+              </span>
             </a>
           ) : (
             <button
@@ -210,42 +381,25 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
                 if (remainingVideos === 0) return onRequestUpgrade?.();
                 onStartDownload();
               }}
-              className="h-7 px-2 rounded text-[#d8dce3] hover:text-white disabled:opacity-40 text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              className="h-8 px-3.5 rounded-md bg-[#c8a45d] hover:bg-[#d7b673] disabled:opacity-40 text-[#0e0e11] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               {isPreparingDownload ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#df5343]" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Download className="w-3.5 h-3.5 opacity-80" />
+                <Download className="w-3.5 h-3.5" />
               )}
-              <span className="hidden sm:inline">
-                {isPreparingDownload ? `${downloadState.progressPct}%` : 'Export'}
+              <span>
+                {isPreparingDownload ? `${downloadState.progressPct}%` : 'Exporter'}
               </span>
             </button>
           )}
 
           <button
             type="button"
-            onClick={onToggleInspectorCollapsed}
-            title="Inspecteur"
-            className={`flex h-7 px-2 rounded items-center gap-1.5 text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
-              !isInspectorCollapsed && !isTitlesPanelActive && !isTransitionsPanelActive && !isExportPanelActive
-                ? 'text-[#f3f5f8]'
-                : 'text-[#8e94a1] hover:text-white'
-            }`}
-          >
-            {isInspectorCollapsed ? (
-              <PanelRightOpen className="w-3.5 h-3.5 opacity-80" />
-            ) : (
-              <PanelRightClose className="w-3.5 h-3.5 opacity-80" />
-            )}
-            <span className="hidden xl:inline">Inspector</span>
-          </button>
-
-          <button
-            type="button"
             onClick={onClose}
+            title="Fermer le studio"
             aria-label="Fermer le studio"
-            className="w-7 h-7 rounded text-[#858b98] hover:text-[#f87171] flex items-center justify-center cursor-pointer transition-colors"
+            className="w-8 h-8 rounded-md text-[#8c92a0] hover:text-[#f87171] hover:bg-[#261618] flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -255,33 +409,33 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
       {isPreparingDownload && (
         <div
           data-testid="studio-download-progress"
-          className="flex items-center gap-2.5 pb-1.5"
+          className="flex items-center gap-2.5 pb-2"
         >
-          <span className="text-[10px] text-[#a6adb9] truncate max-w-[180px]">
+          <span className="text-[11px] text-[#a6adb9] truncate max-w-[200px]">
             {downloadState.statusLabel || 'Encodage vidéo…'}
           </span>
-          <div className="flex-1 h-[3px] rounded-full bg-[#15161a] overflow-hidden">
+          <div className="flex-1 h-[3px] rounded-full bg-[#1a1b22] overflow-hidden">
             <div
-              className="h-full bg-[#df5343] transition-all duration-200"
+              className="h-full bg-[#c8a45d] transition-all duration-200"
               style={{ width: `${downloadState.progressPct}%` }}
             />
           </div>
-          <span className="text-[10px] font-mono text-[#d8dce3] tabular-nums">
+          <span className="text-[11px] font-mono text-[#e5e7eb] tabular-nums">
             {downloadState.progressPct}%
           </span>
           <button
             type="button"
             onClick={onCancelDownload}
-            aria-label="Annuler"
+            aria-label="Annuler l'exportation"
             className="text-[#8e94a1] hover:text-white cursor-pointer"
           >
-            <X className="w-3 h-3" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
       {downloadState.status === 'error' && downloadState.errorMsg && (
-        <div className="px-2 py-1 mb-1 rounded bg-[#7f1d1d]/35 text-[#fca5a5] text-[10.5px] truncate">
+        <div className="px-2.5 py-1.5 mb-2 rounded-md bg-[#3c191c] border border-[#6e282e] text-[#fca5a5] text-[11px] truncate">
           {downloadState.errorMsg}
         </div>
       )}

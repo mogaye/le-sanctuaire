@@ -119,13 +119,12 @@ body {
 }
 
 /* ========================================================
-   STUDIO LE SANCTUAIRE — DARK GRAPHITE PRO WORKSTATION
-   (Modeled after DaVinci Resolve Studio Cut Page)
+   STUDIO LE SANCTUAIRE — OBSIDIAN, ANTHRACITE & DISCRETE GOLD
    ======================================================== */
 .studio-paper-canvas {
-  background-color: #1d1e22;
+  background-color: #09090b;
   background-image: none;
-  color: #dcdfe6;
+  color: #f3f4f6;
 }
 
 .studio-paper-canvas.dv-light {
@@ -134,51 +133,51 @@ body {
 }
 
 .studio-surface-raised {
-  background: linear-gradient(180deg, #1f2126 0%, #1a1c20 100%);
-  border: 1px solid #2e3138;
-  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
+  background: #14151a;
+  border: 1px solid #272932;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.65);
 }
 
 .studio-surface-stacked {
-  background: linear-gradient(180deg, #212328 0%, #191b1f 100%);
-  border: 1px solid #32363f;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  background: #16171d;
+  border: 1px solid #2e313c;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
 }
 
 .studio-well-inset {
-  background-color: rgba(0, 0, 0, 0.22);
+  background-color: rgba(0, 0, 0, 0.28);
   border: 0;
   box-shadow: none;
 }
 
 .studio-input-inset {
-  background-color: rgba(255, 255, 255, 0.04);
+  background-color: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #e8eaed;
+  color: #f3f4f6;
   box-shadow: none;
 }
 
 .studio-input-inset::placeholder {
-  color: #7c828d;
+  color: #6f7582;
 }
 
 .studio-input-inset:focus,
 .studio-input-inset:focus-within {
   outline: none;
-  border-color: #df5343;
-  box-shadow: none;
+  border-color: #c8a45d;
+  box-shadow: 0 0 0 1px rgba(200, 164, 93, 0.35);
 }
 
 .studio-pill-raised {
-  background: rgba(255, 255, 255, 0.05);
-  border: 0;
-  color: #d8dce3;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #d6dae2;
   box-shadow: none;
 }
 
 .studio-pill-raised:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: transparent;
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(200, 164, 93, 0.35);
   color: #ffffff;
 }
 
@@ -188,26 +187,27 @@ body {
 
 .studio-pill-mint,
 .studio-pill-blue {
-  background: #df5343;
+  background: #c8a45d;
   border: 0;
-  color: #ffffff;
+  color: #0e0e11;
+  font-weight: 600;
   box-shadow: none;
 }
 
 .studio-pill-mint:hover:not(:disabled),
 .studio-pill-blue:hover:not(:disabled) {
-  background: #e86252;
+  background: #d7b673;
 }
 
 .studio-pill-mint:active:not(:disabled),
 .studio-pill-blue:active:not(:disabled) {
-  background: #c94334;
+  background: #b08d49;
 }
 
 .studio-pill-blue-soft {
-  background: rgba(59, 130, 246, 0.14);
-  border: 0;
-  color: #93c5fd;
+  background: rgba(200, 164, 93, 0.14);
+  border: 1px solid rgba(200, 164, 93, 0.28);
+  color: #dfc07a;
 }
 
 .studio-pill-mint:focus-visible,
@@ -215,97 +215,145 @@ body {
 .studio-pill-blue-soft:focus-visible,
 .studio-pill-raised:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(224, 79, 62, 0.55);
+  box-shadow: 0 0 0 2px rgba(200, 164, 93, 0.55);
 }
 
 .studio-range-mint,
 .studio-range-blue {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
+  height: 3px;
   border-radius: 9999px;
-  background-color: #343841;
+  background-color: #2f323c;
 }
 
 .studio-range-mint::-webkit-slider-thumb,
 .studio-range-blue::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 9999px;
-  background: #e8eaed;
-  border: 2px solid #e04f3e;
+  background: #f3f4f6;
+  border: 2px solid #c8a45d;
   cursor: pointer;
 }
 
 .studio-range-mint::-moz-range-thumb,
 .studio-range-blue::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 9999px;
-  background: #e8eaed;
-  border: 2px solid #e04f3e;
+  background: #f3f4f6;
+  border: 2px solid #c8a45d;
   cursor: pointer;
 }
 
-/* DaVinci Workstation helpers */
+/* Studio Workstation helpers */
 .dv-gpu {
   will-change: transform;
   transform: translateZ(0);
 }
 
 .dv-panel {
-  background-color: #1c1e22;
-  border-color: #2b2e35;
+  background-color: #141519;
+  border-color: #272932;
 }
 
 .dv-panel-header {
-  background-color: #181a1d;
-  border-bottom: 1px solid #2b2e35;
+  background-color: #101115;
+  border-bottom: 1px solid #272932;
 }
 
 .dv-hairline {
-  border-color: #2b2e35;
+  border-color: #272932;
+}
+
+.studio-split-handle-x {
+  width: 4px;
+  cursor: col-resize;
+  background: #09090b;
+  transition: background-color 140ms ease;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.studio-split-handle-x::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 1.5px;
+  width: 1px;
+  background: #23252d;
+  transition: background-color 140ms ease;
+}
+
+.studio-split-handle-x:hover::after,
+.studio-split-handle-x:active::after {
+  background: #c8a45d;
+}
+
+.studio-split-handle-y {
+  height: 5px;
+  cursor: row-resize;
+  background: #09090b;
+  transition: background-color 140ms ease;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.studio-split-handle-y::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 2px;
+  height: 1px;
+  background: #23252d;
+  transition: background-color 140ms ease;
+}
+
+.studio-split-handle-y:hover::after,
+.studio-split-handle-y:active::after {
+  background: #c8a45d;
 }
 
 .dv-clip-video {
-  background: linear-gradient(180deg, #3f6a96 0%, #2d4e70 100%);
-  border: 1px solid #5987b8;
+  background: linear-gradient(180deg, #335375 0%, #243d59 100%);
+  border: 1px solid #49729e;
 }
 
 .dv-clip-title {
-  background: linear-gradient(180deg, #cfc5a1 0%, #b5ab87 100%);
-  border: 1px solid #e2d9b8;
-  color: #1a1914;
+  background: linear-gradient(180deg, #cbb57f 0%, #ab955f 100%);
+  border: 1px solid #dfd0a8;
+  color: #16130b;
 }
 
 .dv-clip-fx {
-  background: linear-gradient(180deg, #4b8f44 0%, #376e31 100%);
-  border: 1px solid #69b561;
+  background: linear-gradient(180deg, #437046 0%, #2f5232 100%);
+  border: 1px solid #5d9461;
 }
 
 .dv-clip-audio {
-  background: linear-gradient(180deg, #2b6f5c 0%, #1e5243 100%);
-  border: 1px solid #3fa185;
+  background: linear-gradient(180deg, #275e4f 0%, #1b4539 100%);
+  border: 1px solid #39846f;
 }
 
 .dv-clip-subtitle {
-  background: linear-gradient(180deg, #8b5ea3 0%, #6b4580 100%);
-  border: 1px solid #ad7ec7;
+  background: linear-gradient(180deg, #74558a 0%, #583f6a 100%);
+  border: 1px solid #9673b0;
 }
 
 .dv-clip-selected {
-  box-shadow: 0 0 0 2px #e04f3e, 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 2px #c8a45d, 0 4px 12px rgba(0, 0, 0, 0.55);
 }
 
-/* Scope dark text overrides strictly inside the dark DaVinci studio shell */
+/* Scope dark text overrides strictly inside the dark studio shell */
 .studio-paper-canvas:not(.dv-light) .text-\[\#1F2421\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#3C423E\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#3B413D\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#4F5551\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#565C58\] {
-  color: #d8dce3;
+  color: #dfe3eb;
 }
 .studio-paper-canvas:not(.dv-light) .text-\[\#6D736E\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#787E7A\],
@@ -314,7 +362,7 @@ body {
 }
 .studio-paper-canvas:not(.dv-light) .text-\[\#1D4ED8\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#1E3A8A\] {
-  color: #93c5fd;
+  color: #dfc07a;
 }
 .studio-paper-canvas:not(.dv-light) .bg-\[\#EAE8E1\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#EAE8E1\]\/95,
@@ -331,14 +379,14 @@ body {
 .studio-paper-canvas:not(.dv-light) .bg-\[\#E3E1DA\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#E5E2DA\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#E9E7E0\] {
-  background-color: #191a1e;
+  background-color: #141519;
 }
 .studio-paper-canvas:not(.dv-light) .bg-\[\#DFDDD5\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#DFDDD5\]\/70,
 .studio-paper-canvas:not(.dv-light) .bg-\[\#D8D5CD\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#D2D0C8\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#D1CFC7\] {
-  background-color: #121316;
+  background-color: #0e0f12;
 }
 .studio-paper-canvas:not(.dv-light) .bg-white,
 .studio-paper-canvas:not(.dv-light) .bg-white\/95,
@@ -347,7 +395,7 @@ body {
 .studio-paper-canvas:not(.dv-light) .bg-white\/80,
 .studio-paper-canvas:not(.dv-light) .bg-white\/75,
 .studio-paper-canvas:not(.dv-light) .bg-white\/60 {
-  background-color: #24262d;
+  background-color: #1e2027;
 }
 .studio-paper-canvas:not(.dv-light) .border-\[\#CECBC2\],
 .studio-paper-canvas:not(.dv-light) .border-\[\#CFCBC2\],
@@ -360,10 +408,10 @@ body {
 .studio-paper-canvas:not(.dv-light) .border-\[\#DFDDD5\],
 .studio-paper-canvas:not(.dv-light) .border-\[\#E4E1D8\],
 .studio-paper-canvas:not(.dv-light) .border-\[\#B8B5AC\] {
-  border-color: #2a2d34;
+  border-color: #262832;
 }
 .studio-paper-canvas:not(.dv-light) .divide-\[\#D4D1C8\] > :not([hidden]) ~ :not([hidden]) {
-  border-color: #2a2d34;
+  border-color: #262832;
 }
 /* Suppress bright light-mode Tailwind rings across the entire dark studio */
 .studio-paper-canvas:not(.dv-light) .ring-\[\#D4D1C8\],
@@ -387,21 +435,41 @@ body {
 .studio-paper-canvas:not(.dv-light) .bg-\[\#DBEAFE\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#E0E7FF\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#E0F2FE\] {
-  background-color: #1f2228;
+  background-color: #1c1e24;
 }
 .studio-paper-canvas:not(.dv-light) .bg-\[\#FEF3C7\],
 .studio-paper-canvas:not(.dv-light) .bg-\[\#FFFBEB\] {
-  background-color: #2a2417;
-  color: #fcd34d;
+  background-color: #252015;
+  color: #e6c881;
 }
 .studio-paper-canvas:not(.dv-light) .border-\[\#BFDBFE\],
 .studio-paper-canvas:not(.dv-light) .border-\[\#93C5FD\] {
-  border-color: #4678ab;
+  border-color: rgba(200, 164, 93, 0.45);
 }
 .studio-paper-canvas:not(.dv-light) .text-\[\#78350F\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#92400E\],
 .studio-paper-canvas:not(.dv-light) .text-\[\#0C4A6E\] {
-  color: #f3d285;
+  color: #e6c881;
+}
+/* Harmonize residual coral-red studio buttons/borders inside the studio shell to discrete gold */
+.studio-paper-canvas:not(.dv-light) .border-\[\#df5343\],
+.studio-paper-canvas:not(.dv-light) .border-\[\#e04f3e\] {
+  border-color: #c8a45d;
+}
+.studio-paper-canvas:not(.dv-light) .text-\[\#df5343\],
+.studio-paper-canvas:not(.dv-light) .text-\[\#e04f3e\] {
+  color: #dfc07a;
+}
+.studio-paper-canvas:not(.dv-light) .bg-\[\#df5343\],
+.studio-paper-canvas:not(.dv-light) .bg-\[\#e04f3e\] {
+  background-color: #c8a45d;
+  color: #0e0e11;
+}
+.studio-paper-canvas:not(.dv-light) .bg-\[\#df5343\]\/15,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#df5343\]\/20,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#e04f3e\]\/15,
+.studio-paper-canvas:not(.dv-light) .bg-\[\#e04f3e\]\/20 {
+  background-color: rgba(200, 164, 93, 0.14);
 }
 
 /* Color-spectrum gradient slider tracks matching Luminar Color inspector */

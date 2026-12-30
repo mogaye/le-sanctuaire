@@ -64,7 +64,7 @@ function renderCategoryPreview(category: QuranTransitionCategory) {
   }
   if (category === 'zooms') {
     return (
-      <div className="relative w-full h-full flex items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,_#df5343_0%,_#4d2a34_52%,_#1a1f29_100%)]">
+      <div className="relative w-full h-full flex items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,_#c8a45d_0%,_#4d3b1e_52%,_#14161c_100%)]">
         <ZoomIn className="relative z-10 w-3.5 h-3.5 text-white/95" />
       </div>
     );
@@ -152,13 +152,13 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
   return (
     <div
       data-testid="studio-transitions-panel"
-      className="flex-1 min-h-0 flex flex-col bg-[#1e1f23] text-[#dfe3eb] overflow-hidden"
+      className="flex-1 min-h-0 flex flex-col bg-[#121317] text-[#e5e7eb] overflow-hidden"
     >
       {/* Active Cut Selector */}
-      <div className="shrink-0 px-3 py-2.5 border-b border-[#141518] bg-[#24252a] space-y-2">
+      <div className="shrink-0 px-3 py-2.5 border-b border-[#23252d] bg-[#14151a] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <ArrowLeftRight className="w-3.5 h-3.5 text-[#df5343] shrink-0" />
+            <ArrowLeftRight className="w-3.5 h-3.5 text-[#c8a45d] shrink-0" />
             <span className="text-[11px] font-semibold text-white truncate">
               Transition entre plans
             </span>
@@ -197,8 +197,8 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
                     }}
                     className={`h-6 px-2 rounded text-[10px] font-medium whitespace-nowrap shrink-0 cursor-pointer border transition-colors inline-flex items-center gap-1 ${
                       isActive
-                        ? 'bg-[#df5343]/20 border-[#df5343] text-white'
-                        : 'bg-[#1a1b20] border-[#30333d] text-[#a5acb9] hover:text-white hover:border-[#4b5160]'
+                        ? 'bg-[#c8a45d]/18 border-[#c8a45d] text-white'
+                        : 'bg-[#1a1b20] border-[#292c36] text-[#a5acb9] hover:text-white hover:border-[#4b5160]'
                     }`}
                   >
                     <span className="truncate max-w-[90px]">
@@ -209,7 +209,7 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
                       {entry.cut.toElement.label}
                     </span>
                     {hasTr && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#df5343] shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#c8a45d] shrink-0" />
                     )}
                   </button>
                 );
@@ -228,7 +228,7 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
                   step={0.1}
                   value={currentDurationSec}
                   onChange={(e) => handleChangeDuration(Number(e.target.value))}
-                  className="flex-1 min-w-[60px] accent-[#df5343] cursor-pointer"
+                  className="flex-1 min-w-[60px] accent-[#c8a45d] cursor-pointer"
                 />
                 <span className="font-mono tabular-nums text-white w-8 text-right shrink-0">
                   {currentDurationSec.toFixed(1)}s
@@ -263,7 +263,7 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
       </div>
 
       {/* Category Filter Tabs */}
-      <div className="shrink-0 px-2.5 py-2 border-b border-[#141518] bg-[#1b1c20] flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <div className="shrink-0 px-2.5 py-2 border-b border-[#23252d] bg-[#14151a] flex items-center gap-1 overflow-x-auto no-scrollbar">
         {QURAN_TRANSITION_CATEGORIES.map((cat) => {
           const active = activeCategory === cat.id;
           return (
@@ -273,8 +273,8 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
               onClick={() => setActiveCategory(cat.id)}
               className={`h-6 px-2.5 rounded text-[10px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#df5343] text-white'
-                  : 'bg-[#262830] text-[#a5acb9] hover:text-white hover:bg-[#30333e]'
+                  ? 'bg-[#c8a45d] text-[#0e0e11] font-semibold'
+                  : 'bg-[#1e2027] text-[#a5acb9] hover:text-white hover:bg-[#272a33]'
               }`}
             >
               {cat.label}
@@ -294,14 +294,14 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
             onClick={() => handleSelectPreset('none')}
             className={`group rounded-md overflow-hidden border text-left transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
               currentTransitionId === 'none'
-                ? 'border-[#df5343] ring-1 ring-[#df5343]/70 bg-[#2a2425]'
-                : 'border-[#2f323c] bg-[#24262d] hover:border-[#4b5161]'
+                ? 'border-[#c8a45d] ring-1 ring-[#c8a45d]/60 bg-[#211d15]'
+                : 'border-[#272a33] bg-[#17191f] hover:border-[#4b5161]'
             }`}
           >
-            <div className="relative h-12 bg-[#16171b] flex items-center justify-center">
+            <div className="relative h-12 bg-[#0f1014] flex items-center justify-center">
               <Square className="w-4 h-4 text-[#7c8393]" />
               {currentTransitionId === 'none' && activeEntry && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#df5343] text-white flex items-center justify-center">
+                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#c8a45d] text-[#0e0e11] flex items-center justify-center">
                   <Check className="w-2.5 h-2.5" />
                 </span>
               )}
@@ -325,14 +325,14 @@ export const StudioTransitionsPanel: React.FC<StudioTransitionsPanelProps> = ({
                 title={preset.description}
                 className={`group rounded-md overflow-hidden border text-left transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   isSelected
-                    ? 'border-[#df5343] ring-1 ring-[#df5343]/70 bg-[#2a2425]'
-                    : 'border-[#2f323c] bg-[#24262d] hover:border-[#4b5161]'
+                    ? 'border-[#c8a45d] ring-1 ring-[#c8a45d]/60 bg-[#211d15]'
+                    : 'border-[#272a33] bg-[#17191f] hover:border-[#4b5161]'
                 }`}
               >
                 <div className="relative h-12">
                   {renderCategoryPreview(preset.category)}
                   {isSelected && activeEntry && (
-                    <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#df5343] text-white flex items-center justify-center shadow">
+                    <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#c8a45d] text-[#0e0e11] flex items-center justify-center shadow">
                       <Check className="w-2.5 h-2.5" />
                     </span>
                   )}
