@@ -383,6 +383,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   const trackCanvasWidthPct = timelineZoom >= 1 ? timelineZoom * 100 : 100;
   const playheadPct = Math.max(0, Math.min(100, (simTimeSec / displayDur) * 100));
 
+  const universalTracksRef = useRef(universalTracks);
+  universalTracksRef.current = universalTracks;
+  const totalDurRef = useRef(totalDur);
+  totalDurRef.current = totalDur;
+  const displayDurRef = useRef(displayDur);
+  displayDurRef.current = displayDur;
+
   const rulerTicks = useMemo(() => {
     const count = Math.max(4, Math.min(24, Math.round(6 * Math.max(1, Math.min(4, timelineZoom)))));
     const list: Array<{ pct: number; label: string }> = [];
@@ -414,11 +421,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     const handlePointerMove = (ev: PointerEvent) => {
       const drag = dragStateRef.current;
       if (!drag) return;
+      const curTotalDur = totalDurRef.current;
+      const curDisplayDur = displayDurRef.current;
+      const curUniversalTracks = universalTracksRef.current;
       const dx = ev.clientX - drag.startClientX;
       if (Math.abs(dx) > 2) {
         drag.moved = true;
       }
-      const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * displayDur;
+      const deltaSec = (dx / Math.max(120, drag.containerWidthPx)) * curDisplayDur;
 
       if (drag.targetType === 'universal') {
         if (drag.mode === 'move') {
@@ -438,7 +448,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             }
           }
           const hoveredTrackObj = hoveredTrackId
-            ? universalTracks.find((t) => t.id === hoveredTrackId) ||
+            ? curUniversalTracks.find((t) => t.id === hoveredTrackId) ||
               (hoveredTrackId === BUILTIN_TRACK_V1_ID
                 ? { id: BUILTIN_TRACK_V1_ID, elements: [] }
                 : hoveredTrackId === BUILTIN_TRACK_A1_ID
@@ -525,13 +535,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       if (drag.targetType === 'text') {
         if (!onUpdateTextOverlay) return;
         if (drag.mode === 'move') {
-          const maxStart = Math.max(0, totalDur - drag.initialDurationSec);
+          const maxStart = Math.max(0, curTotalDur - drag.initialDurationSec);
           const nextStart = Math.max(0, Math.min(maxStart, drag.initialStartSec + deltaSec));
           onUpdateTextOverlay(drag.clipId, {
             startSec: Number(nextStart.toFixed(2)),
           });
         } else if (drag.mode === 'resize_right') {
-          const maxDur = Math.max(0.2, totalDur - drag.initialStartSec);
+          const maxDur = Math.max(0.2, curTotalDur - drag.initialStartSec);
           const nextDur = Math.max(0.2, Math.min(maxDur, drag.initialDurationSec + deltaSec));
           onUpdateTextOverlay(drag.clipId, {
             durationSec: Number(nextDur.toFixed(2)),
@@ -554,13 +564,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       if (drag.targetType === 'image') {
         if (!onUpdateImageOverlay) return;
         if (drag.mode === 'move') {
-          const maxStart = Math.max(0, totalDur - drag.initialDurationSec);
+          const maxStart = Math.max(0, curTotalDur - drag.initialDurationSec);
           const nextStart = Math.max(0, Math.min(maxStart, drag.initialStartSec + deltaSec));
           onUpdateImageOverlay(drag.clipId, {
             startSec: Number(nextStart.toFixed(2)),
           });
         } else if (drag.mode === 'resize_right') {
-          const maxDur = Math.max(0.2, totalDur - drag.initialStartSec);
+          const maxDur = Math.max(0.2, curTotalDur - drag.initialStartSec);
           const nextDur = Math.max(0.2, Math.min(maxDur, drag.initialDurationSec + deltaSec));
           onUpdateImageOverlay(drag.clipId, {
             durationSec: Number(nextDur.toFixed(2)),
@@ -581,13 +591,13 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       }
 
       if (drag.mode === 'move') {
-        const maxStart = Math.max(0, totalDur - drag.initialDurationSec);
+        const maxStart = Math.max(0, curTotalDur - drag.initialDurationSec);
         const nextStart = Math.max(0, Math.min(maxStart, drag.initialStartSec + deltaSec));
         onUpdateAudioClip(drag.trackId, drag.clipId, {
           startSec: Number(nextStart.toFixed(2)),
         });
       } else if (drag.mode === 'resize_right') {
-        const maxDur = Math.max(0.15, totalDur - drag.initialStartSec);
+        const maxDur = Math.max(0.15, curTotalDur - drag.initialStartSec);
         const nextDur = Math.max(0.15, Math.min(maxDur, drag.initialDurationSec + deltaSec));
         onUpdateAudioClip(drag.trackId, drag.clipId, {
           durationSec: Number(nextDur.toFixed(2)),
@@ -631,8 +641,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [
-    totalDur,
-    displayDur,
     onUpdateAudioClip,
     onUpdateImageOverlay,
     onUpdateTextOverlay,
@@ -641,7 +649,6 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     onMoveUniversalElementToTrack,
     onSelectUniversalElement,
     onSelectTargetTrack,
-    universalTracks,
   ]);
 
   const startClipDrag = (
@@ -728,14 +735,18 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     track: StudioUniversalTrack,
     element: TimelineTrackElement
   ) => {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     ev.stopPropagation();
-    if (track.locked) return;
+    if (ev.pointerType === 'mouse') {
+      ev.preventDefault();
+    }
     const containerW = tracksContainerRef.current?.getBoundingClientRect().width || 600;
     onSelectAudioClip(null);
     onSelectImageOverlay?.(null);
     onSelectTextOverlay?.(null);
     onSelectTargetTrack?.(track.id);
     onSelectUniversalElement?.({ trackId: track.id, elementId: element.id });
+    if (track.locked) return;
     dragStateRef.current = {
       targetType: 'universal',
       mode,
@@ -998,6 +1009,38 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   const v1RowHeightPx = 40;
   const a1RowHeightPx = 36;
 
+  const resolvedActiveUniversalInfo = useMemo(() => {
+    if (!activeUniversalInfo) return null;
+    if (activeUniversalInfo.track.id === BUILTIN_TRACK_V1_ID) {
+      const reflowed = v1Continuity.elements.find(
+        (e) => e.id === activeUniversalInfo.element.id
+      );
+      if (reflowed) {
+        return {
+          ...activeUniversalInfo,
+          element: reflowed,
+          orderedSiblings: v1Continuity.elements,
+        };
+      }
+    }
+    if (activeUniversalInfo.track.id === BUILTIN_TRACK_A1_ID) {
+      const reflowed = a1Continuity.elements.find(
+        (e) => e.id === activeUniversalInfo.element.id
+      );
+      if (reflowed) {
+        return {
+          ...activeUniversalInfo,
+          element: reflowed,
+          orderedSiblings: a1Continuity.elements,
+        };
+      }
+    }
+    return {
+      ...activeUniversalInfo,
+      orderedSiblings: activeUniversalInfo.track.elements || [],
+    };
+  }, [activeUniversalInfo, v1Continuity, a1Continuity]);
+
   const renderPoolDropIndicator = (trackId: string) => {
     if (!poolDragHover || poolDragHover.trackId !== trackId) return null;
     const leftPct = Math.max(0, Math.min(99.5, (poolDragHover.dropSec / displayDur) * 100));
@@ -1121,7 +1164,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
           top: `${topPx}px`,
           height: `${clipHeightPx}px`,
         }}
-        className={`group absolute ${
+        className={`group absolute touch-none ${
           isSeamlessA1Audio ? 'rounded-none' : 'rounded-[2px]'
         } border flex items-center overflow-hidden select-none transition-shadow ${
           track.locked ? 'cursor-not-allowed opacity-75' : 'cursor-grab active:cursor-grabbing'
@@ -1156,7 +1199,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         <div
           onPointerDown={(ev) => startUniversalElementDrag(ev, 'resize_left', track, element)}
           title="Ajuster le début"
-          className={`relative z-20 w-1.5 h-full shrink-0 cursor-ew-resize hover:bg-[#e04f3e]/90 ${
+          className={`relative z-20 w-2 h-full shrink-0 touch-none cursor-ew-resize hover:bg-[#e04f3e]/90 ${
             isSeamlessA1Audio ? 'bg-transparent group-hover:bg-black/25' : 'bg-black/30'
           }`}
         />
@@ -1244,7 +1287,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         <div
           onPointerDown={(ev) => startUniversalElementDrag(ev, 'resize_right', track, element)}
           title="Modifier la durée"
-          className={`relative z-20 w-1.5 h-full shrink-0 cursor-ew-resize hover:bg-[#e04f3e]/90 ${
+          className={`relative z-20 w-2 h-full shrink-0 touch-none cursor-ew-resize hover:bg-[#e04f3e]/90 ${
             isSeamlessA1Audio ? 'bg-transparent group-hover:bg-black/25' : 'bg-black/30'
           }`}
         />
@@ -2467,7 +2510,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                                 clip.startSec + clip.durationSec
                               ).toFixed(1)}s) • Glisser pour déplacer`}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`group absolute top-1 bottom-1 rounded-md border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none transition-shadow ${
+                              className={`group absolute top-1 bottom-1 touch-none rounded-md border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none transition-shadow ${
                                 isSelected
                                   ? 'ring-2 ring-[#1D4ED8] border-[#1D4ED8] shadow-md z-10'
                                   : 'border-black/15 hover:border-[#2563EB]'
@@ -2647,6 +2690,368 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             </div>
           </div>
 
+
+          {/* Selected Universal Element (Video / Image / Audio / Voice / SFX / Text) Compact Dark Inspector Bar */}
+          {resolvedActiveUniversalInfo && (() => {
+            const { track, element, orderedSiblings } = resolvedActiveUniversalInfo;
+            const meta = TIMELINE_ELEMENT_KIND_META[element.kind];
+            const isBuiltin = isBuiltinTrackId(track.id);
+            const isAudioEl = isAudioTimelineElementKind(element.kind);
+            const isVisualEl = isVisualTimelineElementKind(element.kind) && element.kind !== 'text';
+            const isTextEl = element.kind === 'text';
+            const sibIdx = orderedSiblings.findIndex((e) => e.id === element.id);
+            const compatibleTracks = universalTracks.filter(
+              (t) => t.id !== track.id && canAddKindToTrack(t, element.kind)
+            );
+            const updateEl = (patch: Partial<TimelineTrackElement>) => {
+              onUpdateUniversalElement?.(track.id, element.id, patch);
+            };
+            const reorderSibling = (dir: -1 | 1) => {
+              const targetIdx = sibIdx + dir;
+              if (targetIdx < 0 || targetIdx >= orderedSiblings.length) return;
+              const neighbor = orderedSiblings[targetIdx];
+              const targetCenter =
+                dir < 0
+                  ? Math.max(0, neighbor.startSec + 0.01)
+                  : neighbor.startSec + neighbor.durationSec + 0.01;
+              onReorderBuiltinElement?.(track.id, element.id, targetCenter);
+            };
+            return (
+              <div
+                data-testid="studio-selected-universal-inspector"
+                className="px-3 py-1.5 border-t border-[#2d3039] bg-[#212329] text-[#dce1ea] space-y-1.5 text-[10.5px]"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0 max-w-[180px]">
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${meta.badgeBgClass} text-white font-mono font-bold text-[8.5px] shrink-0`}
+                    >
+                      {meta.shortLabel}
+                    </span>
+                    <span className="font-semibold text-white truncate" title={element.label}>
+                      {element.label}
+                    </span>
+                  </div>
+
+                  {isTextEl && onUpdateUniversalElement && (
+                    <input
+                      type="text"
+                      aria-label="Texte de l'élément"
+                      value={element.text || ''}
+                      onChange={(ev) => updateEl({ text: ev.target.value, label: ev.target.value || 'Texte' })}
+                      placeholder="Votre texte..."
+                      className="h-6 px-2 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] text-white min-w-[130px] max-w-[210px] flex-1 outline-none focus:border-[#e04f3e]"
+                    />
+                  )}
+
+                  {!isBuiltin ? (
+                    <>
+                      <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                        <span>Début</span>
+                        <input
+                          type="number"
+                          data-testid="studio-universal-start-input"
+                          step={0.1}
+                          min={0}
+                          value={Number(element.startSec.toFixed(2))}
+                          onChange={(ev) => {
+                            const val = Number(ev.target.value);
+                            if (!Number.isFinite(val)) return;
+                            updateEl({ startSec: Number(Math.max(0, val).toFixed(2)) });
+                          }}
+                          className="w-14 h-6 px-1 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] font-mono tabular-nums text-white outline-none focus:border-[#e04f3e]"
+                        />
+                        <span className="text-[9px] text-[#7c8494]">s</span>
+                      </label>
+                      <button
+                        type="button"
+                        title="Placer le début au curseur de lecture"
+                        onClick={() => updateEl({ startSec: Number(Math.max(0, simTimeSec).toFixed(2)) })}
+                        className="h-6 px-2 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[9.5px] font-semibold text-[#e5e9f2] cursor-pointer"
+                      >
+                        Caler ici
+                      </button>
+                    </>
+                  ) : (
+                    orderedSiblings.length > 1 && onReorderBuiltinElement && (
+                      <div className="inline-flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={sibIdx <= 0}
+                          title="Déplacer avant"
+                          onClick={() => reorderSibling(-1)}
+                          className="h-6 w-6 rounded bg-[#2b2f39] hover:bg-[#373d4a] disabled:opacity-35 border border-[#3d4352] text-white text-[11px] font-bold flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          ←
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sibIdx < 0 || sibIdx >= orderedSiblings.length - 1}
+                          title="Déplacer après"
+                          onClick={() => reorderSibling(1)}
+                          className="h-6 w-6 rounded bg-[#2b2f39] hover:bg-[#373d4a] disabled:opacity-35 border border-[#3d4352] text-white text-[11px] font-bold flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          →
+                        </button>
+                      </div>
+                    )
+                  )}
+
+                  <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                    <span>Durée</span>
+                    <input
+                      type="number"
+                      data-testid="studio-universal-duration-input"
+                      step={0.1}
+                      min={0.15}
+                      value={Number(element.durationSec.toFixed(2))}
+                      onChange={(ev) => {
+                        const val = Number(ev.target.value);
+                        if (!Number.isFinite(val)) return;
+                        updateEl({ durationSec: Number(Math.max(0.15, val).toFixed(2)) });
+                      }}
+                      className="w-14 h-6 px-1 rounded bg-[#14161a] border border-[#353a46] text-[10.5px] font-mono tabular-nums text-white outline-none focus:border-[#e04f3e]"
+                    />
+                    <span className="text-[9px] text-[#7c8494]">s</span>
+                  </label>
+
+                  <span className="hidden sm:inline text-[9.5px] font-mono tabular-nums text-[#7f8797]">
+                    {element.startSec.toFixed(1)}s → {(element.startSec + element.durationSec).toFixed(1)}s
+                  </span>
+
+                  {isAudioEl && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        title={element.muted ? 'Réactiver le son' : 'Couper ce clip'}
+                        onClick={() => updateEl({ muted: !element.muted })}
+                        className={`w-6 h-6 rounded border flex items-center justify-center cursor-pointer ${
+                          element.muted
+                            ? 'bg-[#3f2023] border-[#ef4444]/60 text-[#fca5a5]'
+                            : 'bg-[#2b2f39] border-[#3d4352] text-[#9be7ad]'
+                        }`}
+                      >
+                        {element.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                      </button>
+                      <input
+                        type="range"
+                        aria-label="Volume de l'élément"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={element.muted ? 0 : element.volumePct}
+                        onChange={(ev) => {
+                          const v = Number(ev.target.value);
+                          updateEl({ volumePct: v, muted: v === 0 });
+                        }}
+                        className="w-16 accent-[#4fd16e] cursor-pointer"
+                      />
+                      <span className="font-mono text-[9.5px] tabular-nums w-7 text-right text-[#d8dce3]">
+                        {element.muted ? '0%' : `${Math.round(element.volumePct)}%`}
+                      </span>
+                    </div>
+                  )}
+
+                  {isVisualEl && (
+                    <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                      <span>Taille</span>
+                      <input
+                        type="range"
+                        aria-label="Taille de l'élément"
+                        min={10}
+                        max={100}
+                        step={1}
+                        value={element.widthPct}
+                        onChange={(ev) => updateEl({ widthPct: Number(ev.target.value) })}
+                        className="w-14 accent-[#e04f3e] cursor-pointer"
+                      />
+                      <span className="font-mono text-[9.5px] tabular-nums w-7 text-right text-[#d8dce3]">
+                        {Math.round(element.widthPct)}%
+                      </span>
+                    </label>
+                  )}
+
+                  {compatibleTracks.length > 0 && onMoveUniversalElementToTrack && (
+                    <select
+                      aria-label="Déplacer vers une autre piste"
+                      value={track.id}
+                      onChange={(ev) => {
+                        const destId = ev.target.value;
+                        if (destId === track.id) return;
+                        onMoveUniversalElementToTrack(track.id, destId, element.id, element.startSec);
+                        onSelectUniversalElement?.({ trackId: destId, elementId: element.id });
+                        onSelectTargetTrack?.(destId);
+                      }}
+                      className="h-6 px-1.5 rounded bg-[#14161a] border border-[#353a46] text-[9.5px] text-[#d8dce3] cursor-pointer max-w-[118px]"
+                    >
+                      <option value={track.id}>{track.name}</option>
+                      {compatibleTracks.map((ct) => (
+                        <option key={ct.id} value={ct.id}>
+                          → {ct.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <div className="flex items-center gap-1 ml-auto">
+                    {onSplitUniversalElement &&
+                      simTimeSec > element.startSec + 0.15 &&
+                      simTimeSec < element.startSec + element.durationSec - 0.15 && (
+                        <button
+                          type="button"
+                          title="Scinder au curseur (S)"
+                          onClick={() => onSplitUniversalElement(track.id, element.id, simTimeSec)}
+                          className="h-6 px-2 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[9.5px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Scissors className="w-3 h-3 text-[#e04f3e]" />
+                          <span>Scinder</span>
+                        </button>
+                      )}
+                    {onDuplicateUniversalElement && (
+                      <button
+                        type="button"
+                        title="Dupliquer"
+                        onClick={() => onDuplicateUniversalElement(track.id, element.id)}
+                        className="w-6 h-6 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[#d8dce3] flex items-center justify-center cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    )}
+                    {onRemoveUniversalElement && (
+                      <button
+                        type="button"
+                        data-testid="studio-universal-delete-btn"
+                        title="Supprimer (Suppr)"
+                        onClick={() => onRemoveUniversalElement(track.id, element.id)}
+                        className="w-6 h-6 rounded bg-[#3f2023] hover:bg-[#7f1d1d] border border-[#ef4444]/40 text-[#fca5a5] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                    {(isVisualEl || isTextEl) && (
+                      <button
+                        type="button"
+                        aria-expanded={showAdvancedInspector}
+                        onClick={() => setShowAdvancedInspector((v) => !v)}
+                        className={`h-6 px-2 rounded border text-[9.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          showAdvancedInspector
+                            ? 'bg-[#e04f3e] border-[#e04f3e] text-white'
+                            : 'bg-[#2b2f39] hover:bg-[#373d4a] border-[#3d4352] text-[#d8dce3]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                        <span>{showAdvancedInspector ? 'Moins' : '+ Réglages'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Fermer les réglages de l'élément"
+                      onClick={() => onSelectUniversalElement?.(null)}
+                      className="w-6 h-6 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[#9ca3af] hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {showAdvancedInspector && (isVisualEl || isTextEl) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#2f333e]">
+                    {isVisualEl && (
+                      <>
+                        <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                          <span>X</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={element.xPct}
+                            onChange={(ev) => updateEl({ xPct: Number(ev.target.value) })}
+                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                          />
+                          <span className="font-mono text-[9px] w-7 text-right tabular-nums text-[#d8dce3]">
+                            {Math.round(element.xPct)}%
+                          </span>
+                        </label>
+                        <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                          <span>Y</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={element.yPct}
+                            onChange={(ev) => updateEl({ yPct: Number(ev.target.value) })}
+                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                          />
+                          <span className="font-mono text-[9px] w-7 text-right tabular-nums text-[#d8dce3]">
+                            {Math.round(element.yPct)}%
+                          </span>
+                        </label>
+                        <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                          <span>Opacité</span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={100}
+                            step={5}
+                            value={element.opacityPct}
+                            onChange={(ev) => updateEl({ opacityPct: Number(ev.target.value) })}
+                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                          />
+                          <span className="font-mono text-[9px] w-8 text-right tabular-nums text-[#d8dce3]">
+                            {Math.round(element.opacityPct)}%
+                          </span>
+                        </label>
+                        <select
+                          aria-label="Mode d'ajustement"
+                          value={element.fitMode}
+                          onChange={(ev) =>
+                            updateEl({ fitMode: ev.target.value as StudioImageOverlayFitMode })
+                          }
+                          className="h-6 px-1.5 rounded bg-[#14161a] border border-[#353a46] text-[9.5px] text-[#d8dce3] cursor-pointer"
+                        >
+                          <option value="cover">Remplir cadre</option>
+                          <option value="contain">Image entière</option>
+                        </select>
+                      </>
+                    )}
+                    {isTextEl && (
+                      <>
+                        <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                          <span>Taille</span>
+                          <input
+                            type="range"
+                            min={18}
+                            max={96}
+                            step={2}
+                            value={element.fontSizePx || 44}
+                            onChange={(ev) => updateEl({ fontSizePx: Number(ev.target.value) })}
+                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                          />
+                          <span className="font-mono text-[9px] w-7 text-right tabular-nums text-[#d8dce3]">
+                            {element.fontSizePx || 44}
+                          </span>
+                        </label>
+                        <label className="inline-flex items-center gap-1 text-[#aeb5c3]">
+                          <span>Y</span>
+                          <input
+                            type="range"
+                            min={5}
+                            max={95}
+                            step={1}
+                            value={element.yPct}
+                            onChange={(ev) => updateEl({ yPct: Number(ev.target.value) })}
+                            className="w-14 accent-[#e04f3e] cursor-pointer"
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Selected Audio Clip Compact Editor Bar */}
           {activeClipInfo && (
