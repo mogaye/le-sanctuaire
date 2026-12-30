@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Bell,
   Check,
   ChevronDown,
@@ -83,12 +84,18 @@ import {
   TIMELINE_ELEMENT_KIND_META,
   type TimelineElementKind,
   type TimelineTrackElement,
+  canAddKindToTrack,
   computeTrackKindSummary,
+  findAdjacentVisualCuts,
+  getElementTrackCategory,
+  getTrackCategory,
+  getTrackCategoryLabel,
   isAudioTimelineElementKind,
   isVisualTimelineElementKind,
   packElementsIntoSubLanes,
   reflowBuiltinContinuityElements,
 } from '../../utils/studioTimelineTracks';
+import { getQuranTransitionLabel } from '../../utils/quranImageTransitions';
 import {
   TimelineAudioWaveformStrip,
   TimelineMediaFilmstripStrip,
@@ -234,6 +241,17 @@ interface StudioBottomTimelineDockProps {
     item: StudioDraggedPoolItem,
     startSec: number
   ) => void;
+  onSmartDropPoolItem?: (
+    item: StudioDraggedPoolItem,
+    startSec: number
+  ) => void;
+  onReorderBuiltinElement?: (
+    trackId: string,
+    elementId: string,
+    targetCenterSec: number
+  ) => void;
+  selectedVisualCut?: { trackId: string; fromElementId: string } | null;
+  onSelectVisualCut?: (ref: { trackId: string; fromElementId: string }) => void;
 }
 
 interface ClipDragState {
@@ -327,6 +345,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   activeBgSlideshowUrls,
   activeBgColor,
   onDropPoolItemOnTrack,
+  onSmartDropPoolItem,
+  onReorderBuiltinElement,
+  selectedVisualCut = null,
+  onSelectVisualCut,
 }) => {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
@@ -341,6 +363,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [editingTrackName, setEditingTrackName] = useState<string>('');
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
+  const [smartDropActive, setSmartDropActive] = useState<{
+    dropSec: number;
+    hint: string;
+  } | null>(null);
   const [poolDragHover, setPoolDragHover] = useState<{
     trackId: string;
     dropSec: number;
@@ -411,12 +437,30 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               }
             }
           }
+          const hoveredTrackObj = hoveredTrackId
+            ? universalTracks.find((t) => t.id === hoveredTrackId) ||
+              (hoveredTrackId === BUILTIN_TRACK_V1_ID
+                ? { id: BUILTIN_TRACK_V1_ID, elements: [] }
+                : hoveredTrackId === BUILTIN_TRACK_A1_ID
+                ? { id: BUILTIN_TRACK_A1_ID, elements: [] }
+                : null)
+            : null;
+          const canMoveToHoveredTrack =
+            !hoveredTrackId ||
+            hoveredTrackId === drag.currentTrackId ||
+            !drag.elementKind ||
+            canAddKindToTrack(hoveredTrackObj, drag.elementKind);
           setDragOverTrackId(
-            hoveredTrackId && hoveredTrackId !== drag.currentTrackId ? hoveredTrackId : null
+            hoveredTrackId &&
+              hoveredTrackId !== drag.currentTrackId &&
+              canMoveToHoveredTrack
+              ? hoveredTrackId
+              : null
           );
           if (
             hoveredTrackId &&
             hoveredTrackId !== drag.currentTrackId &&
+            canMoveToHoveredTrack &&
             onMoveUniversalElementToTrack
           ) {
             onMoveUniversalElementToTrack(
@@ -433,13 +477,18 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             });
             onSelectTargetTrack?.(hoveredTrackId);
           } else if (isBuiltinTrackId(drag.currentTrackId)) {
-            const meta =
-              drag.currentTrackId === BUILTIN_TRACK_V1_ID ? v1Continuity : a1Continuity;
-            const midpoint = meta.beforeTotalSec + effectiveBaseDur / 2;
-            const nextSlot: 'before' | 'after' = nextStart < midpoint ? 'before' : 'after';
-            onUpdateUniversalElement?.(drag.currentTrackId, drag.clipId, {
-              continuitySlot: nextSlot,
-            });
+            if (onReorderBuiltinElement) {
+              const targetCenterSec = nextStart + drag.initialDurationSec / 2;
+              onReorderBuiltinElement(drag.currentTrackId, drag.clipId, targetCenterSec);
+            } else {
+              const meta =
+                drag.currentTrackId === BUILTIN_TRACK_V1_ID ? v1Continuity : a1Continuity;
+              const midpoint = meta.beforeTotalSec + effectiveBaseDur / 2;
+              const nextSlot: 'before' | 'after' = nextStart < midpoint ? 'before' : 'after';
+              onUpdateUniversalElement?.(drag.currentTrackId, drag.clipId, {
+                continuitySlot: nextSlot,
+              });
+            }
           } else {
             onUpdateUniversalElement?.(drag.currentTrackId, drag.clipId, {
               startSec: Number(nextStart.toFixed(2)),
@@ -588,9 +637,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     onUpdateImageOverlay,
     onUpdateTextOverlay,
     onUpdateUniversalElement,
+    onReorderBuiltinElement,
     onMoveUniversalElementToTrack,
     onSelectUniversalElement,
     onSelectTargetTrack,
+    universalTracks,
   ]);
 
   const startClipDrag = (
@@ -720,6 +771,17 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     return Number((ratio * displayDur).toFixed(2));
   };
 
+  const mapPoolItemToElementKind = (
+    item: StudioDraggedPoolItem | null
+  ): TimelineElementKind | null => {
+    if (!item) return null;
+    if (item.kind === 'video') return 'video';
+    if (item.kind === 'image' || item.kind === 'overlay' || item.kind === 'logo') return 'image';
+    if (item.kind === 'audio') return 'voice';
+    if (item.kind === 'subtitle') return 'text';
+    return null;
+  };
+
   const makePoolDropHandlers = (
     trackId: string,
     trackKind: 'v1' | 'a1' | 'extra_audio' | 'universal'
@@ -728,34 +790,76 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       const dragged = getActiveDraggedPoolItem();
       const hasCustomMime = ev.dataTransfer?.types?.includes('application/x-sanctuaire-timeline-item');
       if (!dragged && !hasCustomMime) return;
-      const allowed = canDropPoolItemOnTrack(dragged, trackKind);
+      const mappedKind = mapPoolItemToElementKind(dragged);
+      const targetUniversalTrack =
+        trackKind === 'universal'
+          ? universalTracks.find((t) => t.id === trackId) || null
+          : null;
+      const allowed =
+        trackKind === 'universal'
+          ? !mappedKind || canAddKindToTrack(targetUniversalTrack, mappedKind)
+          : canDropPoolItemOnTrack(dragged, trackKind);
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.dataTransfer) {
-        ev.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+        ev.dataTransfer.dropEffect = allowed || Boolean(onSmartDropPoolItem) ? 'copy' : 'none';
       }
       const rawDropSec = computeDropSecFromClientX(ev.clientX);
       let dropSec = rawDropSec;
       let hint = `${formatTimeMMSS(rawDropSec)}`;
       if (!allowed) {
-        hint = trackKind === 'v1' ? 'Vidéo/Image uniquement' : 'Audio uniquement';
+        if (onSmartDropPoolItem && dragged) {
+          const autoHint =
+            dragged.kind === 'audio'
+              ? '+ Piste Audio'
+              : dragged.kind === 'subtitle'
+              ? '+ Piste Textes'
+              : '→ Piste Médias';
+          setPoolDragHover({
+            trackId,
+            dropSec: rawDropSec,
+            allowed: false,
+            hint: autoHint,
+          });
+          return;
+        }
+        const trackCat =
+          trackKind === 'v1'
+            ? 'media'
+            : trackKind === 'a1' || trackKind === 'extra_audio'
+            ? 'audio'
+            : getTrackCategory(targetUniversalTrack);
+        hint = `${getTrackCategoryLabel(trackCat)} uniquement`;
       } else if (trackKind === 'v1') {
-        const midpoint = v1Continuity.beforeTotalSec + effectiveBaseDur / 2;
-        if (rawDropSec < midpoint) {
-          dropSec = 0;
-          hint = 'Avant';
+        if (effectiveBaseDur <= 0.05) {
+          hint = 'Ajouter à V1 Médias';
         } else {
-          dropSec = v1Continuity.totalSec;
-          hint = 'Après';
+          const midpoint = v1Continuity.beforeTotalSec + effectiveBaseDur / 2;
+          if (rawDropSec < midpoint) {
+            dropSec = 0;
+            hint = 'Avant';
+          } else {
+            dropSec = v1Continuity.totalSec;
+            hint = 'Après';
+          }
         }
       } else if (trackKind === 'a1') {
-        const midpoint = a1Continuity.beforeTotalSec + effectiveBaseDur / 2;
-        if (rawDropSec < midpoint) {
-          dropSec = 0;
-          hint = 'Avant';
+        if (effectiveBaseDur <= 0.05) {
+          hint = '+ Piste Audio';
         } else {
-          dropSec = a1Continuity.totalSec;
-          hint = 'Après';
+          const midpoint = a1Continuity.beforeTotalSec + effectiveBaseDur / 2;
+          if (rawDropSec < midpoint) {
+            dropSec = 0;
+            hint = 'Avant';
+          } else {
+            dropSec = a1Continuity.totalSec;
+            hint = 'Après';
+          }
+        }
+      } else if (trackKind === 'universal' && dragged && targetUniversalTrack) {
+        const trackCat = getTrackCategory(targetUniversalTrack);
+        if (trackCat === 'empty' && mappedKind) {
+          hint = `Créer piste ${getTrackCategoryLabel(getElementTrackCategory(mappedKind))}`;
         }
       }
       setPoolDragHover({ trackId, dropSec, allowed, hint });
@@ -768,16 +872,32 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
       const item = readDraggedPoolItemFromDataTransfer(ev.dataTransfer);
       setActiveDraggedPoolItem(null);
       setPoolDragHover(null);
+      setSmartDropActive(null);
       if (!item) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (!canDropPoolItemOnTrack(item, trackKind)) return;
       const rawDropSec = computeDropSecFromClientX(ev.clientX);
+      const mappedKind = mapPoolItemToElementKind(item);
+      const targetUniversalTrack =
+        trackKind === 'universal'
+          ? universalTracks.find((t) => t.id === trackId) || null
+          : null;
+      const allowed =
+        trackKind === 'universal'
+          ? !mappedKind || canAddKindToTrack(targetUniversalTrack, mappedKind)
+          : canDropPoolItemOnTrack(item, trackKind);
+      if (!allowed) {
+        // Strict separation: incompatible drops never mix types; auto-route to a matching track instead.
+        if (onSmartDropPoolItem) {
+          onSmartDropPoolItem(item, rawDropSec);
+        }
+        return;
+      }
       let targetStartSec = rawDropSec;
-      if (trackKind === 'v1') {
+      if (trackKind === 'v1' && effectiveBaseDur > 0.05) {
         const midpoint = v1Continuity.beforeTotalSec + effectiveBaseDur / 2;
         targetStartSec = rawDropSec < midpoint ? 0 : v1Continuity.totalSec;
-      } else if (trackKind === 'a1') {
+      } else if (trackKind === 'a1' && effectiveBaseDur > 0.05) {
         const midpoint = a1Continuity.beforeTotalSec + effectiveBaseDur / 2;
         targetStartSec = rawDropSec < midpoint ? 0 : a1Continuity.totalSec;
       }
@@ -849,12 +969,21 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   }, [universalTracks]);
 
   const effectiveBaseDur = useMemo(() => {
-    if (typeof baseDurationSec === 'number' && Number.isFinite(baseDurationSec) && baseDurationSec > 0.1) {
-      return baseDurationSec;
+    if (typeof baseDurationSec === 'number' && Number.isFinite(baseDurationSec)) {
+      return baseDurationSec > 0.05 ? baseDurationSec : 0;
     }
     const maxSegEnd = timeline.segments.reduce((m, s) => Math.max(m, s.endSec), 0);
-    return Math.max(0.5, maxSegEnd || totalDur);
-  }, [baseDurationSec, timeline.segments, totalDur]);
+    return maxSegEnd > 0.05 ? maxSegEnd : 0;
+  }, [baseDurationSec, timeline.segments]);
+
+  const hasAnyBaseAudio = timeline.segments.length > 0;
+  const hasAnyV1 =
+    timeline.segments.length > 0 || (v1BuiltinTrack?.elements.length || 0) > 0;
+  const isBlankProject =
+    !hasAnyV1 &&
+    (a1BuiltinTrack?.elements.length || 0) === 0 &&
+    customUniversalTracks.length === 0 &&
+    extraAudioTracks.length === 0;
 
   const v1Continuity = useMemo(
     () => reflowBuiltinContinuityElements(v1BuiltinTrack?.elements || [], effectiveBaseDur),
@@ -889,6 +1018,50 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
         </span>
       </div>
     );
+  };
+
+  const renderVisualCutTransitionButtons = (
+    trackId: string,
+    elements: TimelineTrackElement[],
+    topPx = 11
+  ) => {
+    const cuts = findAdjacentVisualCuts(elements);
+    if (cuts.length === 0) return null;
+    return cuts.map((cut) => {
+      const leftPct = Math.max(1, Math.min(99, (cut.cutSec / displayDur) * 100));
+      const isSelected =
+        selectedVisualCut?.trackId === trackId &&
+        selectedVisualCut?.fromElementId === cut.fromElement.id;
+      const hasTransition = cut.transitionId !== 'none';
+      const label =
+        cut.transitionId !== 'none'
+          ? `${getQuranTransitionLabel(cut.transitionId)} (${cut.durationSec.toFixed(1)}s)`
+          : 'Ajouter une transition';
+      return (
+        <button
+          key={`cut-${trackId}-${cut.fromElement.id}`}
+          type="button"
+          data-testid={`studio-cut-transition-btn-${cut.fromElement.id}`}
+          title={`${label} — cliquer pour ouvrir les transitions`}
+          aria-label={label}
+          onPointerDown={(ev) => ev.stopPropagation()}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onSelectVisualCut?.({ trackId, fromElementId: cut.fromElement.id });
+          }}
+          style={{ left: `${leftPct}%`, top: `${topPx}px` }}
+          className={`absolute -translate-x-1/2 z-30 w-[18px] h-[18px] rounded-[4px] flex items-center justify-center border shadow-md cursor-pointer transition-transform hover:scale-110 ${
+            isSelected
+              ? 'bg-[#df5343] border-white text-white scale-110'
+              : hasTransition
+              ? 'bg-[#df5343] border-[#ffd4cd] text-white'
+              : 'bg-[#202229]/95 border-[#8f97a8] text-[#e5e9f2] hover:bg-[#df5343] hover:border-white hover:text-white'
+          }`}
+        >
+          <ArrowLeftRight className="w-2.5 h-2.5" />
+        </button>
+      );
+    });
   };
 
   const renderUniversalElementClip = (
@@ -1470,27 +1643,31 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
               )}
 
-              <div
-                style={{ height: `${v1RowHeightPx}px` }}
-                className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
-              >
-                <span className="truncate text-[#d3e4f5]">V1 Scènes</span>
-                <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
-                  {timeline.segments.length + (v1BuiltinTrack?.elements.length || 0)}
-                </span>
-              </div>
-
-              <div
-                style={{ height: `${a1RowHeightPx}px` }}
-                className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
-              >
-                <span className="truncate text-[#9be7ad]">A1 Audio principal</span>
-                {a1BuiltinTrack && a1BuiltinTrack.elements.length > 0 && (
+              {hasAnyV1 && (
+                <div
+                  style={{ height: `${v1RowHeightPx}px` }}
+                  className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
+                >
+                  <span className="truncate text-[#d3e4f5]">V1 Médias</span>
                   <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
-                    {1 + a1BuiltinTrack.elements.length}
+                    {timeline.segments.length + (v1BuiltinTrack?.elements.length || 0)}
                   </span>
-                )}
-              </div>
+                </div>
+              )}
+
+              {(hasAnyBaseAudio || (a1BuiltinTrack && a1BuiltinTrack.elements.length > 0)) && (
+                <div
+                  style={{ height: `${a1RowHeightPx}px` }}
+                  className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
+                >
+                  <span className="truncate text-[#9be7ad]">A1 Audio principal</span>
+                  {a1BuiltinTrack && a1BuiltinTrack.elements.length > 0 && (
+                    <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
+                      {(hasAnyBaseAudio ? 1 : 0) + a1BuiltinTrack.elements.length}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {extraAudioTracks.map((track, idx) => (
                 <div
@@ -1623,7 +1800,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         <button
                           type="button"
                           data-testid={`studio-universal-track-add-btn-${track.id}`}
-                          title="Ajouter un élément (Vidéo, Image, Musique, Voix, Effet sonore, Texte)"
+                          title={
+                            getTrackCategory(track) === 'empty'
+                              ? 'Ajouter un élément sur cette piste'
+                              : `Ajouter (${getTrackCategoryLabel(getTrackCategory(track))})`
+                          }
                           onClick={(e) => {
                             if (isAddOpen) {
                               setOpenAddElementMenuAnchor(null);
@@ -1736,7 +1917,55 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 ref={tracksContainerRef}
                 data-testid="studio-timeline-tracks"
                 onClick={(e) => seekFromClientX(e.clientX)}
-                className="relative cursor-pointer select-none"
+                onDragOver={(ev) => {
+                  const dragged = getActiveDraggedPoolItem();
+                  const hasCustomMime = ev.dataTransfer?.types?.includes(
+                    'application/x-sanctuaire-timeline-item'
+                  );
+                  if (!dragged && !hasCustomMime) return;
+                  ev.preventDefault();
+                  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+                  const dropSec = computeDropSecFromClientX(ev.clientX);
+                  const hint =
+                    dragged?.kind === 'audio'
+                      ? '+ Piste Audio'
+                      : dragged?.kind === 'subtitle'
+                      ? '+ Piste Textes'
+                      : dragged?.kind === 'image' ||
+                        dragged?.kind === 'video' ||
+                        dragged?.kind === 'overlay' ||
+                        dragged?.kind === 'logo'
+                      ? hasAnyV1
+                        ? '→ Piste Médias'
+                        : '+ Piste Médias'
+                      : 'Déposer sur la timeline';
+                  setSmartDropActive({ dropSec, hint });
+                }}
+                onDragLeave={(ev) => {
+                  if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return;
+                  setSmartDropActive(null);
+                }}
+                onDrop={(ev) => {
+                  const item = readDraggedPoolItemFromDataTransfer(ev.dataTransfer);
+                  setActiveDraggedPoolItem(null);
+                  setPoolDragHover(null);
+                  setSmartDropActive(null);
+                  if (!item) return;
+                  ev.preventDefault();
+                  const dropSec = computeDropSecFromClientX(ev.clientX);
+                  if (onSmartDropPoolItem) {
+                    onSmartDropPoolItem(item, dropSec);
+                  } else {
+                    onDropPoolItemOnTrack?.(
+                      item.kind === 'audio' ? BUILTIN_TRACK_A1_ID : BUILTIN_TRACK_V1_ID,
+                      item,
+                      dropSec
+                    );
+                  }
+                }}
+                className={`relative cursor-pointer select-none min-h-[96px] ${
+                  smartDropActive && !poolDragHover ? 'ring-1 ring-inset ring-[#e04f3e]/60' : ''
+                }`}
                 style={{ width: `${trackCanvasWidthPct}%`, minWidth: '100%' }}
               >
                 {/* Ruler Row */}
@@ -2030,7 +2259,8 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 </div>
                 )}
 
-                {/* Track V1: Scenes / Verses + unlimited dropped Videos & Images */}
+                {/* Track V1: Scenes / Verses + contiguous Videos & Images (hidden when blank project has no visual media) */}
+                {hasAnyV1 && (
                 <div
                   data-testid="studio-v1-scenes-lane"
                   data-universal-track-id={BUILTIN_TRACK_V1_ID}
@@ -2099,10 +2329,18 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     v1Continuity.elements.map((element) =>
                       renderUniversalElementClip(v1BuiltinTrack, element, 0)
                     )}
+                  {v1BuiltinTrack &&
+                    renderVisualCutTransitionButtons(
+                      BUILTIN_TRACK_V1_ID,
+                      v1Continuity.elements,
+                      11
+                    )}
                   {renderPoolDropIndicator(BUILTIN_TRACK_V1_ID)}
                 </div>
+                )}
 
-                {/* Track A1: Main Audio Waveform + contiguous Before/After Audio clips */}
+                {/* Track A1: Main Audio Waveform + contiguous Before/After Audio clips (hidden when blank project has no base audio) */}
+                {(hasAnyBaseAudio || (a1BuiltinTrack && a1BuiltinTrack.elements.length > 0)) && (
                 <div
                   data-testid="studio-a1-audio-lane"
                   data-universal-track-id={BUILTIN_TRACK_A1_ID}
@@ -2118,6 +2356,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       : 'bg-[#131917]'
                   }`}
                 >
+                  {hasAnyBaseAudio && (
                   <div
                     className="h-full flex items-center px-0.5 gap-[1.5px]"
                     style={{
@@ -2146,12 +2385,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       );
                     })}
                   </div>
+                  )}
                   {a1BuiltinTrack &&
                     a1Continuity.elements.map((element) =>
                       renderUniversalElementClip(a1BuiltinTrack, element, 0)
                     )}
                   {renderPoolDropIndicator(BUILTIN_TRACK_A1_ID)}
                 </div>
+                )}
 
                 {/* Extra Unlimited Multi-Clip Audio Tracks (A2, A3, A4, ...) */}
                 {extraAudioTracks.map((track) => {
@@ -2319,7 +2560,11 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                       onClick={() => onSelectTargetTrack?.(track.id)}
                       style={{ height: `${rowHeightPx}px` }}
                       className={`relative border-b border-[#252830] transition-colors ${
-                        isPoolHover || isDragOver
+                        isPoolHover
+                          ? poolDragHover?.allowed
+                            ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
+                            : 'bg-[#2b2416] ring-2 ring-inset ring-[#f59e0b]'
+                          : isDragOver
                           ? 'bg-[#2a2220] ring-2 ring-inset ring-[#e04f3e]'
                           : isTarget
                           ? 'bg-[#1b1e25]'
@@ -2331,7 +2576,9 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           onClick={(ev) => ev.stopPropagation()}
                           className="absolute inset-y-1 left-2 flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[96%]"
                         >
-                          {universalElementKindOptions.map(({ kind, label, Icon }) => (
+                          {universalElementKindOptions
+                            .filter(({ kind }) => canAddKindToTrack(track, kind))
+                            .map(({ kind, label, Icon }) => (
                             <button
                               key={kind}
                               type="button"
@@ -2358,10 +2605,35 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                           renderUniversalElementClip(track, element, laneIndex)
                         )
                       )}
+                      {renderVisualCutTransitionButtons(track.id, track.elements || [], 10)}
                       {renderPoolDropIndicator(track.id)}
                     </div>
                   );
                 })}
+
+                {/* Smart Auto-Detect Empty Drop Zone below tracks (or sole area on a blank new project) */}
+                <div
+                  data-testid="studio-timeline-smart-dropzone"
+                  className={`relative flex items-center justify-center px-3 text-[10px] transition-colors ${
+                    isBlankProject ? 'min-h-[84px]' : 'min-h-[38px]'
+                  } ${
+                    smartDropActive && !poolDragHover
+                      ? 'bg-[#2a2220] text-[#ffd4cd] border-t border-dashed border-[#e04f3e]'
+                      : isBlankProject
+                      ? 'text-[#7c8494]'
+                      : 'text-[#636b7a]'
+                  }`}
+                >
+                  {smartDropActive && !poolDragHover ? (
+                    <span className="px-2 py-0.5 rounded bg-[#e04f3e] text-white font-semibold shadow text-[9.5px]">
+                      {smartDropActive.hint}
+                    </span>
+                  ) : isBlankProject ? (
+                    <span className="pointer-events-none text-center">
+                      Aucune piste · Glissez une image, une vidéo ou un audio depuis le banc Importer
+                    </span>
+                  ) : null}
+                </div>
 
                 {/* Red DaVinci Playhead */}
                 <div
@@ -3374,7 +3646,14 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             }}
             className="fixed z-[10090] w-44 rounded-lg bg-[#202229] border border-[#3a3f4d] shadow-2xl p-1 space-y-0.5"
           >
-            {universalElementKindOptions.map(({ kind, label, Icon }) => (
+            {universalElementKindOptions
+              .filter(({ kind }) =>
+                canAddKindToTrack(
+                  universalTracks.find((t) => t.id === openAddElementMenuAnchor.trackId) || null,
+                  kind
+                )
+              )
+              .map(({ kind, label, Icon }) => (
               <button
                 key={kind}
                 type="button"

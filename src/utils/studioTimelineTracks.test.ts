@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addElementToTrack,
+  canAddKindToTrack,
   computeMaxUniversalTimelineDuration,
   computeSequentialStartSec,
   computeTrackKindSummary,
@@ -10,11 +11,15 @@ import {
   createUniversalTrack,
   deserializeUniversalTracksFromDraft,
   duplicateElementInTrack,
+  findAdjacentVisualCuts,
+  getElementTrackCategory,
+  getTrackCategory,
   moveElementBetweenTracks,
   packElementsIntoSubLanes,
   pasteElementFromClipboard,
   reflowBuiltinContinuityElements,
   removeElementFromTrack,
+  reorderBuiltinElementsByCenterSec,
   resolveActiveVisualElements,
   serializeUniversalTracksForDraft,
   splitElementInTrack,
@@ -257,4 +262,111 @@ test('Built-in V1/A1 continuity reflow places clips strictly before or after bas
   assert.equal(withoutIntro.totalSec, 42);
   assert.equal(withoutIntro.elements[0].startSec, 30);
   assert.equal(withoutIntro.elements[1].startSec, 38);
+});
+
+test('Empty-base V1 packs images and videos together with zero gap, supports slide reorder and per-cut transitions', () => {
+  const img1 = createTimelineElement({
+    kind: 'image',
+    label: 'Photo 1',
+    url: 'https://example.com/1.jpg',
+    durationSec: 4,
+    continuityOrder: 0,
+    outTransitionId: 'silk_crossfade',
+    outTransitionDurationSec: 0.9,
+  });
+  const vid1 = createTimelineElement({
+    kind: 'video',
+    label: 'Clip 1',
+    url: 'https://example.com/1.mp4',
+    durationSec: 6,
+    continuityOrder: 1,
+  });
+  const img2 = createTimelineElement({
+    kind: 'image',
+    label: 'Photo 2',
+    url: 'https://example.com/2.jpg',
+    durationSec: 5,
+    continuityOrder: 2,
+  });
+
+  const packed = reflowBuiltinContinuityElements([img1, vid1, img2], 0);
+  assert.equal(packed.beforeTotalSec, 0);
+  assert.equal(packed.totalSec, 15);
+  assert.deepEqual(
+    packed.elements.map((e) => e.startSec),
+    [0, 4, 10]
+  );
+
+  // Adjacent cuts between (Photo 1 -> Clip 1) and (Clip 1 -> Photo 2)
+  const cuts = findAdjacentVisualCuts(packed.elements);
+  assert.equal(cuts.length, 2);
+  assert.equal(cuts[0].cutSec, 4);
+  assert.equal(cuts[0].transitionId, 'silk_crossfade');
+  assert.equal(cuts[0].durationSec, 0.9);
+  assert.equal(cuts[1].cutSec, 10);
+  assert.equal(cuts[1].transitionId, 'none');
+
+  // Slide-to-reorder: drag Photo 2 to start (centerSec = 1s)
+  const reordered = reorderBuiltinElementsByCenterSec(packed.elements, img2.id, 1, 0);
+  assert.deepEqual(
+    reordered.map((e) => e.label),
+    ['Photo 2', 'Photo 1', 'Clip 1']
+  );
+  assert.deepEqual(
+    reordered.map((e) => e.startSec),
+    [0, 5, 9]
+  );
+
+  // Draft round-trip preserves per-cut transition fields
+  const track = { ...createUniversalTrack('V1 Médias', 0), elements: packed.elements };
+  const restored = deserializeUniversalTracksFromDraft(serializeUniversalTracksForDraft([track]));
+  assert.equal(restored[0].elements[0].outTransitionId, 'silk_crossfade');
+  assert.equal(restored[0].elements[0].outTransitionDurationSec, 0.9);
+});
+
+test('Strict track categories keep images+videos together while separating audio, SFX, and text', () => {
+  assert.equal(getElementTrackCategory('image'), 'media');
+  assert.equal(getElementTrackCategory('video'), 'media');
+  assert.equal(getElementTrackCategory('voice'), 'audio');
+  assert.equal(getElementTrackCategory('music'), 'audio');
+  assert.equal(getElementTrackCategory('sfx'), 'sfx');
+  assert.equal(getElementTrackCategory('text'), 'text');
+
+  const emptyTrack = createUniversalTrack('Piste 1', 0);
+  assert.equal(getTrackCategory(emptyTrack), 'empty');
+  assert.equal(canAddKindToTrack(emptyTrack, 'image'), true);
+  assert.equal(canAddKindToTrack(emptyTrack, 'voice'), true);
+  assert.equal(canAddKindToTrack(emptyTrack, 'sfx'), true);
+
+  const mediaTrack = {
+    ...emptyTrack,
+    elements: [createTimelineElement({ kind: 'image', label: 'Photo' })],
+  };
+  assert.equal(getTrackCategory(mediaTrack), 'media');
+  assert.equal(canAddKindToTrack(mediaTrack, 'image'), true);
+  assert.equal(canAddKindToTrack(mediaTrack, 'video'), true);
+  assert.equal(canAddKindToTrack(mediaTrack, 'voice'), false);
+  assert.equal(canAddKindToTrack(mediaTrack, 'music'), false);
+  assert.equal(canAddKindToTrack(mediaTrack, 'sfx'), false);
+  assert.equal(canAddKindToTrack(mediaTrack, 'text'), false);
+
+  const audioTrack = {
+    ...createUniversalTrack('Audio 1', 1),
+    elements: [createTimelineElement({ kind: 'voice', label: 'Voix' })],
+  };
+  assert.equal(getTrackCategory(audioTrack), 'audio');
+  assert.equal(canAddKindToTrack(audioTrack, 'voice'), true);
+  assert.equal(canAddKindToTrack(audioTrack, 'music'), true);
+  assert.equal(canAddKindToTrack(audioTrack, 'image'), false);
+  assert.equal(canAddKindToTrack(audioTrack, 'video'), false);
+  assert.equal(canAddKindToTrack(audioTrack, 'sfx'), false);
+
+  const sfxTrack = {
+    ...createUniversalTrack('SFX 1', 2),
+    elements: [createTimelineElement({ kind: 'sfx', label: 'Pluie' })],
+  };
+  assert.equal(getTrackCategory(sfxTrack), 'sfx');
+  assert.equal(canAddKindToTrack(sfxTrack, 'sfx'), true);
+  assert.equal(canAddKindToTrack(sfxTrack, 'voice'), false);
+  assert.equal(canAddKindToTrack(sfxTrack, 'image'), false);
 });

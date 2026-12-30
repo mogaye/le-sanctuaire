@@ -100,6 +100,7 @@ import {
 import {
   QURAN_BACKGROUND_ANIMATIONS,
   QuranBackgroundAnimationId,
+  QuranImageTransitionId,
   QuranSlideshowTimingMode,
   QuranTransitionCategory,
   QuranTransitionSelectionMode,
@@ -267,6 +268,7 @@ import {
   type TimelineElementKind,
   type TimelineTrackElement,
   addElementToTrack,
+  canAddKindToTrack,
   computeMaxUniversalTimelineDuration,
   computeSequentialStartSec,
   copyElementToClipboard,
@@ -274,12 +276,17 @@ import {
   createUniversalTrack,
   deserializeUniversalTracksFromDraft,
   duplicateElementInTrack,
+  findAdjacentVisualCuts,
+  getElementTrackCategory,
+  getTrackCategory,
+  getTrackCategoryLabel,
   moveElementBetweenTracks,
   pasteElementFromClipboard,
   reflowBuiltinContinuityElements,
   reflowBuiltinTrackInList,
   removeElementFromTrack,
   renderUniversalTracksVisualsOnCanvas,
+  reorderBuiltinElementsByCenterSec,
   serializeUniversalTracksForDraft,
   splitElementInTrack,
   universalTracksToSerializedAudioTracks,
@@ -323,6 +330,10 @@ import { StudioDaVinciShortcutsModal } from './video-studio/StudioDaVinciShortcu
 import { StudioDaVinciExportPanel } from './video-studio/StudioDaVinciExportPanel';
 import { StudioDaVinciTextEditorPanel } from './video-studio/StudioDaVinciTextEditorPanel';
 import { StudioDaVinciMediaPool } from './video-studio/StudioDaVinciMediaPool';
+import {
+  StudioTransitionsPanel,
+  type SelectedVisualCutRef,
+} from './video-studio/StudioTransitionsPanel';
 import type { TimelineMarkerItem } from './video-studio/StudioDaVinciOverviewTimeline';
 
 export interface StudioDraftOpenRequest {
@@ -375,7 +386,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   initialSurahNum,
   initialStartAyah = 1,
   initialReciter,
-  initialBgId = 'mobile_noir_minimal',
+  initialBgId = '',
   onSyncReciter,
   currentUser = null,
   subscriptionStatus = null,
@@ -567,18 +578,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     [customQuizDesigns]
   );
 
-  // Multi-Surah Playlist State
-  const [selectedSurahs, setSelectedSurahs] = useState<StudioSurahSelection[]>(() => {
-    const num = initialSurahNum || 1;
-    const meta = getSurahMeta(num);
-    const start = Math.max(1, Math.min(meta.numberOfAyahs, initialStartAyah || 1));
-    const rawEnd =
-      start === 1 && meta.numberOfAyahs <= 15
-        ? meta.numberOfAyahs
-        : Math.min(meta.numberOfAyahs, start + 4);
-    const enforced = enforceVerseRangeForPlan(start, rawEnd, meta.numberOfAyahs, planRules.id, userEmail);
-    return [{ id: makeSelectionId(num), surahNumber: num, startAyah: enforced.startAyah, endAyah: enforced.endAyah }];
-  });
+  // Multi-Surah Playlist State — starts blank for new videos (user adds content themselves)
+  const [selectedSurahs, setSelectedSurahs] = useState<StudioSurahSelection[]>([]);
   const [loadedSurahs, setLoadedSurahs] = useState<Record<number, LoadedStudioSurah>>({});
   const [loadingSurahNums, setLoadingSurahNums] = useState<number[]>([]);
   const [reciterId, setReciterId] = useState<string>(initialReciter?.id || 'mishary');
@@ -628,6 +629,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [activeTargetTrackId, setActiveTargetTrackId] = useState<string | null>(null);
   const [selectedUniversalElement, setSelectedUniversalElement] =
     useState<SelectedUniversalElementRef | null>(null);
+  const [selectedVisualCut, setSelectedVisualCut] =
+    useState<SelectedVisualCutRef | null>(null);
   const [timelineClipboard, setTimelineClipboard] =
     useState<TimelineClipboardPayload | null>(null);
   const [universalPlacementMode, setUniversalPlacementMode] = useState<
@@ -649,17 +652,17 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [mediaSearchQuery, setMediaSearchQuery] = useState<string>('');
   const [mediaViewMode, setMediaViewMode] = useState<'grid' | 'list'>('grid');
 
+  // Blank background on new videos — user adds images/videos themselves from the Importer bank
   const [bgId, setBgId] = useState<string>(() => {
-    const prefs = loadStudioBgPreferences();
-    if (prefs.bgId) return prefs.bgId;
     if (
-      STUDIO_SOLID_BACKGROUNDS.some((s) => s.id === initialBgId) ||
-      MOBILE_VERTICAL_BACKGROUNDS.some((b) => b.id === initialBgId) ||
-      STUDIO_4K_BACKGROUNDS.some((b) => b.id === initialBgId)
+      initialBgId &&
+      (STUDIO_SOLID_BACKGROUNDS.some((s) => s.id === initialBgId) ||
+        MOBILE_VERTICAL_BACKGROUNDS.some((b) => b.id === initialBgId) ||
+        STUDIO_4K_BACKGROUNDS.some((b) => b.id === initialBgId))
     ) {
       return initialBgId;
     }
-    return 'mobile_noir_minimal';
+    return '';
   });
   const [quizBgId, setQuizBgId] = useState<string>(() => {
     const prefs = loadStudioBgPreferences();
@@ -975,22 +978,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         const hasExplicitProjectBg =
           draftRequest?.mode === 'resume' ||
           Boolean(draftRequest?.bundle?.selectedMediaIds.length);
-        if (!hasExplicitProjectBg) {
-          const prefs = loadStudioBgPreferences();
-          if (prefs.bgId) {
-            const matchedCustom = items.find((m) => m.id === prefs.bgId);
-            const existsInBuiltIn =
-              STUDIO_SOLID_BACKGROUNDS.some((s) => s.id === prefs.bgId) ||
-              MOBILE_VERTICAL_BACKGROUNDS.some((b) => b.id === prefs.bgId) ||
-              STUDIO_4K_BACKGROUNDS.some((b) => b.id === prefs.bgId);
-            if (matchedCustom || existsInBuiltIn) {
-              setBgId(prefs.bgId);
-              if (matchedCustom?.kind === 'video') {
-                setDurationMode('match_video');
-              }
-            }
-          }
-        }
+        // Keep new projects blank — only resume drafts / explicit bundles set a default background
+        void hasExplicitProjectBg;
       })
       .finally(() => {
         if (active) setIsLoadingLibrary(false);
@@ -1151,25 +1140,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     canvasElements,
   ]);
 
-  // Initialize selection strictly on closed -> open transition
+  // Initialize selection strictly on closed -> open transition (starts blank for new videos)
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      const num = initialSurahNum || 1;
-      const meta = getSurahMeta(num);
-      const start = Math.max(1, Math.min(meta.numberOfAyahs, initialStartAyah || 1));
-      const rawEnd =
-        start === 1 && meta.numberOfAyahs <= 15
-          ? meta.numberOfAyahs
-          : Math.min(meta.numberOfAyahs, start + 4);
-      const enforced = enforceVerseRangeForPlan(start, rawEnd, meta.numberOfAyahs, planRules.id, userEmail);
-      setSelectedSurahs([
-        { id: makeSelectionId(num), surahNumber: num, startAyah: enforced.startAyah, endAyah: enforced.endAyah },
-      ]);
       setReciterId(initialReciter?.id || 'mishary');
       setPlanRestrictionNotice(null);
+      if (draftRequest?.mode !== 'resume' && !draftRequest?.bundle?.quranSelection) {
+        setSelectedSurahs([]);
+        setBgId('');
+      }
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, initialSurahNum, initialStartAyah, initialReciter?.id, planRules.id, userEmail]);
+  }, [isOpen, initialReciter?.id, draftRequest?.mode, draftRequest?.bundle?.quranSelection]);
 
   // Re-clamp existing verse selections if user drops to a tier with a stricter verse limit (e.g. Test = 3 verses max)
   useEffect(() => {
@@ -1301,6 +1283,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   );
 
   const playlistSummaryLabel = useMemo(() => {
+    if (selectedSurahs.length === 0) {
+      return 'Nouveau projet';
+    }
     if (selectedSurahs.length === 1) {
       const meta = getSurahMeta(selectedSurahs[0].surahNumber);
       const norm = normalizeVerseRange(
@@ -2101,9 +2086,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setActiveTab('style_bg');
         setRightTab('effects');
       } else if (tool === 'transitions') {
-        setActiveTab('style_bg');
-        setRightTab('media');
-        setBottomBrowserTab('transitions');
+        setDvRightPanelMode('transitions');
+        setIsInspectorCollapsed(false);
       } else if (tool === 'animations') {
         setActiveTab('style_bg');
         setRightTab('media');
@@ -2692,7 +2676,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     ? quizTimeline
     : timeline;
   const rawBaseDurationRef = useRef<number>(rawActiveTimeline.totalDurationSec);
-  rawBaseDurationRef.current = Math.max(0.5, rawActiveTimeline.totalDurationSec || 1);
+  rawBaseDurationRef.current = Math.max(0, rawActiveTimeline.totalDurationSec || 0);
   const v1ContinuityMeta = useMemo(() => {
     const tr = universalTracks.find((t) => t.id === BUILTIN_TRACK_V1_ID);
     return tr
@@ -3663,20 +3647,43 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     const activeUrls = new Set<string>();
     for (const tr of universalTracksRef.current) {
       if (tr.hidden) continue;
+      const cuts = findAdjacentVisualCuts(tr.elements || []);
+      const transitionActiveEls = new Map<string, { startSec: number; trimStartSec: number; loop: boolean }>();
+      for (const cut of cuts) {
+        if (cut.transitionId === 'none') continue;
+        const half = cut.durationSec / 2 + 0.15;
+        if (atSec >= cut.cutSec - half && atSec <= cut.cutSec + half) {
+          if (cut.fromElement.kind === 'video') {
+            transitionActiveEls.set(cut.fromElement.id, {
+              startSec: cut.fromElement.startSec,
+              trimStartSec: cut.fromElement.trimStartSec || 0,
+              loop: cut.fromElement.loop,
+            });
+          }
+          if (cut.toElement.kind === 'video') {
+            transitionActiveEls.set(cut.toElement.id, {
+              startSec: cut.toElement.startSec,
+              trimStartSec: cut.toElement.trimStartSec || 0,
+              loop: cut.toElement.loop,
+            });
+          }
+        }
+      }
       for (const el of tr.elements || []) {
         if (el.kind !== 'video' || !el.url) continue;
         const end = el.startSec + el.durationSec;
-        if (atSec >= el.startSec && atSec < end) {
+        const inTransition = transitionActiveEls.has(el.id);
+        if ((atSec >= el.startSec && atSec < end) || inTransition) {
           activeUrls.add(el.url);
           const vid = universalMediaCacheRef.current.videos.get(el.url);
           if (!vid) continue;
-          const localTime = Math.max(0, (el.trimStartSec || 0) + (atSec - el.startSec));
+          const rawLocal = Math.max(0, (el.trimStartSec || 0) + Math.max(0, atSec - el.startSec));
           const targetTime =
             Number.isFinite(vid.duration) && vid.duration > 0
               ? el.loop
-                ? localTime % vid.duration
-                : Math.min(Math.max(0, vid.duration - 0.02), localTime)
-              : localTime;
+                ? rawLocal % vid.duration
+                : Math.min(Math.max(0, vid.duration - 0.02), rawLocal)
+              : rawLocal;
           vid.muted = Boolean(tr.muted || el.muted || el.volumePct === 0);
           try {
             vid.volume = Math.max(
@@ -3795,24 +3802,34 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         startSec?: number;
       }
     ) => {
-      const existing = universalTracksRef.current.find((t) => t.id === trackId);
-      if (!existing && !isBuiltinTrackId(trackId)) return;
+      const requestedTrack = universalTracksRef.current.find((t) => t.id === trackId);
+      if (!requestedTrack && !isBuiltinTrackId(trackId)) return;
+      const requestedTrackCompat =
+        requestedTrack ||
+        (trackId === BUILTIN_TRACK_V1_ID
+          ? { id: BUILTIN_TRACK_V1_ID, elements: [] }
+          : { id: BUILTIN_TRACK_A1_ID, elements: [] });
+      const redirectedFromIncompatible = !canAddKindToTrack(requestedTrackCompat, kind);
+      const effectiveTrackId = redirectedFromIncompatible ? BUILTIN_TRACK_V1_ID : trackId;
+      const existing = universalTracksRef.current.find((t) => t.id === effectiveTrackId);
       const trackName =
         existing?.name ||
-        (trackId === BUILTIN_TRACK_V1_ID ? 'V1 Scènes' : 'A1 Audio principal');
+        (effectiveTrackId === BUILTIN_TRACK_V1_ID ? 'V1 Médias' : 'A1 Audio principal');
       const baseZ = (existing?.elements.length || 0) + 1;
-      const isV1Continuity = trackId === BUILTIN_TRACK_V1_ID;
-      const isA1Continuity = trackId === BUILTIN_TRACK_A1_ID;
+      const isV1Continuity = effectiveTrackId === BUILTIN_TRACK_V1_ID;
+      const isA1Continuity = effectiveTrackId === BUILTIN_TRACK_A1_ID;
       const isBuiltin = isV1Continuity || isA1Continuity;
       const baseDur = rawBaseDurationRef.current;
       const existingEls = existing?.elements || [];
       const currentMeta = isBuiltin
         ? reflowBuiltinContinuityElements(existingEls, baseDur)
         : null;
-      const rawStart = resolveUniversalInsertStart(trackId, payload.startSec);
+      const rawStart = resolveUniversalInsertStart(effectiveTrackId, payload.startSec);
       const continuitySlot: 'before' | 'after' | undefined = isBuiltin
-        ? rawStart < (currentMeta?.beforeTotalSec || 0) + baseDur / 2 &&
-          typeof payload.startSec === 'number'
+        ? baseDur <= 0.05
+          ? 'after'
+          : rawStart < (currentMeta?.beforeTotalSec || 0) + baseDur / 2 &&
+            typeof payload.startSec === 'number'
           ? 'before'
           : 'after'
         : undefined;
@@ -3822,7 +3839,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
             ? -1
             : (existingEls.filter((e) => e.continuitySlot === 'before').length + 1)
           : continuitySlot === 'after'
-          ? existingEls.filter((e) => e.continuitySlot !== 'before').length + 1
+          ? baseDur <= 0.05
+            ? existingEls.length
+            : existingEls.filter((e) => e.continuitySlot !== 'before').length + 1
           : undefined;
       const dur =
         typeof payload.durationSec === 'number' &&
@@ -3853,11 +3872,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         zIndex: baseZ,
       });
       setUniversalTracks((prev) => {
-        const added = addElementToTrack(ensureBuiltinTrack(prev, trackId), trackId, el);
-        return isBuiltin ? reflowBuiltinTrackInList(added, trackId, baseDur) : added;
+        const added = addElementToTrack(
+          ensureBuiltinTrack(prev, effectiveTrackId),
+          effectiveTrackId,
+          el
+        );
+        return isBuiltin ? reflowBuiltinTrackInList(added, effectiveTrackId, baseDur) : added;
       });
-      setActiveTargetTrackId(trackId);
-      setSelectedUniversalElement({ trackId, elementId: el.id });
+      setActiveTargetTrackId(effectiveTrackId);
+      setSelectedUniversalElement({ trackId: effectiveTrackId, elementId: el.id });
       setSelectedAudioClip(null);
       setSelectedImageOverlayId(null);
       setSelectedTextOverlayId(null);
@@ -3867,7 +3890,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           : continuitySlot === 'after'
           ? ' (après)'
           : '';
-      setMediaPoolImportNotice(`« ${payload.label} » ajouté à ${trackName}${slotHint}.`);
+      setMediaPoolImportNotice(
+        redirectedFromIncompatible
+          ? `« ${payload.label} » placé sur ${trackName} (séparé de l'audio).`
+          : `« ${payload.label} » ajouté à ${trackName}${slotHint}.`
+      );
       window.setTimeout(() => setMediaPoolImportNotice(null), 2600);
     },
     [ensureBuiltinTrack, resolveUniversalInsertStart]
@@ -3890,6 +3917,69 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     []
   );
 
+  const handleReorderBuiltinElement = useCallback(
+    (trackId: string, elementId: string, targetCenterSec: number) => {
+      const baseDur = rawBaseDurationRef.current;
+      setUniversalTracks((prev) =>
+        prev.map((tr) => {
+          if (tr.id !== trackId) return tr;
+          return {
+            ...tr,
+            elements: reorderBuiltinElementsByCenterSec(
+              tr.elements || [],
+              elementId,
+              targetCenterSec,
+              baseDur
+            ),
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const handleApplyCutTransition = useCallback(
+    (
+      trackId: string,
+      fromElementId: string,
+      transitionId: QuranImageTransitionId | 'none',
+      durationSec: number
+    ) => {
+      setUniversalTracks((prev) =>
+        updateElementInTrack(prev, trackId, fromElementId, {
+          outTransitionId: transitionId,
+          outTransitionDurationSec: durationSec,
+        })
+      );
+    },
+    []
+  );
+
+  const handleApplyTransitionToAllCuts = useCallback(
+    (transitionId: QuranImageTransitionId | 'none', durationSec: number) => {
+      setUniversalTracks((prev) =>
+        prev.map((tr) => {
+          const cuts = findAdjacentVisualCuts(tr.elements || []);
+          if (cuts.length === 0) return tr;
+          const cutFromIds = new Set(cuts.map((c) => c.fromElement.id));
+          return {
+            ...tr,
+            elements: (tr.elements || []).map((el) =>
+              cutFromIds.has(el.id)
+                ? {
+                    ...el,
+                    outTransitionId: transitionId,
+                    outTransitionDurationSec: durationSec,
+                  }
+                : el
+            ),
+          };
+        })
+      );
+    },
+    []
+  );
+
   const handleMoveUniversalElementToTrack = useCallback(
     (
       fromTrackId: string,
@@ -3900,6 +3990,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       const baseDur = rawBaseDurationRef.current;
       setUniversalTracks((prev) => {
         const ensured = ensureBuiltinTrack(prev, toTrackId);
+        const fromTrack = ensured.find((t) => t.id === fromTrackId);
+        const movedEl = fromTrack?.elements.find((e) => e.id === elementId);
+        const destTrackBefore = ensured.find((t) => t.id === toTrackId);
+        // Never allow moving an element onto a track of an incompatible category
+        if (movedEl && destTrackBefore && !canAddKindToTrack(destTrackBefore, movedEl.kind)) {
+          return prev;
+        }
         let moved = moveElementBetweenTracks(
           ensured,
           fromTrackId,
@@ -4013,7 +4110,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     (targetTrackId?: string, startSec?: number) => {
       const clip = timelineClipboardRef.current;
       if (!clip) return;
-      const destId =
+      const candidateId =
         targetTrackId &&
         (isBuiltinTrackId(targetTrackId) ||
           universalTracksRef.current.some((t) => t.id === targetTrackId))
@@ -4023,27 +4120,60 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               universalTracksRef.current.some((t) => t.id === activeTargetTrackId))
           ? activeTargetTrackId
           : universalTracksRef.current[0]?.id;
-      if (!destId) return;
-      const baseDur = rawBaseDurationRef.current;
-      const resolvedStart = resolveUniversalInsertStart(destId, startSec);
-      setUniversalTracks((prev) => {
-        const res = pasteElementFromClipboard(
-          ensureBuiltinTrack(prev, destId),
-          destId,
-          clip,
-          resolvedStart
+      const clipCat = getElementTrackCategory(clip.element.kind);
+      const candidateTrack = candidateId
+        ? universalTracksRef.current.find((t) => t.id === candidateId) ||
+          (isBuiltinTrackId(candidateId) ? { id: candidateId, elements: [] } : null)
+        : null;
+      let destId: string | undefined = candidateId;
+      let newTrackName: string | null = null;
+      if (!candidateTrack || !canAddKindToTrack(candidateTrack, clip.element.kind)) {
+        const compatibleExisting = universalTracksRef.current.find(
+          (t) => getTrackCategory(t) === clipCat
         );
+        if (compatibleExisting) {
+          destId = compatibleExisting.id;
+        } else if (clipCat === 'media') {
+          destId = BUILTIN_TRACK_V1_ID;
+        } else {
+          const baseLabel =
+            clipCat === 'sfx' ? 'Bruits & SFX' : clipCat === 'text' ? 'Textes' : 'Audio';
+          const count = universalTracksRef.current.filter(
+            (t) => getTrackCategory(t) === clipCat
+          ).length;
+          newTrackName = `${baseLabel} ${count + 1}`;
+          destId = `auto_${clipCat}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+      }
+      if (!destId) return;
+      const finalDestId = destId;
+      const baseDur = rawBaseDurationRef.current;
+      const resolvedStart = resolveUniversalInsertStart(finalDestId, startSec);
+      setUniversalTracks((prev) => {
+        const withTrack = prev.some((t) => t.id === finalDestId)
+          ? prev
+          : newTrackName
+          ? [
+              ...prev,
+              {
+                ...createUniversalTrack(newTrackName, prev.length),
+                id: finalDestId,
+                name: newTrackName,
+              },
+            ]
+          : ensureBuiltinTrack(prev, finalDestId);
+        const res = pasteElementFromClipboard(withTrack, finalDestId, clip, resolvedStart);
         if (res.createdElementId) {
           setSelectedUniversalElement({
-            trackId: destId,
+            trackId: finalDestId,
             elementId: res.createdElementId,
           });
         }
-        return isBuiltinTrackId(destId)
-          ? reflowBuiltinTrackInList(res.tracks, destId, baseDur)
+        return isBuiltinTrackId(finalDestId)
+          ? reflowBuiltinTrackInList(res.tracks, finalDestId, baseDur)
           : res.tracks;
       });
-      setActiveTargetTrackId(destId);
+      setActiveTargetTrackId(finalDestId);
     },
     [activeTargetTrackId, ensureBuiltinTrack, resolveUniversalInsertStart]
   );
@@ -4066,15 +4196,51 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const handleAddElementToTrackRequest = useCallback(
     (trackId: string, kind: TimelineElementKind) => {
-      setActiveTargetTrackId(trackId);
+      const requestedTrack = universalTracksRef.current.find((t) => t.id === trackId);
+      const requestedCompat =
+        requestedTrack ||
+        (isBuiltinTrackId(trackId) ? { id: trackId, elements: [] } : null);
+      const kindCat = getElementTrackCategory(kind);
+      let effectiveTrackId = trackId;
+      let createdTrackName: string | null = null;
+      if (requestedCompat && !canAddKindToTrack(requestedCompat, kind)) {
+        const existingSameCat = universalTracksRef.current.find(
+          (t) => getTrackCategory(t) === kindCat
+        );
+        if (existingSameCat) {
+          effectiveTrackId = existingSameCat.id;
+        } else if (kindCat === 'media') {
+          effectiveTrackId = BUILTIN_TRACK_V1_ID;
+        } else {
+          const baseLabel =
+            kindCat === 'sfx' ? 'Bruits & SFX' : kindCat === 'text' ? 'Textes' : 'Audio';
+          const count = universalTracksRef.current.filter(
+            (t) => getTrackCategory(t) === kindCat
+          ).length;
+          createdTrackName = `${baseLabel} ${count + 1}`;
+          effectiveTrackId = `auto_${kindCat}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          setUniversalTracks((prev) => [
+            ...prev,
+            {
+              ...createUniversalTrack(createdTrackName!, prev.length),
+              id: effectiveTrackId,
+              name: createdTrackName!,
+            },
+          ]);
+        }
+        setMediaPoolImportNotice(
+          `Ajout redirigé vers une piste ${getTrackCategoryLabel(kindCat)} séparée.`
+        );
+        window.setTimeout(() => setMediaPoolImportNotice(null), 2600);
+      }
+      setActiveTargetTrackId(effectiveTrackId);
       if (kind === 'text') {
-        const target = universalTracksRef.current.find((t) => t.id === trackId);
-        if (!target) return;
+        const target = universalTracksRef.current.find((t) => t.id === effectiveTrackId);
         const el = createTimelineElement({
           kind: 'text',
           label: 'Texte',
           text: 'Nouveau texte',
-          startSec: resolveUniversalInsertStart(trackId),
+          startSec: resolveUniversalInsertStart(effectiveTrackId),
           durationSec: 4,
           xPct: 50,
           yPct: 50,
@@ -4083,17 +4249,29 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           color: '#FFFFFF',
           bgStyle: 'dark_pill',
           align: 'center',
-          zIndex: target.elements.length + 1,
+          zIndex: (target?.elements.length || 0) + 1,
         });
-        setUniversalTracks((prev) => addElementToTrack(prev, trackId, el));
-        setSelectedUniversalElement({ trackId, elementId: el.id });
+        setUniversalTracks((prev) => {
+          const baseList = prev.some((t) => t.id === effectiveTrackId)
+            ? prev
+            : [
+                ...prev,
+                {
+                  ...createUniversalTrack(createdTrackName || 'Textes', prev.length),
+                  id: effectiveTrackId,
+                  name: createdTrackName || 'Textes',
+                },
+              ];
+          return addElementToTrack(baseList, effectiveTrackId, el);
+        });
+        setSelectedUniversalElement({ trackId: effectiveTrackId, elementId: el.id });
         setSelectedAudioClip(null);
         setSelectedImageOverlayId(null);
         setSelectedTextOverlayId(null);
         return;
       }
       if (kind === 'sfx') {
-        setTargetAudioTrackId(`uni:${trackId}`);
+        setTargetAudioTrackId(`uni:${effectiveTrackId}`);
         setDvRightPanelMode('inspector');
         setIsInspectorCollapsed(false);
         setRightTab('media');
@@ -4101,7 +4279,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setLeftTool('audio');
         return;
       }
-      universalImportTargetRef.current = { trackId, kind };
+      universalImportTargetRef.current = { trackId: effectiveTrackId, kind };
       if (kind === 'video') {
         if (universalVideoFileInputRef.current) {
           universalVideoFileInputRef.current.value = '';
@@ -4131,7 +4309,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       if (!target || files.length === 0) return;
 
       const track = universalTracksRef.current.find((t) => t.id === target.trackId);
-      if (!track) return;
+      if (!track || !canAddKindToTrack(track, target.kind)) return;
 
       let cursorStart =
         universalPlacementModeRef.current === 'playhead'
@@ -4486,9 +4664,35 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       voiceEffectId?: VoiceEffectPresetId
     ) => {
       if (trackId && trackId.startsWith('uni:')) {
-        const utId = trackId.slice(4);
+        const requestedUtId = trackId.slice(4);
+        const requestedTarget = universalTracksRef.current.find((t) => t.id === requestedUtId);
+        if (!requestedTarget && !isBuiltinTrackId(requestedUtId)) return;
+        const requestedCompat =
+          requestedTarget ||
+          (isBuiltinTrackId(requestedUtId) ? { id: requestedUtId, elements: [] } : null);
+        let utId = requestedUtId;
+        let autoTrackName: string | null = null;
+        if (requestedCompat && !canAddKindToTrack(requestedCompat, 'voice')) {
+          const existingAudio = universalTracksRef.current.find(
+            (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+          );
+          if (existingAudio) {
+            utId = existingAudio.id;
+          } else {
+            const audioCount = universalTracksRef.current.filter(
+              (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+            ).length;
+            autoTrackName = `Audio ${audioCount + 1}`;
+            utId = `auto_audio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          }
+          setMediaPoolImportNotice(
+            autoTrackName
+              ? `Piste « ${autoTrackName} » créée pour séparer l'audio.`
+              : `Audio placé sur une piste Audio séparée.`
+          );
+          window.setTimeout(() => setMediaPoolImportNotice(null), 2600);
+        }
         const target = universalTracksRef.current.find((t) => t.id === utId);
-        if (!target && !isBuiltinTrackId(utId)) return;
         const isA1 = isBuiltinTrackId(utId);
         const baseDur = rawBaseDurationRef.current;
         const currentMeta = isA1
@@ -4530,9 +4734,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           zIndex: (target?.elements.length || 0) + 1,
         });
         setUniversalTracks((prev) => {
-          const added = addElementToTrack(ensureBuiltinTrack(prev, utId), utId, el);
+          const withTrack = prev.some((t) => t.id === utId)
+            ? prev
+            : autoTrackName
+            ? [
+                ...prev,
+                {
+                  ...createUniversalTrack(autoTrackName, prev.length),
+                  id: utId,
+                  name: autoTrackName,
+                },
+              ]
+            : ensureBuiltinTrack(prev, utId);
+          const added = addElementToTrack(withTrack, utId, el);
           return isA1 ? reflowBuiltinTrackInList(added, utId, baseDur) : added;
         });
+        setActiveTargetTrackId(utId);
         setSelectedUniversalElement({ trackId: utId, elementId: el.id });
         setSelectedAudioClip(null);
         setSelectedImageOverlayId(null);
@@ -5681,7 +5898,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     });
     setBgSlideshowIds((prev) => prev.filter((item) => item !== id));
     deleteStudioMediaItem(id).catch(() => {});
-    if (bgId === id) setBgId('mobile_noir_minimal');
+    if (bgId === id) setBgId('');
   };
 
   const handleImportCustomLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -5846,13 +6063,16 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         ? reflowBuiltinContinuityElements(v1Track.elements || [], baseDur)
         : null;
       const v1BeforeSec = v1Meta?.beforeTotalSec || 0;
+      const hasNoBaseContent = baseDur <= 0.05;
       const inV1ContinuityOutsideBase =
-        Boolean(v1Meta) &&
-        (atSec < v1BeforeSec || atSec >= v1BeforeSec + baseDur);
-      const baseFrameAtSec = Math.max(0, Math.min(baseDur, atSec - v1BeforeSec));
+        hasNoBaseContent ||
+        (Boolean(v1Meta) && (atSec < v1BeforeSec || atSec >= v1BeforeSec + baseDur));
+      const baseFrameAtSec = hasNoBaseContent
+        ? 0
+        : Math.max(0, Math.min(baseDur, atSec - v1BeforeSec));
 
       if (inV1ContinuityOutsideBase) {
-        ctx2d.fillStyle = '#000000';
+        ctx2d.fillStyle = hasNoBaseContent ? '#000000' : '#000000';
         ctx2d.fillRect(0, 0, frameOpts.width, frameOpts.height);
       } else if (isVoiceNoteModeRef.current) {
         renderVoiceNoteCanvasFrame(
@@ -5913,6 +6133,13 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       bgMotionStyle,
     ]
   );
+
+  // Immediately repaint preview when universal tracks, clip positions, or transitions change
+  useEffect(() => {
+    if (!isOpen) return;
+    if (simStatus === 'playing') return;
+    drawSimFrameAt(simTimeSec);
+  }, [isOpen, universalTracks, simTimeSec, simStatus, drawSimFrameAt]);
 
   const beginInlineSimulationFromOffset = useCallback(
     (
@@ -6698,13 +6925,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     canShare: bgExport.canShare,
   };
 
+  const hasUniversalElements = universalTracks.some(
+    (t) => (t.elements || []).length > 0
+  );
   const hasPlayableContent = isVoiceNoteMode
-    ? isVoiceNoteQuranSource
-      ? baseVideoSequence.length > 0
-      : Boolean(activeVoiceAudio)
+    ? (isVoiceNoteQuranSource ? baseVideoSequence.length > 0 : Boolean(activeVoiceAudio)) ||
+      hasUniversalElements
     : isQuizMode
-    ? quizQuestions.length > 0
-    : baseVideoSequence.length > 0;
+    ? quizQuestions.length > 0 || hasUniversalElements
+    : baseVideoSequence.length > 0 || hasUniversalElements;
 
   const isSourceBusy =
     isQuizMode || (isVoiceNoteMode && !isVoiceNoteQuranSource)
@@ -7181,10 +7410,22 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         setQuizTitle(bundle.quizDraft.title || 'Quiz Islam');
         setQuizQuestions(bundle.quizDraft.questions.map((q) => normalizeQuizQuestion(q)));
       }
+      if (!bundle.quranSelection) {
+        setSelectedSurahs([]);
+      }
+      if (bundle.selectedMediaIds.length === 0) {
+        setBgId('');
+      }
     } else {
       setProjectSelectionActive(false);
       setProjectSelectedMediaIds([]);
       setProjectSelectedAudioIds([]);
+      setSelectedSurahs([]);
+      setBgId('');
+      setUniversalTracks([]);
+      setActiveTargetTrackId(null);
+      setSelectedUniversalElement(null);
+      setSelectedVisualCut(null);
     }
   }, [isOpen, draftRequest, planRules.id, userEmail]);
 
@@ -7231,9 +7472,160 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   const [dvProxyScalePct, setDvProxyScalePct] = useState<100 | 75 | 50>(100);
   const [dvShowShortcuts, setDvShowShortcuts] = useState<boolean>(false);
   const [dvMarkers, setDvMarkers] = useState<TimelineMarkerItem[]>([]);
-  const [dvRightPanelMode, setDvRightPanelMode] = useState<'inspector' | 'titles' | 'deliver'>('inspector');
+  const [dvRightPanelMode, setDvRightPanelMode] = useState<
+    'inspector' | 'titles' | 'transitions' | 'deliver'
+  >('inspector');
   const [dvIsFullscreen, setDvIsFullscreen] = useState<boolean>(false);
   const studioShellRef = useRef<HTMLDivElement | null>(null);
+
+  const allVisualCuts = useMemo(() => {
+    const out: Array<{
+      trackId: string;
+      trackName: string;
+      cut: ReturnType<typeof findAdjacentVisualCuts>[number];
+    }> = [];
+    for (const tr of universalTracks) {
+      const cuts = findAdjacentVisualCuts(tr.elements || []);
+      for (const cut of cuts) {
+        out.push({ trackId: tr.id, trackName: tr.name, cut });
+      }
+    }
+    return out;
+  }, [universalTracks]);
+
+  const handleSmartDropPoolItem = useCallback(
+    (item: StudioDraggedPoolItem, startSec: number) => {
+      if (item.kind === 'video' || item.kind === 'image') {
+        handleAddMediaToUniversalTrack(BUILTIN_TRACK_V1_ID, item.kind, {
+          url: item.url,
+          thumbUrl: item.thumbUrl,
+          label: item.label,
+          durationSec: item.durationSec,
+          startSec,
+        });
+        return;
+      }
+      if (item.kind === 'overlay') {
+        handleAddMediaToUniversalTrack(BUILTIN_TRACK_V1_ID, 'image', {
+          url: item.url,
+          label: item.label,
+          durationSec: item.durationSec,
+          startSec,
+        });
+        return;
+      }
+      if (item.kind === 'logo') {
+        handleAddMediaToUniversalTrack(BUILTIN_TRACK_V1_ID, 'image', {
+          url: item.url,
+          label: item.label,
+          durationSec: 5,
+          startSec,
+        });
+        return;
+      }
+      if (item.kind === 'subtitle') {
+        const existingTextTrack = universalTracksRef.current.find(
+          (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'text'
+        );
+        const textCount = universalTracksRef.current.filter(
+          (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'text'
+        ).length;
+        const destId =
+          existingTextTrack?.id ||
+          `auto_text_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const destName = existingTextTrack?.name || `Textes ${textCount + 1}`;
+        const el = createTimelineElement({
+          kind: 'text',
+          label: item.label,
+          text: item.previewText || item.label,
+          startSec,
+          durationSec: 4,
+          zIndex: 10,
+        });
+        setUniversalTracks((prev) => {
+          const withTrack = prev.some((t) => t.id === destId)
+            ? prev
+            : [
+                ...prev,
+                {
+                  ...createUniversalTrack(destName, prev.length),
+                  id: destId,
+                  name: destName,
+                },
+              ];
+          return addElementToTrack(withTrack, destId, el);
+        });
+        setActiveTargetTrackId(destId);
+        setSelectedUniversalElement({ trackId: destId, elementId: el.id });
+        setSelectedAudioClip(null);
+        setSelectedImageOverlayId(null);
+        setSelectedTextOverlayId(null);
+        return;
+      }
+      if (item.kind === 'audio') {
+        const audioItem = voiceAudioLibrary.find((a) => a.id === item.id);
+        if (!audioItem) return;
+        // Strict separation: audio ONLY reuses dedicated 'audio' tracks (never media, SFX, or text)
+        const existingAudioTrack = universalTracksRef.current.find(
+          (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+        );
+        const audioCount = universalTracksRef.current.filter(
+          (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+        ).length;
+        const targetTrackId =
+          existingAudioTrack?.id || `auto_audio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const isCreating = !existingAudioTrack;
+        const trackName = existingAudioTrack?.name || `Audio ${audioCount + 1}`;
+        const cloned = cloneAudioBufferChannels(audioItem.buffer);
+        const peaks =
+          audioItem.peaks && audioItem.peaks.length >= 6
+            ? audioItem.peaks
+            : extractWaveformPeaksFromAudioBuffer(audioItem.buffer, 48);
+        const insertStart = existingAudioTrack
+          ? Math.max(0, startSec || computeSequentialStartSec(existingAudioTrack))
+          : Math.max(0, startSec);
+        const el = createTimelineElement({
+          kind: 'voice',
+          label: audioItem.name,
+          voiceAudioId: audioItem.id,
+          startSec: insertStart,
+          durationSec: audioItem.durationSec,
+          sourceDurationSec: audioItem.durationSec,
+          channels: cloned.channels,
+          sampleRate: cloned.sampleRate,
+          peaks,
+          volumePct: 90,
+          zIndex: 1,
+        });
+        setUniversalTracks((prev) => {
+          const hasTrack = prev.some((t) => t.id === targetTrackId);
+          const withTrack = hasTrack
+            ? prev
+            : [
+                ...prev,
+                {
+                  ...createUniversalTrack(trackName, prev.length),
+                  id: targetTrackId,
+                  name: trackName,
+                },
+              ];
+          return addElementToTrack(withTrack, targetTrackId, el);
+        });
+        setActiveTargetTrackId(targetTrackId);
+        setSelectedUniversalElement({ trackId: targetTrackId, elementId: el.id });
+        setSelectedAudioClip(null);
+        setSelectedImageOverlayId(null);
+        setSelectedTextOverlayId(null);
+        setMediaPoolImportNotice(
+          isCreating
+            ? `Piste « ${trackName} » créée automatiquement avec « ${audioItem.name} ».`
+            : `« ${audioItem.name} » ajouté à ${trackName}.`
+        );
+        window.setTimeout(() => setMediaPoolImportNotice(null), 2800);
+      }
+    },
+    [handleAddMediaToUniversalTrack, handleAddUniversalTrack, voiceAudioLibrary]
+  );
 
   const handleDvAddMarker = useCallback((timeSec: number) => {
     setDvMarkers((prev) => [
@@ -7551,6 +7943,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         isFullscreen={dvIsFullscreen}
         onToggleFullscreen={handleDvToggleFullscreen}
         isTitlesPanelActive={dvRightPanelMode === 'titles' && !isInspectorCollapsed}
+        isTransitionsPanelActive={dvRightPanelMode === 'transitions' && !isInspectorCollapsed}
         isExportPanelActive={dvRightPanelMode === 'deliver' && !isInspectorCollapsed}
         onOpenTitlesPanel={() => {
           if (!isInspectorCollapsed && dvRightPanelMode === 'titles') {
@@ -7559,6 +7952,14 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           }
           setDvRightPanelMode('titles');
           setDvWorkspacePage('titles_fx');
+          setIsInspectorCollapsed(false);
+        }}
+        onOpenTransitionsPanel={() => {
+          if (!isInspectorCollapsed && dvRightPanelMode === 'transitions') {
+            setIsInspectorCollapsed(true);
+            return;
+          }
+          setDvRightPanelMode('transitions');
           setIsInspectorCollapsed(false);
         }}
         onOpenKeyframes={() => {
@@ -7758,9 +8159,11 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                     : activeVoiceAudio?.name || 'Note Audio'
                   : isQuizMode
                   ? quizTitle || 'Quiz Islam'
-                  : primarySurahMeta.name
+                  : selectedSurahs.length > 0
+                  ? primarySurahMeta.name
+                  : ''
               }
-              surahNumber={primarySurahMeta.number}
+              surahNumber={selectedSurahs.length > 0 ? primarySurahMeta.number : 0}
               startAyah={primaryNormalizedRange.startAyah}
               endAyah={primaryNormalizedRange.endAyah}
               selectedSurahsCount={selectedSurahs.length}
@@ -7794,7 +8197,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               useTajweed={useTajweed}
               showPhonetics={showPhonetics}
               showFrench={showFrench}
-              showSurahHeader={showSurahHeader}
+              showSurahHeader={
+                showSurahHeader && (isQuizMode || isVoiceNoteMode || selectedSurahs.length > 0)
+              }
               textScale={textScale}
               flowMode={flowMode}
               customOverlayText={!isVoiceNoteMode && !isQuizMode ? customOverlayText : undefined}
@@ -7812,7 +8217,71 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   : null
               }
               customRenderFrame={
-                isVoiceNoteMode ? voiceNoteCustomRenderFrame : quizCustomRenderFrame
+                isVoiceNoteMode
+                  ? voiceNoteCustomRenderFrame
+                  : isQuizMode
+                  ? quizCustomRenderFrame
+                  : (ctx2d, atSec, frameOpts) => {
+                      const baseDur = rawBaseDurationRef.current;
+                      const v1Track = universalTracksRef.current.find(
+                        (t) => t.id === BUILTIN_TRACK_V1_ID
+                      );
+                      const v1Meta = v1Track
+                        ? reflowBuiltinContinuityElements(v1Track.elements || [], baseDur)
+                        : null;
+                      const v1BeforeSec = v1Meta?.beforeTotalSec || 0;
+                      const hasNoBase = baseDur <= 0.05;
+                      const outsideBase =
+                        hasNoBase ||
+                        (Boolean(v1Meta) &&
+                          (atSec < v1BeforeSec || atSec >= v1BeforeSec + baseDur));
+                      if (outsideBase) {
+                        ctx2d.fillStyle = '#090a0d';
+                        ctx2d.fillRect(0, 0, frameOpts.width, frameOpts.height);
+                        if (hasNoBase && universalTracksRef.current.every((t) => (t.elements || []).length === 0)) {
+                          ctx2d.save();
+                          ctx2d.fillStyle = 'rgba(205, 212, 224, 0.52)';
+                          ctx2d.font = `600 ${Math.round(frameOpts.width * 0.036)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+                          ctx2d.textAlign = 'center';
+                          ctx2d.textBaseline = 'middle';
+                          ctx2d.fillText(
+                            'Projet vierge',
+                            frameOpts.width / 2,
+                            frameOpts.height / 2 - Math.round(frameOpts.height * 0.025)
+                          );
+                          ctx2d.fillStyle = 'rgba(155, 163, 178, 0.5)';
+                          ctx2d.font = `400 ${Math.round(frameOpts.width * 0.024)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+                          ctx2d.fillText(
+                            'Glissez une image, vidéo ou audio depuis Importer',
+                            frameOpts.width / 2,
+                            frameOpts.height / 2 + Math.round(frameOpts.height * 0.02)
+                          );
+                          ctx2d.restore();
+                        }
+                      } else if (simLayoutRef.current && simTimelineRef.current) {
+                        const baseFrameAtSec = Math.max(
+                          0,
+                          Math.min(baseDur, atSec - v1BeforeSec)
+                        );
+                        renderVideoCanvasFrame(
+                          ctx2d,
+                          simLayoutRef.current,
+                          simTimelineRef.current,
+                          baseFrameAtSec,
+                          frameOpts
+                        );
+                      }
+                      if (universalTracksRef.current.length > 0) {
+                        renderUniversalTracksVisualsOnCanvas(
+                          ctx2d,
+                          universalTracksRef.current,
+                          universalMediaCacheRef.current,
+                          atSec,
+                          frameOpts.width,
+                          frameOpts.height
+                        );
+                      }
+                    }
               }
               animateBackgroundWhenIdle={isQuizMode}
               segmentCount={
@@ -7990,6 +8459,8 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
               <span className="text-[11px] font-semibold text-[#e6e9ef] truncate">
                 {dvRightPanelMode === 'titles'
                   ? 'Titres & animations'
+                  : dvRightPanelMode === 'transitions'
+                  ? 'Transitions'
                   : dvRightPanelMode === 'deliver'
                   ? 'Exporter'
                   : leftTool === 'content'
@@ -8031,6 +8502,19 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   onDuplicateText={handleDuplicateTextOverlay}
                   onRemoveText={handleRemoveTextOverlay}
                   onSeek={(sec) => handleSeekSimulation(sec, { explicit: true })}
+                />
+              </div>
+            )}
+
+            {dvRightPanelMode === 'transitions' && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <StudioTransitionsPanel
+                  cuts={allVisualCuts}
+                  selectedCut={selectedVisualCut}
+                  onSelectCut={setSelectedVisualCut}
+                  onApplyTransition={handleApplyCutTransition}
+                  onApplyToAllCuts={handleApplyTransitionToAllCuts}
+                  onPreviewCut={(cutSec) => handleSeekSimulation(cutSec, { explicit: true })}
                 />
               </div>
             )}
@@ -8640,7 +9124,42 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         onCopyUniversalElement={handleCopyUniversalElement}
         onPasteUniversalElement={handlePasteUniversalElement}
         onRemoveUniversalElement={handleRemoveUniversalElement}
+        onReorderBuiltinElement={handleReorderBuiltinElement}
+        selectedVisualCut={selectedVisualCut}
+        onSelectVisualCut={(ref) => {
+          setSelectedVisualCut(ref);
+          setDvRightPanelMode('transitions');
+          setIsInspectorCollapsed(false);
+        }}
+        onSmartDropPoolItem={handleSmartDropPoolItem}
         onDropPoolItemOnTrack={(trackId, item: StudioDraggedPoolItem, startSec) => {
+          const isExtraTrack = extraAudioTracksRef.current.some((t) => t.id === trackId);
+          const targetTrackObj =
+            universalTracksRef.current.find((t) => t.id === trackId) ||
+            (isBuiltinTrackId(trackId) ? { id: trackId, elements: [] } : null);
+          const droppedKind: TimelineElementKind | null =
+            item.kind === 'video'
+              ? 'video'
+              : item.kind === 'image' || item.kind === 'overlay' || item.kind === 'logo'
+              ? 'image'
+              : item.kind === 'audio'
+              ? 'voice'
+              : item.kind === 'subtitle'
+              ? 'text'
+              : null;
+          if (
+            droppedKind &&
+            !isExtraTrack &&
+            targetTrackObj &&
+            !canAddKindToTrack(targetTrackObj, droppedKind)
+          ) {
+            handleSmartDropPoolItem(item, startSec);
+            return;
+          }
+          if (droppedKind && isExtraTrack && droppedKind !== 'voice') {
+            handleSmartDropPoolItem(item, startSec);
+            return;
+          }
           if (item.kind === 'video' || item.kind === 'image') {
             handleAddMediaToUniversalTrack(trackId, item.kind, {
               url: item.url,
@@ -8690,7 +9209,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           if (item.kind === 'audio') {
             const audioItem = voiceAudioLibrary.find((a) => a.id === item.id);
             if (!audioItem) return;
-            const isExtraTrack = extraAudioTracksRef.current.some((t) => t.id === trackId);
             if (isExtraTrack) {
               handleInsertVoiceLibraryClip(trackId, audioItem, startSec);
             } else {

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ArrowLeftRight,
   AudioLines,
   BookOpen,
   Captions,
@@ -66,19 +67,22 @@ interface StudioTopBarProps {
   isFullscreen?: boolean;
   onOpenTitlesPanel?: () => void;
   isTitlesPanelActive?: boolean;
+  onOpenTransitionsPanel?: () => void;
+  isTransitionsPanelActive?: boolean;
   isExportPanelActive?: boolean;
   onOpenKeyframes?: () => void;
   onOpenExportPage?: () => void;
 }
 
 const TOP_TOOL_TABS: Array<{
-  id: 'media' | 'content' | 'titles' | 'effects' | 'audio' | 'subtitles';
+  id: 'media' | 'content' | 'titles' | 'transitions' | 'effects' | 'audio' | 'subtitles';
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'media', label: 'Le Sanctuaire', icon: Film },
   { id: 'content', label: 'Contenu', icon: BookOpen },
   { id: 'titles', label: 'Titres', icon: Type },
+  { id: 'transitions', label: 'Transitions', icon: ArrowLeftRight },
   { id: 'effects', label: 'Effets', icon: Sparkles },
   { id: 'audio', label: 'Audio', icon: AudioLines },
   { id: 'subtitles', label: 'Sous-titres', icon: Captions },
@@ -105,6 +109,8 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
   onSelectLeftTool,
   onOpenTitlesPanel,
   isTitlesPanelActive = false,
+  onOpenTransitionsPanel,
+  isTransitionsPanelActive = false,
   isExportPanelActive = false,
   onOpenExportPage,
 }) => {
@@ -114,6 +120,7 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
 
   const handleTopTabClick = (id: typeof TOP_TOOL_TABS[number]['id']) => {
     if (id === 'titles') return onOpenTitlesPanel?.();
+    if (id === 'transitions') return onOpenTransitionsPanel?.();
     if (id === 'media') return onSelectLeftTool?.('media');
     if (id === 'content') return onSelectLeftTool?.('content');
     if (id === 'effects') return onSelectLeftTool?.('effects');
@@ -125,12 +132,13 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
     if (id === 'media') return isInspectorCollapsed;
     if (isInspectorCollapsed) return false;
     if (id === 'titles') return isTitlesPanelActive;
+    if (id === 'transitions') return isTransitionsPanelActive;
     if (isExportPanelActive) return false;
-    if (id === 'content') return activeLeftTool === 'content' && !isTitlesPanelActive;
+    if (id === 'content') return activeLeftTool === 'content' && !isTitlesPanelActive && !isTransitionsPanelActive;
     if (id === 'effects')
-      return (activeLeftTool === 'effects' || activeLeftTool === 'animations') && !isTitlesPanelActive;
-    if (id === 'audio') return activeLeftTool === 'audio' && !isTitlesPanelActive;
-    if (id === 'subtitles') return activeLeftTool === 'subtitles' && !isTitlesPanelActive;
+      return (activeLeftTool === 'effects' || activeLeftTool === 'animations') && !isTitlesPanelActive && !isTransitionsPanelActive;
+    if (id === 'audio') return activeLeftTool === 'audio' && !isTitlesPanelActive && !isTransitionsPanelActive;
+    if (id === 'subtitles') return activeLeftTool === 'subtitles' && !isTitlesPanelActive && !isTransitionsPanelActive;
     return false;
   };
 
@@ -220,7 +228,7 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
             onClick={onToggleInspectorCollapsed}
             title="Inspecteur"
             className={`flex h-7 px-2 rounded items-center gap-1.5 text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
-              !isInspectorCollapsed && !isTitlesPanelActive && !isExportPanelActive
+              !isInspectorCollapsed && !isTitlesPanelActive && !isTransitionsPanelActive && !isExportPanelActive
                 ? 'text-[#f3f5f8]'
                 : 'text-[#8e94a1] hover:text-white'
             }`}

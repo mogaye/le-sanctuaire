@@ -19,6 +19,11 @@ import {
   type VoiceEffectSegment,
   normalizeVoiceEffectSegments,
 } from './studioVoiceEffects.ts';
+import {
+  type QuranImageTransitionId,
+  isValidQuranTransitionId,
+  renderQuranImageTransition,
+} from './quranImageTransitions.ts';
 
 export type TimelineElementKind =
   | 'video'
@@ -72,6 +77,9 @@ export interface TimelineTrackElement {
   voiceEffectId?: VoiceEffectPresetId;
   voicePitchSemitones?: number | null;
   voiceEffectSegments?: VoiceEffectSegment[];
+  // Per-cut outgoing transition toward the next adjacent visual clip on the same track
+  outTransitionId?: QuranImageTransitionId | 'none';
+  outTransitionDurationSec?: number;
   // Continuity placement on built-in V1 Scènes / A1 Audio principal rows (never overlaps base clip)
   continuitySlot?: 'before' | 'after';
   continuityOrder?: number;
@@ -211,6 +219,52 @@ export function isVisualTimelineElementKind(kind: TimelineElementKind): boolean 
   return kind === 'video' || kind === 'image' || kind === 'text';
 }
 
+export type TimelineTrackCategory = 'empty' | 'media' | 'audio' | 'sfx' | 'text';
+
+/**
+ * Strict track separation rules:
+ * - 'media': images and videos go together (never mixed with audio, SFX, or text)
+ * - 'audio': voice & music audio only (never mixed with images/videos or SFX)
+ * - 'sfx': sound effects / noises on their own dedicated track
+ * - 'text': text/subtitle elements on their own track
+ */
+export function getElementTrackCategory(
+  kind: TimelineElementKind
+): Exclude<TimelineTrackCategory, 'empty'> {
+  if (kind === 'video' || kind === 'image') return 'media';
+  if (kind === 'sfx') return 'sfx';
+  if (kind === 'text') return 'text';
+  return 'audio';
+}
+
+export function getTrackCategory(
+  track: Pick<StudioUniversalTrack, 'id' | 'elements'> | null | undefined
+): TimelineTrackCategory {
+  if (!track) return 'empty';
+  if (track.id === '__builtin_v1_scenes__') return 'media';
+  if (track.id === '__builtin_a1_audio__') return 'audio';
+  const els = track.elements || [];
+  if (els.length === 0) return 'empty';
+  return getElementTrackCategory(els[0].kind);
+}
+
+export function getTrackCategoryLabel(category: TimelineTrackCategory): string {
+  if (category === 'media') return 'Médias (images / vidéos)';
+  if (category === 'audio') return 'Audio';
+  if (category === 'sfx') return 'Bruits & SFX';
+  if (category === 'text') return 'Textes';
+  return 'Piste libre';
+}
+
+export function canAddKindToTrack(
+  track: Pick<StudioUniversalTrack, 'id' | 'elements'> | null | undefined,
+  kind: TimelineElementKind
+): boolean {
+  const cat = getTrackCategory(track);
+  if (cat === 'empty') return true;
+  return cat === getElementTrackCategory(kind);
+}
+
 function cloneChannels(channels?: Float32Array[]): Float32Array[] | undefined {
   if (!Array.isArray(channels) || channels.length === 0) return undefined;
   return channels.map((ch) => new Float32Array(ch));
@@ -317,6 +371,17 @@ export function normalizeTimelineElement(
     voiceEffectSegments: raw.voiceEffectSegments
       ? normalizeVoiceEffectSegments(raw.voiceEffectSegments)
       : undefined,
+    outTransitionId:
+      raw.outTransitionId === 'none'
+        ? 'none'
+        : isValidQuranTransitionId(raw.outTransitionId)
+        ? raw.outTransitionId
+        : undefined,
+    outTransitionDurationSec:
+      typeof raw.outTransitionDurationSec === 'number' &&
+      Number.isFinite(raw.outTransitionDurationSec)
+        ? Number(clampNum(raw.outTransitionDurationSec, 0.2, 3.0, 0.8).toFixed(2))
+        : undefined,
     continuitySlot:
       raw.continuitySlot === 'before' || raw.continuitySlot === 'after'
         ? raw.continuitySlot
@@ -387,13 +452,37 @@ export function reflowBuiltinContinuityElements(
   elements: TimelineTrackElement[],
   baseDur: number
 ): ContinuityReflowResult {
-  const safeBase = Math.max(0.5, Number.isFinite(baseDur) ? baseDur : 0.5);
+  const safeBase =
+    Number.isFinite(baseDur) && baseDur > 0.05 ? baseDur : 0;
   const sortFn = (a: TimelineTrackElement, b: TimelineTrackElement) => {
     const oa = typeof a.continuityOrder === 'number' ? a.continuityOrder : a.startSec;
     const ob = typeof b.continuityOrder === 'number' ? b.continuityOrder : b.startSec;
     if (oa !== ob) return oa - ob;
     return a.id.localeCompare(b.id);
   };
+  // When baseDur is 0 (blank project with no surah/base sequence), pack every clip contiguously from 0s
+  if (safeBase === 0) {
+    const sorted = [...elements].sort(sortFn);
+    let cursor = 0;
+    const packed = sorted.map((el, idx) => {
+      const startSec = Number(cursor.toFixed(3));
+      cursor += Math.max(0.15, el.durationSec);
+      return {
+        ...el,
+        continuitySlot: 'after' as const,
+        continuityOrder: idx,
+        startSec,
+      };
+    });
+    const totalSec = Number(cursor.toFixed(3));
+    return {
+      elements: packed,
+      beforeTotalSec: 0,
+      afterTotalSec: totalSec,
+      totalSec,
+    };
+  }
+
   const beforeEls = elements.filter((e) => e.continuitySlot === 'before').sort(sortFn);
   const afterEls = elements.filter((e) => e.continuitySlot !== 'before').sort(sortFn);
 
@@ -429,6 +518,122 @@ export function reflowBuiltinContinuityElements(
     afterTotalSec,
     totalSec: Number((beforeTotalSec + safeBase + afterTotalSec).toFixed(3)),
   };
+}
+
+/**
+ * Reorders an element inside a contiguous built-in track based on a dragged center timestamp.
+ * Allows smooth slide-to-reorder between multiple images/videos on the same track.
+ */
+export function reorderBuiltinElementsByCenterSec(
+  elements: TimelineTrackElement[],
+  draggedId: string,
+  targetCenterSec: number,
+  baseDur: number
+): TimelineTrackElement[] {
+  const safeBase = Number.isFinite(baseDur) && baseDur > 0.05 ? baseDur : 0;
+  const packed = reflowBuiltinContinuityElements(elements, safeBase);
+  const dragged = packed.elements.find((e) => e.id === draggedId);
+  if (!dragged) return elements;
+
+  if (safeBase === 0) {
+    const others = packed.elements.filter((e) => e.id !== draggedId);
+    let insertIdx = others.length;
+    for (let i = 0; i < others.length; i++) {
+      const mid = others[i].startSec + others[i].durationSec / 2;
+      if (targetCenterSec < mid) {
+        insertIdx = i;
+        break;
+      }
+    }
+    const nextOrdered = [
+      ...others.slice(0, insertIdx),
+      dragged,
+      ...others.slice(insertIdx),
+    ].map((el, idx) => ({
+      ...el,
+      continuitySlot: 'after' as const,
+      continuityOrder: idx,
+    }));
+    return reflowBuiltinContinuityElements(nextOrdered, 0).elements;
+  }
+
+  const midpoint = packed.beforeTotalSec + safeBase / 2;
+  const nextSlot: 'before' | 'after' = targetCenterSec < midpoint ? 'before' : 'after';
+  const sameSlotOthers = packed.elements.filter(
+    (e) => e.id !== draggedId && e.continuitySlot === nextSlot
+  );
+  const otherSlotEls = packed.elements.filter(
+    (e) => e.id !== draggedId && e.continuitySlot !== nextSlot
+  );
+  let insertIdx = sameSlotOthers.length;
+  for (let i = 0; i < sameSlotOthers.length; i++) {
+    const mid = sameSlotOthers[i].startSec + sameSlotOthers[i].durationSec / 2;
+    if (targetCenterSec < mid) {
+      insertIdx = i;
+      break;
+    }
+  }
+  const reorderedSlot = [
+    ...sameSlotOthers.slice(0, insertIdx),
+    { ...dragged, continuitySlot: nextSlot },
+    ...sameSlotOthers.slice(insertIdx),
+  ].map((el, idx) => ({ ...el, continuityOrder: idx }));
+  return reflowBuiltinContinuityElements([...otherSlotEls, ...reorderedSlot], safeBase).elements;
+}
+
+export interface VisualClipCut {
+  fromElement: TimelineTrackElement;
+  toElement: TimelineTrackElement;
+  cutSec: number;
+  gapSec: number;
+  transitionId: QuranImageTransitionId | 'none';
+  durationSec: number;
+}
+
+/**
+ * Finds adjacent visual clips (video/image) on a track whose boundary forms a cut
+ * eligible for a between-clip transition.
+ */
+export function findAdjacentVisualCuts(
+  elements: TimelineTrackElement[],
+  maxGapSec = 0.45
+): VisualClipCut[] {
+  const visuals = (elements || [])
+    .filter((el) => el.kind === 'video' || el.kind === 'image')
+    .sort((a, b) => a.startSec - b.startSec || a.id.localeCompare(b.id));
+  if (visuals.length < 2) return [];
+  const cuts: VisualClipCut[] = [];
+  for (let i = 0; i < visuals.length - 1; i++) {
+    const fromEl = visuals[i];
+    const toEl = visuals[i + 1];
+    const fromEnd = fromEl.startSec + fromEl.durationSec;
+    const gapSec = toEl.startSec - fromEnd;
+    if (gapSec <= maxGapSec && toEl.startSec >= fromEl.startSec + 0.05) {
+      const cutSec = Number(((fromEnd + toEl.startSec) / 2).toFixed(3));
+      const transitionId: QuranImageTransitionId | 'none' =
+        fromEl.outTransitionId && fromEl.outTransitionId !== 'none'
+          ? fromEl.outTransitionId
+          : 'none';
+      const maxDur = Math.max(
+        0.2,
+        Math.min(3.0, Math.min(fromEl.durationSec, toEl.durationSec) * 0.85)
+      );
+      const rawDur =
+        typeof fromEl.outTransitionDurationSec === 'number' &&
+        Number.isFinite(fromEl.outTransitionDurationSec)
+          ? fromEl.outTransitionDurationSec
+          : 0.8;
+      cuts.push({
+        fromElement: fromEl,
+        toElement: toEl,
+        cutSec,
+        gapSec: Number(gapSec.toFixed(3)),
+        transitionId,
+        durationSec: Number(Math.min(maxDur, Math.max(0.2, rawDur)).toFixed(2)),
+      });
+    }
+  }
+  return cuts;
 }
 
 export function reflowBuiltinTrackInList(
@@ -929,7 +1134,91 @@ export function renderUniversalTracksVisualsOnCanvas(
   canvasWidth: number,
   canvasHeight: number
 ): void {
-  const activeItems = resolveActiveVisualElements(tracks, currentSec);
+  const resolveMediaSource = (
+    el: TimelineTrackElement
+  ): { source: HTMLImageElement | HTMLVideoElement; w: number; h: number } | null => {
+    if (!el.url) return null;
+    if (el.kind === 'video') {
+      const vid = mediaCache.videos.get(el.url);
+      if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        return { source: vid, w: vid.videoWidth, h: vid.videoHeight };
+      }
+      return null;
+    }
+    const img = mediaCache.images.get(el.url);
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      return { source: img, w: img.naturalWidth, h: img.naturalHeight };
+    }
+    return null;
+  };
+
+  // Detect any active between-clip transition windows across visible tracks
+  const transitionRenderedIds = new Set<string>();
+  const activeTransitionRenders: Array<{
+    fromEl: TimelineTrackElement;
+    toEl: TimelineTrackElement;
+    transitionId: QuranImageTransitionId;
+    progress: number;
+    zIndex: number;
+  }> = [];
+
+  for (const track of tracks) {
+    if (track.hidden) continue;
+    const cuts = findAdjacentVisualCuts(track.elements || []);
+    for (const cut of cuts) {
+      if (cut.transitionId === 'none') continue;
+      const half = cut.durationSec / 2;
+      const winStart = cut.cutSec - half;
+      const winEnd = cut.cutSec + half;
+      if (currentSec >= winStart && currentSec <= winEnd) {
+        const fromSrc = resolveMediaSource(cut.fromElement);
+        const toSrc = resolveMediaSource(cut.toElement);
+        if (fromSrc && toSrc) {
+          const progress = Math.max(
+            0,
+            Math.min(1, (currentSec - winStart) / Math.max(0.05, cut.durationSec))
+          );
+          activeTransitionRenders.push({
+            fromEl: cut.fromElement,
+            toEl: cut.toElement,
+            transitionId: cut.transitionId,
+            progress,
+            zIndex: Math.max(cut.fromElement.zIndex, cut.toElement.zIndex),
+          });
+          transitionRenderedIds.add(cut.fromElement.id);
+          transitionRenderedIds.add(cut.toElement.id);
+        }
+      }
+    }
+  }
+
+  for (const trRender of activeTransitionRenders.sort((a, b) => a.zIndex - b.zIndex)) {
+    const fromSrc = resolveMediaSource(trRender.fromEl);
+    const toSrc = resolveMediaSource(trRender.toEl);
+    if (!fromSrc || !toSrc) continue;
+    ctx.save();
+    renderQuranImageTransition({
+      ctx,
+      width: canvasWidth,
+      height: canvasHeight,
+      fromSource: fromSrc.source,
+      fromNaturalWidth: fromSrc.w,
+      fromNaturalHeight: fromSrc.h,
+      toSource: toSrc.source,
+      toNaturalWidth: toSrc.w,
+      toNaturalHeight: toSrc.h,
+      fromScale: 1,
+      toScale: 1,
+      baseFilter: 'none',
+      progress: trRender.progress,
+      transitionId: trRender.transitionId,
+    });
+    ctx.restore();
+  }
+
+  const activeItems = resolveActiveVisualElements(tracks, currentSec).filter(
+    ({ element }) => !transitionRenderedIds.has(element.id)
+  );
   if (activeItems.length === 0) return;
 
   const scaleFactor = Math.max(0.5, canvasWidth / 1080);
