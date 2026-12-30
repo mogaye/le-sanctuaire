@@ -990,8 +990,16 @@ export function resolveActiveVisualElements(
  * Converts all audio elements (`music`, `voice`, `sfx`) inside universal tracks
  * into SerializedExtraAudioTrack[] for seamless playback and MP4 export.
  */
+export interface UniversalAudioFallbackItem {
+  id: string;
+  name: string;
+  buffer: AudioBuffer;
+  durationSec?: number;
+}
+
 export function universalTracksToSerializedAudioTracks(
-  tracks: StudioUniversalTrack[]
+  tracks: StudioUniversalTrack[],
+  fallbackVoiceItems?: UniversalAudioFallbackItem[]
 ): SerializedExtraAudioTrack[] {
   const result: SerializedExtraAudioTrack[] = [];
   for (const track of tracks) {
@@ -1060,6 +1068,43 @@ export function universalTracksToSerializedAudioTracks(
             voicePitchSemitones: el.voicePitchSemitones,
             voiceEffectSegments: el.voiceEffectSegments,
           };
+        }
+        if (fallbackVoiceItems && fallbackVoiceItems.length > 0) {
+          const normLabel = (el.label || '').trim().toLowerCase();
+          const matched =
+            (el.voiceAudioId
+              ? fallbackVoiceItems.find((a) => a.id === el.voiceAudioId)
+              : undefined) ||
+            (normLabel
+              ? fallbackVoiceItems.find(
+                  (a) => (a.name || '').trim().toLowerCase() === normLabel
+                )
+              : undefined);
+          if (matched && matched.buffer && matched.buffer.numberOfChannels > 0) {
+            const channels: Float32Array[] = [];
+            for (let ch = 0; ch < Math.min(2, matched.buffer.numberOfChannels); ch++) {
+              channels.push(matched.buffer.getChannelData(ch));
+            }
+            return {
+              id: el.id,
+              label: el.label,
+              kind: 'custom',
+              startSec: el.startSec,
+              durationSec: el.durationSec,
+              sourceDurationSec: el.sourceDurationSec || matched.durationSec || el.durationSec,
+              trimStartSec: el.trimStartSec || 0,
+              volumePct: el.volumePct,
+              muted: el.muted,
+              loop: el.loop,
+              channels,
+              sampleRate: matched.buffer.sampleRate,
+              peaks: el.peaks,
+              voiceAudioId: el.voiceAudioId || matched.id,
+              voiceEffectId: el.voiceEffectId,
+              voicePitchSemitones: el.voicePitchSemitones,
+              voiceEffectSegments: el.voiceEffectSegments,
+            };
+          }
         }
         return null;
       })

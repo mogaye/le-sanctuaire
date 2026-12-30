@@ -1265,6 +1265,11 @@ function createModulatedLoopingAmbientBuffer(
   return createAudioBufferFromSamples(ctx, [outL, outR], rate);
 }
 
+const customBufferCacheByCtx = new WeakMap<
+  BaseAudioContext,
+  WeakMap<Float32Array, AudioBuffer>
+>();
+
 /**
  * Schedules unlimited extra audio tracks and positioned multi-clips onto either live AudioContext or OfflineAudioContext.
  */
@@ -1379,42 +1384,59 @@ export function scheduleExtraAudioTracks(
         const rawRate = clip.sampleRate || ctx.sampleRate;
         const srcDurSec = (clip.channels[0]?.length || 0) / Math.max(8000, rawRate);
         const timelineSegs = buildClipRelativeVoiceSegments(clip, false);
-        if (timelineSegs.length > 0 && clip.loop && clip.durationSec > srcDurSec + 0.05) {
-          const tiled = tileChannelsToDuration(
-            clip.channels,
-            rawRate,
-            clip.durationSec,
-            clip.trimStartSec
-          );
-          const processed = applyVoiceEffectTimelineToChannels(
-            tiled,
-            rawRate,
-            fxId,
-            clip.voicePitchSemitones,
-            timelineSegs
-          );
-          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
-          scheduleClip = { ...clip, trimStartSec: 0, loop: false };
-        } else if (timelineSegs.length > 0) {
-          const localSegs = buildClipRelativeVoiceSegments(clip, true);
-          const processed = applyVoiceEffectTimelineToChannels(
-            clip.channels,
-            rawRate,
-            fxId,
-            clip.voicePitchSemitones,
-            localSegs
-          );
-          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
-        } else {
-          const processed = isFxNeutral
-            ? { channels: clip.channels, sampleRate: rawRate }
-            : applyVoiceEffectToChannels(
-                clip.channels,
-                rawRate,
-                fxId,
-                clip.voicePitchSemitones
-              );
-          buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+        try {
+          if (timelineSegs.length > 0 && clip.loop && clip.durationSec > srcDurSec + 0.05) {
+            const tiled = tileChannelsToDuration(
+              clip.channels,
+              rawRate,
+              clip.durationSec,
+              clip.trimStartSec
+            );
+            const processed = applyVoiceEffectTimelineToChannels(
+              tiled,
+              rawRate,
+              fxId,
+              clip.voicePitchSemitones,
+              timelineSegs
+            );
+            buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+            scheduleClip = { ...clip, trimStartSec: 0, loop: false };
+          } else if (timelineSegs.length > 0) {
+            const localSegs = buildClipRelativeVoiceSegments(clip, true);
+            const processed = applyVoiceEffectTimelineToChannels(
+              clip.channels,
+              rawRate,
+              fxId,
+              clip.voicePitchSemitones,
+              localSegs
+            );
+            buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+          } else if (isFxNeutral) {
+            const cachedCtxMap = customBufferCacheByCtx.get(ctx);
+            const cachedBuf = cachedCtxMap?.get(clip.channels[0]);
+            if (cachedBuf && cachedBuf.sampleRate === Math.max(8000, Math.min(96000, Math.round(rawRate)))) {
+              buffer = cachedBuf;
+            } else {
+              buffer = createAudioBufferFromSamples(ctx, clip.channels, rawRate);
+              let ctxMap = cachedCtxMap;
+              if (!ctxMap) {
+                ctxMap = new WeakMap<Float32Array, AudioBuffer>();
+                customBufferCacheByCtx.set(ctx, ctxMap);
+              }
+              ctxMap.set(clip.channels[0], buffer);
+            }
+          } else {
+            const processed = applyVoiceEffectToChannels(
+              clip.channels,
+              rawRate,
+              fxId,
+              clip.voicePitchSemitones
+            );
+            buffer = createAudioBufferFromSamples(ctx, processed.channels, processed.sampleRate);
+          }
+        } catch (err) {
+          console.warn('[StudioAudio] Unable to build AudioBuffer for clip:', clip.label, err);
+          buffer = null;
         }
       } else if (clip.presetId) {
         const timelineSegs = buildClipRelativeVoiceSegments(clip, false);

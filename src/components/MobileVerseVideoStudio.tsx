@@ -870,6 +870,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
   extraAudioTracksRef.current = extraAudioTracks;
   const universalTracksRef = useRef<StudioUniversalTrack[]>([]);
   universalTracksRef.current = universalTracks;
+  const voiceAudioLibraryRef = useRef<ImportedVoiceAudioItem[]>([]);
+  voiceAudioLibraryRef.current = voiceAudioLibrary;
+  const audioMutedRef = useRef<boolean>(audioMuted);
+  audioMutedRef.current = audioMuted;
+  const audioVolumePctRef = useRef<number>(audioVolumePct);
+  audioVolumePctRef.current = audioVolumePct;
+  const simStatusRef = useRef(simStatus);
+  simStatusRef.current = simStatus;
+  const simTimeSecRef = useRef<number>(simTimeSec);
+  simTimeSecRef.current = simTimeSec;
+  const skipNextExtraAudioRescheduleRef = useRef<boolean>(false);
+  const [universalMediaReadyTick, setUniversalMediaReadyTick] = useState<number>(0);
   const selectedUniversalElementRef = useRef<SelectedUniversalElementRef | null>(null);
   selectedUniversalElementRef.current = selectedUniversalElement;
   const timelineClipboardRef = useRef<TimelineClipboardPayload | null>(null);
@@ -967,6 +979,43 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         }
         const previousCustomItems = customMediaRef.current;
         setCustomMedia(items);
+        // Re-link any draft-restored universal track image/video elements whose blob: URLs expired after reload
+        if (items.length > 0) {
+          setUniversalTracks((prev) => {
+            let changed = false;
+            const next = prev.map((tr) => {
+              let trChanged = false;
+              const nextEls = (tr.elements || []).map((el) => {
+                if (
+                  (el.kind !== 'image' && el.kind !== 'video') ||
+                  !el.url ||
+                  !el.url.startsWith('blob:')
+                ) {
+                  return el;
+                }
+                const normLabel = (el.label || '').trim().toLowerCase();
+                const matched = items.find(
+                  (m) => m.kind === el.kind && (m.name || '').trim().toLowerCase() === normLabel
+                );
+                if (matched && matched.url && matched.url !== el.url) {
+                  trChanged = true;
+                  return {
+                    ...el,
+                    url: matched.url,
+                    thumbUrl: matched.thumbUrl || el.thumbUrl,
+                  };
+                }
+                return el;
+              });
+              if (trChanged) {
+                changed = true;
+                return { ...tr, elements: nextEls };
+              }
+              return tr;
+            });
+            return changed ? next : prev;
+          });
+        }
         if (previousCustomItems.length > 0) {
           setTimeout(() => {
             for (const prev of previousCustomItems) {
@@ -1041,6 +1090,52 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 return { ...t, clips: nextClips };
               }
               return t;
+            });
+            return changed ? next : prev;
+          });
+          // Hydrate draft-restored voice/custom audio elements inside universalTracks (channels are stripped on draft save)
+          setUniversalTracks((prev) => {
+            let changed = false;
+            const next = prev.map((tr) => {
+              let trChanged = false;
+              const nextEls = (tr.elements || []).map((el) => {
+                if (
+                  (el.kind !== 'voice' && el.kind !== 'music') ||
+                  (el.kind === 'music' && el.presetId) ||
+                  (el.channels && el.channels.length > 0)
+                ) {
+                  return el;
+                }
+                const normLabel = (el.label || '').trim().toLowerCase();
+                const matched =
+                  (el.voiceAudioId
+                    ? items.find((a) => a.id === el.voiceAudioId)
+                    : undefined) ||
+                  (normLabel
+                    ? items.find((a) => (a.name || '').trim().toLowerCase() === normLabel)
+                    : undefined);
+                if (matched && matched.buffer && matched.buffer.numberOfChannels > 0) {
+                  trChanged = true;
+                  const cloned = cloneAudioBufferChannels(matched.buffer);
+                  const peaks =
+                    el.peaks && el.peaks.length >= 6
+                      ? el.peaks
+                      : extractWaveformPeaksFromAudioBuffer(matched.buffer, 48);
+                  return {
+                    ...el,
+                    voiceAudioId: el.voiceAudioId || matched.id,
+                    channels: cloned.channels,
+                    sampleRate: cloned.sampleRate,
+                    peaks,
+                  };
+                }
+                return el;
+              });
+              if (trChanged) {
+                changed = true;
+                return { ...tr, elements: nextEls };
+              }
+              return tr;
             });
             return changed ? next : prev;
           });
@@ -2677,7 +2772,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         );
       }
     };
-  }, [isVoiceNoteMode, isVoiceNoteQuranSource, voiceNoteRenderConfig, voiceNoteTimeline]);
+  }, [isVoiceNoteMode, isVoiceNoteQuranSource, voiceNoteRenderConfig, voiceNoteTimeline, universalMediaReadyTick, universalTracks]);
 
   const voiceNoteSignature = useMemo(
     () =>
@@ -3624,7 +3719,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         );
       }
     };
-  }, [isQuizMode, quizRenderConfig, quizTimeline]);
+  }, [isQuizMode, quizRenderConfig, quizTimeline, universalMediaReadyTick, universalTracks]);
 
   const quizSignature = useMemo(
     () =>
@@ -5499,17 +5594,27 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   useEffect(() => {
     if (simStatus !== 'playing') return;
+    if (skipNextExtraAudioRescheduleRef.current) {
+      skipNextExtraAudioRescheduleRef.current = false;
+      return;
+    }
     const ctx = audioCtxRef.current;
     const gain = audioGainNodeRef.current;
     const tl = simTimelineRef.current;
     if (!ctx || ctx.state === 'closed' || !gain || !tl) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     if (extraAudioControllerRef.current) {
       extraAudioControllerRef.current.stop();
       extraAudioControllerRef.current = null;
     }
     const mergedAudioTracks = [
       ...extraAudioTracksRef.current.map(serializeExtraAudioTrack),
-      ...universalTracksToSerializedAudioTracks(universalTracksRef.current),
+      ...universalTracksToSerializedAudioTracks(
+        universalTracksRef.current,
+        voiceAudioLibraryRef.current
+      ),
     ];
     if (mergedAudioTracks.length === 0) return;
     const elapsed = Math.max(
@@ -5524,7 +5629,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       tl.totalDurationSec,
       elapsed
     );
-  }, [extraAudioScheduleKey, simStatus]);
+  }, [extraAudioScheduleKey, simStatus, voiceAudioLibrary]);
 
   // Preload image & video elements referenced inside universal tracks
   const universalVisualUrlsKey = universalTracks
@@ -5537,21 +5642,72 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   useEffect(() => {
     const cache = universalMediaCacheRef.current;
-    const imgUrls = new Set<string>();
+    const isCrossOriginHttp = (rawUrl: string): boolean => {
+      if (!rawUrl || rawUrl.startsWith('blob:') || rawUrl.startsWith('data:') || rawUrl.startsWith('/')) {
+        return false;
+      }
+      try {
+        const parsed = new URL(rawUrl, window.location.href);
+        return parsed.origin !== window.location.origin;
+      } catch {
+        return false;
+      }
+    };
+    const imgEntries = new Map<string, string>();
     const vidUrls = new Set<string>();
     for (const tr of universalTracksRef.current) {
       for (const el of tr.elements || []) {
         if (!el.url) continue;
-        if (el.kind === 'image') imgUrls.add(el.url);
+        if (el.kind === 'image') imgEntries.set(el.url, el.label || '');
         else if (el.kind === 'video') vidUrls.add(el.url);
       }
     }
-    for (const url of imgUrls) {
-      if (cache.images.has(url)) continue;
+    const handleImageLoaded = () => {
+      setUniversalMediaReadyTick((t) => t + 1);
+      drawSimFrameAt(simTimeSecRef.current);
+    };
+    for (const [url, label] of imgEntries.entries()) {
+      const existingImg = cache.images.get(url);
+      if (existingImg) {
+        if (existingImg.complete && existingImg.naturalWidth > 0) continue;
+        // If previously failed, remove and retry
+        if (existingImg.complete && existingImg.naturalWidth === 0) {
+          cache.images.delete(url);
+        } else {
+          continue;
+        }
+      }
       const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        drawSimFrameAt(simTimeSec);
+      const useCors = isCrossOriginHttp(url);
+      if (useCors) {
+        img.crossOrigin = 'anonymous';
+      }
+      let retriedWithoutCors = !useCors;
+      let triedPresetFallback = false;
+      img.onload = handleImageLoaded;
+      img.onerror = () => {
+        if (!retriedWithoutCors) {
+          retriedWithoutCors = true;
+          img.removeAttribute('crossorigin');
+          img.src = url;
+          return;
+        }
+        if (!triedPresetFallback && label) {
+          triedPresetFallback = true;
+          const normLabel = label.trim().toLowerCase();
+          const presetBg =
+            MOBILE_VERTICAL_BACKGROUNDS.find(
+              (b) => b.name.trim().toLowerCase() === normLabel
+            ) ||
+            STUDIO_4K_BACKGROUNDS.find(
+              (b) => b.name.trim().toLowerCase() === normLabel
+            );
+          if (presetBg && presetBg.url && presetBg.url !== url) {
+            img.src = presetBg.url;
+            return;
+          }
+        }
+        cache.images.delete(url);
       };
       img.src = url;
       cache.images.set(url, img);
@@ -5559,12 +5715,26 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     for (const url of vidUrls) {
       if (cache.videos.has(url)) continue;
       const vid = document.createElement('video');
-      vid.crossOrigin = 'anonymous';
+      const useCors = isCrossOriginHttp(url);
+      if (useCors) {
+        vid.crossOrigin = 'anonymous';
+      }
       vid.playsInline = true;
       vid.preload = 'auto';
+      let retriedWithoutCors = !useCors;
       vid.onloadeddata = () => {
-        syncUniversalVideosAt(simTimeSec, simStatus === 'playing');
-        drawSimFrameAt(simTimeSec);
+        setUniversalMediaReadyTick((t) => t + 1);
+        syncUniversalVideosAt(simTimeSecRef.current, simStatusRef.current === 'playing');
+        drawSimFrameAt(simTimeSecRef.current);
+      };
+      vid.onerror = () => {
+        if (!retriedWithoutCors) {
+          retriedWithoutCors = true;
+          vid.removeAttribute('crossorigin');
+          vid.src = url;
+          return;
+        }
+        cache.videos.delete(url);
       };
       vid.src = url;
       cache.videos.set(url, vid);
@@ -6165,12 +6335,12 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     ]
   );
 
-  // Immediately repaint preview when universal tracks, clip positions, or transitions change
+  // Immediately repaint preview when universal tracks, clip positions, loaded media, or transitions change
   useEffect(() => {
     if (!isOpen) return;
     if (simStatus === 'playing') return;
     drawSimFrameAt(simTimeSec);
-  }, [isOpen, universalTracks, simTimeSec, simStatus, drawSimFrameAt]);
+  }, [isOpen, universalTracks, universalMediaReadyTick, simTimeSec, simStatus, drawSimFrameAt]);
 
   const beginInlineSimulationFromOffset = useCallback(
     (
@@ -6213,7 +6383,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         audioGainNodeRef.current = gain;
       }
       const gainTarget = audioGainNodeRef.current;
-      const gainLevel = audioMuted ? 0 : Math.max(0, Math.min(1, audioVolumePct / 100));
+      const gainLevel = audioMutedRef.current
+        ? 0
+        : Math.max(0, Math.min(1, audioVolumePctRef.current / 100));
       try {
         gainTarget.gain.setValueAtTime(gainLevel, ctx.currentTime);
       } catch {
@@ -6233,7 +6405,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
       const mergedPlaybackAudio = [
         ...extraAudioTracksRef.current.map(serializeExtraAudioTrack),
-        ...universalTracksToSerializedAudioTracks(universalTracksRef.current),
+        ...universalTracksToSerializedAudioTracks(
+          universalTracksRef.current,
+          voiceAudioLibraryRef.current
+        ),
       ];
       if (mergedPlaybackAudio.length > 0) {
         extraAudioControllerRef.current = scheduleExtraAudioTracks(
@@ -6243,6 +6418,10 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           exactTimeline.totalDurationSec,
           offsetSec
         );
+      }
+      // Prevent the simStatus -> 'playing' effect from immediately tearing down and re-allocating the audio buffers we just scheduled
+      if (simStatusRef.current !== 'playing') {
+        skipNextExtraAudioRescheduleRef.current = true;
       }
       syncUniversalVideosAt(offsetSec, true);
 
