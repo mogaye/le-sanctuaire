@@ -1002,7 +1002,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         const items = rawItems.filter((a) => !deletedVoiceAudioIdsRef.current.has(a.id));
         setVoiceAudioLibrary(items);
         setActiveVoiceAudioId((prev) =>
-          prev && items.some((a) => a.id === prev) ? prev : items[0]?.id || null
+          prev && items.some((a) => a.id === prev) ? prev : null
         );
         // Hydrate any draft-restored custom audio clips with PCM channels from saved audio library
         if (items.length > 0) {
@@ -2219,9 +2219,9 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
 
   const activeVoiceAudio = useMemo(
     () =>
-      voiceAudioLibrary.find((a) => a.id === activeVoiceAudioId) ||
-      voiceAudioLibrary[0] ||
-      null,
+      activeVoiceAudioId
+        ? voiceAudioLibrary.find((a) => a.id === activeVoiceAudioId) || null
+        : null,
     [voiceAudioLibrary, activeVoiceAudioId]
   );
 
@@ -2537,14 +2537,18 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     if (voiceNoteSlicedPlan && voiceNoteSlicedPlan.timeline.totalDurationSec > 0) {
       return voiceNoteSlicedPlan.timeline;
     }
-    return isVoiceNoteQuranSource
-      ? timeline
-      : buildVoiceNoteTimeline(activeVoiceAudio?.durationSec || 12, paceMultiplier);
+    if (isVoiceNoteQuranSource) {
+      return timeline;
+    }
+    if (!activeVoiceAudio || activeVoiceAudio.durationSec <= 0.05) {
+      return { segments: [], totalDurationSec: 0 };
+    }
+    return buildVoiceNoteTimeline(activeVoiceAudio.durationSec, paceMultiplier);
   }, [
     voiceNoteSlicedPlan,
     isVoiceNoteQuranSource,
     timeline,
-    activeVoiceAudio?.durationSec,
+    activeVoiceAudio,
     paceMultiplier,
   ]);
 
@@ -5275,7 +5279,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 savedItem,
                 ...prev.filter((it) => it.id !== savedItem.id),
               ]);
-              setActiveVoiceAudioId((curr) => curr || savedItem.id);
               if (projectSelectionActive) {
                 setProjectSelectedAudioIds((prev) =>
                   prev.includes(savedItem.id) ? prev : [savedItem.id, ...prev]
@@ -5296,7 +5299,6 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                   savedItem,
                   ...prev.filter((it) => it.id !== savedItem.id),
                 ]);
-                setActiveVoiceAudioId((curr) => curr || savedItem.id);
                 if (projectSelectionActive) {
                   setProjectSelectedAudioIds((prev) =>
                     prev.includes(savedItem.id) ? prev : [savedItem.id, ...prev]
@@ -5977,9 +5979,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
       setSimTimeSec(0);
       setVoiceAudioLibrary((prev) => {
         const next = prev.filter((it) => it.id !== id);
-        setActiveVoiceAudioId((curId) =>
-          curId === id ? next[0]?.id || null : curId
-        );
+        setActiveVoiceAudioId((curId) => (curId === id ? null : curId));
         return next;
       });
       setModulatedVoiceState((prev) =>
@@ -7314,10 +7314,15 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
         if (d.voiceNoteConfig) {
           setVoiceNoteConfig(normalizeVoiceNoteConfig(d.voiceNoteConfig));
         }
-        setActiveVoiceAudioId(d.activeVoiceAudioId ?? null);
         setVoiceIntervalsByKey(d.voiceIntervalsByKey || {});
         setExtraAudioTracks(deserializeExtraAudioTracksFromDraft(d.extraAudioTracks));
         const restoredUniversal = deserializeUniversalTracksFromDraft(d.universalTracks);
+        const isDuplicateBaseAudio =
+          Boolean(d.activeVoiceAudioId) &&
+          restoredUniversal.some((tr) =>
+            (tr.elements || []).some((el) => el.voiceAudioId === d.activeVoiceAudioId)
+          );
+        setActiveVoiceAudioId(isDuplicateBaseAudio ? null : d.activeVoiceAudioId ?? null);
         setUniversalTracks(restoredUniversal);
         setActiveTargetTrackId(restoredUniversal[0]?.id ?? null);
         setSelectedUniversalElement(null);
@@ -7361,6 +7366,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
     setSelectedTextOverlayId(null);
     setSelectedImageOverlayId(null);
     setSelectedAudioClip(null);
+    setActiveVoiceAudioId(null);
 
     const bundle = draftRequest?.bundle;
     if (bundle) {
@@ -8062,9 +8068,7 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
                 );
               }
             }}
-            onSelectAudioItem={(audioId) => {
-              setActiveVoiceAudioId(audioId);
-            }}
+            onSelectAudioItem={undefined}
             onSelectOverlayItem={(overlayId) => {
               setSelectedImageOverlayId(overlayId);
               setSelectedTextOverlayId(null);
@@ -9131,6 +9135,75 @@ export const MobileVerseVideoStudio: React.FC<MobileVerseVideoStudioProps> = ({
           setDvRightPanelMode('transitions');
           setIsInspectorCollapsed(false);
         }}
+        onRemoveBaseContent={() => {
+          stopSimulationPlayback();
+          setSimStatus('idle');
+          if (isVoiceNoteMode && !isVoiceNoteQuranSource) {
+            setActiveVoiceAudioId(null);
+            setModulatedVoiceState(null);
+          } else if (isQuizMode) {
+            setQuizQuestions([]);
+          } else {
+            setSelectedSurahs([]);
+          }
+          setSimTimeSec(0);
+          setMediaPoolImportNotice('Élément de base retiré de la timeline.');
+          window.setTimeout(() => setMediaPoolImportNotice(null), 2400);
+        }}
+        onConvertBaseVoiceToTrack={
+          isVoiceNoteMode && !isVoiceNoteQuranSource && activeVoiceAudio
+            ? () => {
+                const audioItem = activeVoiceAudio;
+                const existingAudioTrack = universalTracksRef.current.find(
+                  (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+                );
+                const audioCount = universalTracksRef.current.filter(
+                  (t) => !isBuiltinTrackId(t.id) && getTrackCategory(t) === 'audio'
+                ).length;
+                const destId =
+                  existingAudioTrack?.id ||
+                  `auto_audio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+                const trackName = existingAudioTrack?.name || `Audio ${audioCount + 1}`;
+                const cloned = cloneAudioBufferChannels(audioItem.buffer);
+                const peaks =
+                  audioItem.peaks && audioItem.peaks.length >= 6
+                    ? audioItem.peaks
+                    : extractWaveformPeaksFromAudioBuffer(audioItem.buffer, 48);
+                const el = createTimelineElement({
+                  kind: 'voice',
+                  label: audioItem.name,
+                  voiceAudioId: audioItem.id,
+                  startSec: 0,
+                  durationSec: audioItem.durationSec,
+                  sourceDurationSec: audioItem.durationSec,
+                  channels: cloned.channels,
+                  sampleRate: cloned.sampleRate,
+                  peaks,
+                  volumePct: 90,
+                  zIndex: 1,
+                });
+                setUniversalTracks((prev) => {
+                  const withTrack = prev.some((t) => t.id === destId)
+                    ? prev
+                    : [
+                        ...prev,
+                        {
+                          ...createUniversalTrack(trackName, prev.length),
+                          id: destId,
+                          name: trackName,
+                        },
+                      ];
+                  return addElementToTrack(withTrack, destId, el);
+                });
+                setActiveVoiceAudioId(null);
+                setModulatedVoiceState(null);
+                setActiveTargetTrackId(destId);
+                setSelectedUniversalElement({ trackId: destId, elementId: el.id });
+                setMediaPoolImportNotice(`« ${audioItem.name} » déplacé sur ${trackName}.`);
+                window.setTimeout(() => setMediaPoolImportNotice(null), 2600);
+              }
+            : undefined
+        }
         onSmartDropPoolItem={handleSmartDropPoolItem}
         onDropPoolItemOnTrack={(trackId, item: StudioDraggedPoolItem, startSec) => {
           const isExtraTrack = extraAudioTracksRef.current.some((t) => t.id === trackId);

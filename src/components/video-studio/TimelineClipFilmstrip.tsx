@@ -301,28 +301,38 @@ export const TimelineAudioWaveformStrip: React.FC<TimelineAudioWaveformStripProp
   element,
   playheadPct,
   displayDur,
-  baseBarCount,
-  baseDurationSec,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    setContainerWidth(el.clientWidth);
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect?.width ?? 0;
+      if (next > 0) setContainerWidth(next);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const peaks = useMemo(() => {
-    const proportionalTarget =
-      baseBarCount && baseDurationSec && baseDurationSec > 0.2
-        ? Math.max(
-            6,
-            Math.min(180, Math.round((element.durationSec / baseDurationSec) * baseBarCount))
-          )
-        : Math.max(16, Math.min(96, Math.round(element.durationSec * 2.4)));
+    const targetCount =
+      containerWidth > 0
+        ? Math.max(8, Math.min(260, Math.floor(containerWidth / 3.2)))
+        : Math.max(24, Math.min(140, Math.round(element.durationSec * 2.5)));
 
     if (element.peaks && element.peaks.length >= 8) {
-      return resamplePeaks(element.peaks, proportionalTarget);
+      return resamplePeaks(element.peaks, targetCount);
     }
     if (element.presetId) {
       return resamplePeaks(
-        generateAmbientTrackWaveformPeaks(element.presetId, Math.max(24, proportionalTarget)),
-        proportionalTarget
+        generateAmbientTrackWaveformPeaks(element.presetId, Math.max(24, targetCount)),
+        targetCount
       );
     }
-    return Array.from({ length: proportionalTarget }, (_, idx) => {
+    return Array.from({ length: targetCount }, (_, idx) => {
       const seed = (element.id.charCodeAt(idx % element.id.length) || 37) * 0.13;
       const amp =
         0.22 +
@@ -331,10 +341,11 @@ export const TimelineAudioWaveformStrip: React.FC<TimelineAudioWaveformStripProp
           (0.55 + 0.45 * Math.abs(Math.cos(idx * 0.19)));
       return Math.min(1, Math.max(0.14, amp));
     });
-  }, [baseBarCount, baseDurationSec, element.durationSec, element.id, element.peaks, element.presetId]);
+  }, [containerWidth, element.durationSec, element.id, element.peaks, element.presetId]);
 
   return (
     <div
+      ref={containerRef}
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 flex items-center px-0.5 gap-[1.5px] bg-[#131917]"
     >
@@ -349,7 +360,7 @@ export const TimelineAudioWaveformStrip: React.FC<TimelineAudioWaveformStripProp
         return (
           <span
             key={i}
-            className={`flex-1 rounded-[1px] transition-colors ${
+            className={`flex-1 max-w-[2.5px] rounded-[1px] transition-colors ${
               passed ? 'bg-[#4fd16e]' : 'bg-[#3b8f50]/80'
             }`}
             style={{

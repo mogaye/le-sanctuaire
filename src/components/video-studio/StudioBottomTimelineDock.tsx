@@ -252,6 +252,8 @@ interface StudioBottomTimelineDockProps {
   ) => void;
   selectedVisualCut?: { trackId: string; fromElementId: string } | null;
   onSelectVisualCut?: (ref: { trackId: string; fromElementId: string }) => void;
+  onRemoveBaseContent?: () => void;
+  onConvertBaseVoiceToTrack?: () => void;
 }
 
 interface ClipDragState {
@@ -349,7 +351,10 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
   onReorderBuiltinElement,
   selectedVisualCut = null,
   onSelectVisualCut,
+  onRemoveBaseContent,
+  onConvertBaseVoiceToTrack,
 }) => {
+  const [selectedBaseBlock, setSelectedBaseBlock] = useState<'v1' | 'a1' | null>(null);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const clampZoom = (z: number) => Math.max(0.1, Math.min(16, Number(z.toFixed(2))));
@@ -744,6 +749,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
     onSelectAudioClip(null);
     onSelectImageOverlay?.(null);
     onSelectTextOverlay?.(null);
+    setSelectedBaseBlock(null);
     onSelectTargetTrack?.(track.id);
     onSelectUniversalElement?.({ trackId: track.id, elementId: element.id });
     if (track.locked) return;
@@ -1701,14 +1707,29 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
               {(hasAnyBaseAudio || (a1BuiltinTrack && a1BuiltinTrack.elements.length > 0)) && (
                 <div
                   style={{ height: `${a1RowHeightPx}px` }}
-                  className="px-2 flex items-center justify-between border-b border-[#252830] shrink-0 bg-[#1e1f24]"
+                  className="px-2 flex items-center justify-between gap-1 border-b border-[#252830] shrink-0 bg-[#1e1f24]"
                 >
                   <span className="truncate text-[#9be7ad]">A1 Audio principal</span>
-                  {a1BuiltinTrack && a1BuiltinTrack.elements.length > 0 && (
-                    <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
-                      {(hasAnyBaseAudio ? 1 : 0) + a1BuiltinTrack.elements.length}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {a1BuiltinTrack && a1BuiltinTrack.elements.length > 0 && (
+                      <span className="text-[9px] font-mono text-[#8d96a6] tabular-nums">
+                        {(hasAnyBaseAudio ? 1 : 0) + a1BuiltinTrack.elements.length}
+                      </span>
+                    )}
+                    {hasAnyBaseAudio && onRemoveBaseContent && (
+                      <button
+                        type="button"
+                        title="Supprimer cet audio de base"
+                        onClick={() => {
+                          setSelectedBaseBlock(null);
+                          onRemoveBaseContent();
+                        }}
+                        className="w-4 h-4 rounded hover:bg-[#4a2020] text-[#8d93a1] hover:text-[#fca5a5] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2330,16 +2351,24 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                     const active =
                       simTimeSec >= shiftedStart && simTimeSec < shiftedEnd;
                     return (
-                      <button
+                      <div
                         key={`${seg.index}-${idx}`}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={(ev) => {
                           ev.stopPropagation();
+                          onSelectAudioClip(null);
+                          onSelectImageOverlay?.(null);
+                          onSelectTextOverlay?.(null);
+                          onSelectUniversalElement?.(null);
+                          setSelectedBaseBlock('v1');
                           onSeek(shiftedStart + 0.05);
                         }}
-                        title={`Scène ${idx + 1} (${formatTimeMMSS(shiftedStart)}) • Déposez avant ou après pour prolonger`}
+                        title={`Scène ${idx + 1} (${formatTimeMMSS(shiftedStart)}) • Cliquer pour supprimer ou déplacer`}
                         className={`group absolute top-0.5 bottom-0.5 rounded-[2px] overflow-hidden text-left cursor-pointer border transition-colors bg-[#141518] ${
-                          active
+                          selectedBaseBlock === 'v1'
+                            ? 'border-[#e04f3e] ring-1 ring-[#e04f3e] text-white z-20'
+                            : active
                             ? 'border-[#e04f3e] text-white z-10'
                             : 'border-[#4c88c4] text-[#f0f6fc] hover:border-[#7fb2e5]'
                         }`}
@@ -2365,7 +2394,25 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                             ? `Note ${idx + 1}`
                             : `V${idx + 1}`}
                         </span>
-                      </button>
+                        {onRemoveBaseContent && (
+                          <button
+                            type="button"
+                            title="Supprimer cet élément"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setSelectedBaseBlock(null);
+                              onRemoveBaseContent();
+                            }}
+                            className={`absolute top-1 right-1 z-30 w-4 h-4 rounded-[2px] bg-black/80 hover:bg-[#dc2626] text-white flex items-center justify-center cursor-pointer transition-opacity ${
+                              selectedBaseBlock === 'v1'
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover:opacity-100'
+                            }`}
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                   {v1BuiltinTrack &&
@@ -2401,7 +2448,22 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                 >
                   {hasAnyBaseAudio && (
                   <div
-                    className="h-full flex items-center px-0.5 gap-[1.5px]"
+                    role="button"
+                    tabIndex={0}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onSelectAudioClip(null);
+                      onSelectImageOverlay?.(null);
+                      onSelectTextOverlay?.(null);
+                      onSelectUniversalElement?.(null);
+                      setSelectedBaseBlock('a1');
+                    }}
+                    title="Audio principal • Cliquer pour supprimer ou déplacer vers une piste libre"
+                    className={`group relative h-full flex items-center px-0.5 gap-[1.5px] rounded-[2px] border overflow-hidden cursor-pointer transition-colors ${
+                      selectedBaseBlock === 'a1'
+                        ? 'border-[#e04f3e] ring-1 ring-inset ring-[#e04f3e] bg-[#1a241f]'
+                        : 'border-[#2e6b3f]/80 hover:border-[#4fd16e] hover:bg-[#19231d]'
+                    }`}
                     style={{
                       marginLeft: `${Math.min(99, (a1Continuity.beforeTotalSec / displayDur) * 100)}%`,
                       width: `${Math.max(1, Math.min(100, (effectiveBaseDur / displayDur) * 100))}%`,
@@ -2418,7 +2480,7 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         <span
                           key={i}
                           aria-hidden="true"
-                          className={`flex-1 rounded-[1px] transition-colors ${
+                          className={`flex-1 max-w-[2.5px] rounded-[1px] transition-colors ${
                             passed ? 'bg-[#4fd16e]' : 'bg-[#3b8f50]/80'
                           }`}
                           style={{
@@ -2427,6 +2489,27 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
                         />
                       );
                     })}
+                    <span className="pointer-events-none absolute bottom-0.5 left-1 text-[8.5px] font-mono font-semibold text-[#d8f7df] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] truncate max-w-[85%] opacity-75 group-hover:opacity-100">
+                      {isVoiceNoteMode ? 'Note vocale' : isQuizMode ? 'Audio quiz' : 'Audio principal'}
+                    </span>
+                    {onRemoveBaseContent && (
+                      <button
+                        type="button"
+                        title="Supprimer cet audio"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setSelectedBaseBlock(null);
+                          onRemoveBaseContent();
+                        }}
+                        className={`absolute top-1 right-1 z-30 w-4 h-4 rounded-[2px] bg-black/80 hover:bg-[#dc2626] text-white flex items-center justify-center cursor-pointer transition-opacity ${
+                          selectedBaseBlock === 'a1'
+                            ? 'opacity-100'
+                            : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                      </button>
+                    )}
                   </div>
                   )}
                   {a1BuiltinTrack &&
@@ -2690,6 +2773,63 @@ export const StudioBottomTimelineDock: React.FC<StudioBottomTimelineDockProps> =
             </div>
           </div>
 
+
+          {/* Selected Base Block (Note 1 / V1 / A1 waveform) Inspector Bar */}
+          {selectedBaseBlock && hasAnyBaseAudio && !resolvedActiveUniversalInfo && (
+            <div
+              data-testid="studio-selected-base-inspector"
+              className="px-3 py-1.5 border-t border-[#2d3039] bg-[#212329] text-[#dce1ea] flex flex-wrap items-center gap-2 text-[10.5px]"
+            >
+              <span className="px-1.5 py-0.5 rounded bg-[#3b8f50] text-white font-mono font-bold text-[8.5px]">
+                {selectedBaseBlock === 'a1' ? 'AUDIO' : 'BASE'}
+              </span>
+              <span className="font-semibold text-white">
+                {isVoiceNoteMode
+                  ? 'Note vocale de base'
+                  : isQuizMode
+                  ? 'Quiz de base'
+                  : 'Contenu principal'}
+              </span>
+              <span className="text-[9.5px] font-mono tabular-nums text-[#7f8797]">
+                {effectiveBaseDur.toFixed(1)}s
+              </span>
+              <div className="flex items-center gap-1.5 ml-auto">
+                {onConvertBaseVoiceToTrack && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBaseBlock(null);
+                      onConvertBaseVoiceToTrack();
+                    }}
+                    className="h-6 px-2 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[9.5px] font-semibold text-[#9be7ad] cursor-pointer"
+                  >
+                    Déplacer sur une piste Audio libre
+                  </button>
+                )}
+                {onRemoveBaseContent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBaseBlock(null);
+                      onRemoveBaseContent();
+                    }}
+                    className="h-6 px-2 rounded bg-[#3f2023] hover:bg-[#7f1d1d] border border-[#ef4444]/40 text-[9.5px] font-semibold text-[#fca5a5] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Supprimer</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Fermer"
+                  onClick={() => setSelectedBaseBlock(null)}
+                  className="w-6 h-6 rounded bg-[#2b2f39] hover:bg-[#373d4a] border border-[#3d4352] text-[#9ca3af] hover:text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Selected Universal Element (Video / Image / Audio / Voice / SFX / Text) Compact Dark Inspector Bar */}
           {resolvedActiveUniversalInfo && (() => {
