@@ -15,6 +15,7 @@ import {
   Square,
   Sparkles,
   RotateCcw,
+  Check,
 } from 'lucide-react';
 import {
   ACOUSTIC_ENVIRONMENTS,
@@ -39,7 +40,7 @@ type EffectFilter = 'all' | 'reverbs' | 'echoes' | 'spatial_spaces' | 'spatial_v
 
 interface AmbianceSpatialPanelProps {
   chain: AmbianceChainNode[];
-  onChangeChain: (next: AmbianceChainNode[]) => void;
+  onChangeChain: (next: AmbianceChainNode[], immediate?: boolean) => void;
   bypassed: boolean;
   onToggleBypass: (val: boolean) => void;
   hasSourceAudio: boolean;
@@ -75,6 +76,7 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
   );
   const [presetNameInput, setPresetNameInput] = useState('');
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [selectedMasterPresetId, setSelectedMasterPresetId] = useState<string | null>(null);
 
   const activeCount = chain.filter((n) => n.enabled).length;
 
@@ -114,7 +116,8 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
       id: makeNodeId(item.type),
       params: { ...item.params },
     }));
-    onChangeChain(next);
+    setSelectedMasterPresetId(preset.id);
+    onChangeChain(next, true);
     onToggleBypass(false);
     setExpandedNodeId(next[0]?.id ?? null);
   };
@@ -139,31 +142,36 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
       params: { ...ex.params },
     }));
     const next = [revNode, ...extras];
-    onChangeChain(next);
+    setSelectedMasterPresetId(null);
+    onChangeChain(next, true);
     onToggleBypass(false);
     setExpandedNodeId(revNode.id);
   };
 
   const handleAddEffectPreset = (preset: AmbianceEffectPreset) => {
     const node = createNodeFromEffectPreset(preset);
-    onChangeChain([...chain, node]);
+    setSelectedMasterPresetId(null);
+    onChangeChain([...chain, node], true);
     onToggleBypass(false);
     setExpandedNodeId(node.id);
   };
 
   const handleAddModule = (type: AmbianceModuleType) => {
     const node = createNodeFromModuleType(type);
-    onChangeChain([...chain, node]);
+    setSelectedMasterPresetId(null);
+    onChangeChain([...chain, node], true);
     onToggleBypass(false);
     setExpandedNodeId(node.id);
     setSubTab('chain');
   };
 
   const handleUpdateParam = (nodeId: string, key: string, val: number | string) => {
+    setSelectedMasterPresetId(null);
     onChangeChain(
       chain.map((n) =>
         n.id === nodeId ? { ...n, params: { ...n.params, [key]: val } } : n
-      )
+      ),
+      false
     );
   };
 
@@ -172,7 +180,8 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
     const next = [...chain];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
-    onChangeChain(next);
+    setSelectedMasterPresetId(null);
+    onChangeChain(next, true);
   };
 
   const handleDuplicate = (idx: number) => {
@@ -186,7 +195,8 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
     };
     const next = [...chain];
     next.splice(idx + 1, 0, copy);
-    onChangeChain(next);
+    setSelectedMasterPresetId(null);
+    onChangeChain(next, true);
   };
 
   const handleSavePreset = () => {
@@ -302,7 +312,8 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
           <button
             type="button"
             onClick={() => {
-              onChangeChain([]);
+              setSelectedMasterPresetId(null);
+              onChangeChain([], true);
               setExpandedNodeId(null);
             }}
             className="inline-flex items-center gap-1 text-xs font-medium text-neutral-400 hover:text-neutral-900 cursor-pointer transition"
@@ -336,53 +347,65 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
       {/* SUBTAB 1: 20 MASTER PRESETS + PERSONAL */}
       {subTab === 'presets' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
-          {filteredMasterPresets.map((preset) => (
-            <div
-              key={preset.id}
-              className="group flex items-center justify-between gap-2 px-4 py-3 rounded-2xl hover:bg-white/85 transition"
-            >
-              <button
-                type="button"
-                onClick={() => handleLoadMasterPreset(preset)}
-                className="min-w-0 flex-1 text-left cursor-pointer"
+          {filteredMasterPresets.map((preset) => {
+            const isSelected = selectedMasterPresetId === preset.id && chain.length > 0 && !bypassed;
+            return (
+              <div
+                key={preset.id}
+                className={`group flex items-center justify-between gap-3 px-4 py-3 rounded-2xl transition ${
+                  isSelected
+                    ? 'bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)]'
+                    : 'bg-transparent hover:bg-white/75'
+                }`}
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-[13px] font-semibold text-neutral-900 truncate">
-                    {preset.name}
-                  </span>
-                  {preset.isCustom && (
-                    <span className="text-[10px] font-medium text-emerald-700/80 shrink-0">
-                      Perso
-                    </span>
-                  )}
-                  <span className="text-[10px] font-mono text-neutral-400 shrink-0">
-                    {preset.chain.length} fx
-                  </span>
-                </div>
-                <p className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5">
-                  {preset.description}
-                </p>
-              </button>
-              {preset.isCustom ? (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCustom(preset.id)}
-                  className="p-1.5 rounded-full text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition"
-                  title="Supprimer ce preset"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              ) : (
                 <button
                   type="button"
                   onClick={() => handleLoadMasterPreset(preset)}
-                  className="text-[11px] font-semibold text-neutral-500 group-hover:text-neutral-900 px-2.5 py-1 rounded-full group-hover:bg-neutral-900/[0.05] cursor-pointer transition shrink-0"
+                  className="min-w-0 flex-1 text-left cursor-pointer"
                 >
-                  Appliquer
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-xs sm:text-[13px] truncate ${
+                        isSelected
+                          ? 'font-bold text-neutral-950'
+                          : 'font-semibold text-neutral-900'
+                      }`}
+                    >
+                      {preset.name}
+                    </span>
+                    {preset.isCustom && (
+                      <span className="text-[10px] font-medium text-emerald-700/80 shrink-0">
+                        Perso
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono text-neutral-400 shrink-0">
+                      {preset.chain.length} fx
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5">
+                    {preset.description}
+                  </p>
                 </button>
-              )}
-            </div>
-          ))}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {preset.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCustom(preset.id)}
+                      className="p-1.5 rounded-full text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition"
+                      title="Supprimer ce preset"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {isSelected && (
+                    <span className="w-6 h-6 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <Check className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -390,7 +413,7 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
       {subTab === 'environments' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
           {filteredEnvs.map((env) => {
-            const isActive = chain.some((n) => n.sourcePresetId === env.id && n.enabled);
+            const isActive = chain.some((n) => n.sourcePresetId === env.id && n.enabled) && !bypassed;
             return (
               <button
                 key={env.id}
@@ -398,13 +421,17 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
                 onClick={() => handleApplyEnvironment(env.id)}
                 className={`text-left px-4 py-3 rounded-2xl transition cursor-pointer flex items-center justify-between gap-3 ${
                   isActive
-                    ? 'bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08)]'
+                    ? 'bg-white shadow-[0_10px_28px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)]'
                     : 'bg-transparent hover:bg-white/75'
                 }`}
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs sm:text-[13px] font-semibold text-neutral-900 truncate">
+                    <span
+                      className={`text-xs sm:text-[13px] truncate ${
+                        isActive ? 'font-bold text-neutral-950' : 'font-semibold text-neutral-900'
+                      }`}
+                    >
                       {env.name}
                     </span>
                     <span className="text-[10px] font-mono text-neutral-400 shrink-0">
@@ -415,9 +442,11 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
                     {env.description}
                   </p>
                 </div>
-                <span className="text-[11px] font-medium text-neutral-400 shrink-0">
-                  {isActive ? 'Actif' : 'Simuler'}
-                </span>
+                {isActive && (
+                  <span className="w-6 h-6 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -582,13 +611,15 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setSelectedMasterPresetId(null);
                             onChangeChain(
                               chain.map((n) =>
                                 n.id === node.id ? { ...n, enabled: !n.enabled } : n
-                              )
-                            )
-                          }
+                              ),
+                              true
+                            );
+                          }}
                           className={`p-1.5 rounded-full cursor-pointer transition ${
                             node.enabled
                               ? 'text-emerald-700 hover:bg-emerald-50'
@@ -608,7 +639,10 @@ export const AmbianceSpatialPanel: React.FC<AmbianceSpatialPanelProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onChangeChain(chain.filter((n) => n.id !== node.id))}
+                          onClick={() => {
+                            setSelectedMasterPresetId(null);
+                            onChangeChain(chain.filter((n) => n.id !== node.id), true);
+                          }}
                           className="p-1.5 rounded-full text-neutral-400 hover:text-rose-600 cursor-pointer"
                           title="Supprimer"
                         >

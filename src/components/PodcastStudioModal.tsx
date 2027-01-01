@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -219,249 +219,121 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   const voiceFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Adaptive collapsible top stage (100% GPU translate3d + opacity with exponential lerp damping)
-  const COLLAPSE_SCROLL_RANGE = 210;
+  // Adaptive unified top stage (1:1 native scroll sync — zero jumping, zero desync, zero competing transforms!)
   const modalRootRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
-  const stageInnerRef = useRef<HTMLDivElement | null>(null);
-  const extraChromeRef = useRef<HTMLDivElement | null>(null);
-  const navRef = useRef<HTMLElement | null>(null);
-  const collapseProgressRef = useRef(0);
-  const collapseTargetRef = useRef(0);
-  const manualProgressRef = useRef(0);
-  const manualTargetRef = useRef(0);
-  const collapseRafRef = useRef<number | null>(null);
-  const lastFrameTimeRef = useRef<number>(0);
-  const manualCollapsedRef = useRef(false);
-  const stageHeightRef = useRef(210);
-  const extraHeightRef = useRef(0);
-  const navHeightRef = useRef(44);
+  const stageInnerRef = useRef<HTMLElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const stageHeightRef = useRef(168);
   const peripheryHoverTimerRef = useRef<number | null>(null);
-  const gripDragRef = useRef<{ startY: number; startProgress: number; moved: boolean } | null>(null);
   const isCompactHeaderRef = useRef(false);
   const [isCompactHeader, setIsCompactHeader] = useState(false);
-  const [manualCollapsed, setManualCollapsed] = useState(false);
   const [peripheryHoverSide, setPeripheryHoverSide] = useState<'left' | 'right' | null>(null);
 
-  const writeGpuVars = (cp: number, manualP: number) => {
+  const applyCollapseProgress = (cp: number) => {
     const root = modalRootRef.current;
     if (!root) return;
-    root.style.setProperty('--cp', cp.toFixed(4));
-    root.style.setProperty('--manual-p', manualP.toFixed(4));
-    const nextCompact = isCompactHeaderRef.current ? cp > 0.42 : cp >= 0.48;
+    const clamped = Math.max(0, Math.min(1, cp));
+    root.style.setProperty('--cp', clamped.toFixed(4));
+    const nextCompact = isCompactHeaderRef.current ? clamped > 0.42 : clamped >= 0.52;
     if (nextCompact !== isCompactHeaderRef.current) {
       isCompactHeaderRef.current = nextCompact;
       setIsCompactHeader(nextCompact);
     }
   };
 
-  const writeStaticLayoutVars = () => {
-    const root = modalRootRef.current;
-    if (!root) return;
-    const stageH = stageHeightRef.current;
-    const extraH = extraHeightRef.current;
-    const navH = navHeightRef.current;
-    root.style.setProperty('--stage-h', `${stageH}px`);
-    root.style.setProperty('--extra-h', `${extraH}px`);
-    root.style.setProperty('--main-pt', `${Math.round(56 + extraH + stageH + 12 + navH + 18)}px`);
+  const syncCollapseFromScroll = () => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    const stageH = Math.max(110, stageHeightRef.current);
+    applyCollapseProgress(el.scrollTop / stageH);
   };
 
-  const stopCollapseLoop = () => {
-    if (collapseRafRef.current !== null) {
-      cancelAnimationFrame(collapseRafRef.current);
-      collapseRafRef.current = null;
-    }
-  };
-
-  // Frame-rate independent exponential smoothing loop (self-terminates at rest = 0% idle CPU)
-  const ensureCollapseLoop = (speed = 11.5) => {
-    if (collapseRafRef.current !== null) return;
-    lastFrameTimeRef.current = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTimeRef.current) / 1000));
-      lastFrameTimeRef.current = now;
-      const alpha = 1 - Math.exp(-speed * dt);
-
-      const cpDiff = collapseTargetRef.current - collapseProgressRef.current;
-      const mpDiff = manualTargetRef.current - manualProgressRef.current;
-
-      if (Math.abs(cpDiff) < 0.0008 && Math.abs(mpDiff) < 0.0008) {
-        collapseProgressRef.current = collapseTargetRef.current;
-        manualProgressRef.current = manualTargetRef.current;
-        writeGpuVars(collapseProgressRef.current, manualProgressRef.current);
-        collapseRafRef.current = null;
-        return;
-      }
-
-      collapseProgressRef.current += cpDiff * alpha;
-      manualProgressRef.current += mpDiff * alpha;
-      writeGpuVars(collapseProgressRef.current, manualProgressRef.current);
-      collapseRafRef.current = requestAnimationFrame(tick);
-    };
-    collapseRafRef.current = requestAnimationFrame(tick);
+  const handleMainScroll = () => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      syncCollapseFromScroll();
+    });
   };
 
   const setManualCollapseState = (collapsed: boolean) => {
-    manualCollapsedRef.current = collapsed;
-    setManualCollapsed(collapsed);
-    const scrollTop = mainScrollRef.current?.scrollTop ?? 0;
-    if (collapsed) {
-      collapseTargetRef.current = 1;
-      manualTargetRef.current = scrollTop <= 4 ? 1 : 0;
-      ensureCollapseLoop(9.5);
-    } else {
-      const el = mainScrollRef.current;
-      if (el && el.scrollTop > 0) {
-        el.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-      collapseTargetRef.current = 0;
-      manualTargetRef.current = 0;
-      ensureCollapseLoop(9.5);
-    }
+    const el = mainScrollRef.current;
+    if (!el) return;
+    const targetTop = collapsed ? Math.max(110, stageHeightRef.current) : 0;
+    el.scrollTo({ top: targetTop, behavior: 'smooth' });
   };
 
-  const handleMainScroll = (e: React.UIEvent<HTMLElement>) => {
-    if (gripDragRef.current) return;
-    const scrollTop = e.currentTarget.scrollTop;
-
-    if (manualCollapsedRef.current) {
-      if (scrollTop >= COLLAPSE_SCROLL_RANGE) {
-        manualCollapsedRef.current = false;
-        setManualCollapsed(false);
-        collapseTargetRef.current = 1;
-        manualTargetRef.current = 0;
-      } else {
-        // Smoothly release manual translate offset as user begins scrolling
-        const remaining = Math.max(0, 1 - scrollTop / Math.max(120, stageHeightRef.current));
-        collapseTargetRef.current = 1;
-        manualTargetRef.current = scrollTop <= 4 ? 1 : remaining;
-      }
-      ensureCollapseLoop(12.5);
-      return;
+  const clearPeripheryTimer = () => {
+    if (peripheryHoverTimerRef.current !== null) {
+      window.clearTimeout(peripheryHoverTimerRef.current);
+      peripheryHoverTimerRef.current = null;
     }
-
-    const next = Math.max(0, Math.min(1, scrollTop / COLLAPSE_SCROLL_RANGE));
-    collapseTargetRef.current = next;
-    manualTargetRef.current = 0;
-    ensureCollapseLoop(12.5);
   };
 
   const handlePeripheryEnter = (side: 'left' | 'right') => {
     setPeripheryHoverSide(side);
-    if (peripheryHoverTimerRef.current !== null) {
-      window.clearTimeout(peripheryHoverTimerRef.current);
-    }
-    if (!manualCollapsedRef.current && collapseTargetRef.current < 0.85) {
+    clearPeripheryTimer();
+    const el = mainScrollRef.current;
+    if (el && el.scrollTop < 12) {
+      // Deliberate hover strictly when at top smoothly scrolls the stage up
       peripheryHoverTimerRef.current = window.setTimeout(() => {
         setManualCollapseState(true);
         setPeripheryHoverSide(null);
-      }, 150);
+      }, 420);
     }
   };
 
   const handlePeripheryLeave = () => {
     setPeripheryHoverSide(null);
-    if (peripheryHoverTimerRef.current !== null) {
-      window.clearTimeout(peripheryHoverTimerRef.current);
-      peripheryHoverTimerRef.current = null;
-    }
+    clearPeripheryTimer();
   };
 
   const handlePeripheryClick = () => {
-    if (peripheryHoverTimerRef.current !== null) {
-      window.clearTimeout(peripheryHoverTimerRef.current);
-      peripheryHoverTimerRef.current = null;
-    }
+    clearPeripheryTimer();
     setPeripheryHoverSide(null);
     setManualCollapseState(true);
   };
 
-  const handleGripPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    stopCollapseLoop();
-    gripDragRef.current = {
-      startY: e.clientY,
-      startProgress: collapseProgressRef.current,
-      moved: false,
-    };
-  };
-
-  const handleGripPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = gripDragRef.current;
-    if (!drag) return;
-    const dy = e.clientY - drag.startY;
-    if (Math.abs(dy) > 4) drag.moved = true;
-    const range = Math.max(120, stageHeightRef.current * 0.85);
-    const next = Math.max(0, Math.min(1, drag.startProgress - dy / range));
-    const scrollTop = mainScrollRef.current?.scrollTop ?? 0;
-    collapseProgressRef.current = next;
-    collapseTargetRef.current = next;
-    const mp = scrollTop <= 4 ? next : 0;
-    manualProgressRef.current = mp;
-    manualTargetRef.current = mp;
-    writeGpuVars(next, mp);
-  };
-
-  const handleGripPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = gripDragRef.current;
-    if (!drag) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore if already released
-    }
-    gripDragRef.current = null;
-    if (!drag.moved) {
-      setManualCollapseState(collapseProgressRef.current < 0.5);
-      return;
-    }
-    setManualCollapseState(collapseProgressRef.current >= 0.42);
-  };
-
-  // Measure collapsible stage, extra chrome, and nav heights dynamically (only on resize/content change, never on scroll)
-  useEffect(() => {
+  // Keep stage height measured cleanly (only used for smooth collapse target & --cp ratio)
+  useLayoutEffect(() => {
     if (!isOpen) return;
     const measure = () => {
       const stageEl = stageInnerRef.current;
-      const extraEl = extraChromeRef.current;
-      const navEl = navRef.current;
-      if (stageEl) stageHeightRef.current = stageEl.offsetHeight || 200;
-      if (extraEl) extraHeightRef.current = extraEl.offsetHeight || 0;
-      if (navEl) navHeightRef.current = navEl.offsetHeight || 44;
-      writeStaticLayoutVars();
+      if (stageEl) {
+        stageHeightRef.current = Math.max(110, stageEl.offsetHeight || 168);
+        syncCollapseFromScroll();
+      }
     };
 
     measure();
     const ro = new ResizeObserver(measure);
     if (stageInnerRef.current) ro.observe(stageInnerRef.current);
-    if (extraChromeRef.current) ro.observe(extraChromeRef.current);
-    if (navRef.current) ro.observe(navRef.current);
     return () => ro.disconnect();
-  }, [isOpen, sourceChannels, showPromptPanel, errorMsg, isProcessing, pauseReport, loudnessInfo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, sourceChannels, isProcessing, pauseReport, loudnessInfo]);
 
-  // Reset collapse cleanly when modal opens/closes
+  // Reset cleanly when modal opens/closes
   useEffect(() => {
     if (!isOpen) {
-      stopCollapseLoop();
-      handlePeripheryLeave();
-      manualCollapsedRef.current = false;
-      setManualCollapsed(false);
-      collapseProgressRef.current = 0;
-      collapseTargetRef.current = 0;
-      manualProgressRef.current = 0;
-      manualTargetRef.current = 0;
+      clearPeripheryTimer();
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       isCompactHeaderRef.current = false;
       setIsCompactHeader(false);
     } else {
       requestAnimationFrame(() => {
-        writeStaticLayoutVars();
-        writeGpuVars(0, 0);
+        if (mainScrollRef.current) mainScrollRef.current.scrollTop = 0;
+        applyCollapseProgress(0);
       });
     }
     return () => {
-      stopCollapseLoop();
-      if (peripheryHoverTimerRef.current !== null) {
-        window.clearTimeout(peripheryHoverTimerRef.current);
+      clearPeripheryTimer();
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
       }
     };
   }, [isOpen]);
@@ -553,14 +425,16 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     setIsLiveAmbiancePreviewing(false);
   };
 
-  const handleToggleLiveAmbiancePreview = () => {
-    if (isLiveAmbiancePreviewing) {
-      stopLiveAmbiancePreview();
-      return;
-    }
+  const livePreviewOffsetRef = useRef(0);
+  const livePreviewStartCtxTimeRef = useRef(0);
+  const ambianceImmediateRef = useRef(false);
+
+  const startLiveAmbianceGraph = (
+    chainToUse: AmbianceChainNode[],
+    bypassToUse: boolean,
+    startSec: number
+  ) => {
     if (!sourceChannels || sourceChannels.length === 0) return;
-    stopPlayback();
-    stopAmbientPreview();
     stopLiveAmbiancePreview();
     try {
       const ctx = ensureAudioCtx();
@@ -572,7 +446,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       const src = ctx.createBufferSource();
       src.buffer = buf;
 
-      const activeNodes = ambianceBypassed ? [] : ambianceChain.filter((n) => n.enabled);
+      const activeNodes = bypassToUse ? [] : chainToUse.filter((n) => n.enabled);
       if (activeNodes.length > 0) {
         const graph = buildAmbianceChainGraph(ctx, activeNodes, buf.duration);
         src.connect(graph.input);
@@ -582,7 +456,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         src.connect(ctx.destination);
       }
 
-      const startPos = Math.max(0, Math.min(Math.max(0, buf.duration - 0.1), currentTime));
+      const startPos = Math.max(0, Math.min(Math.max(0, buf.duration - 0.1), startSec));
+      livePreviewOffsetRef.current = startPos;
+      livePreviewStartCtxTimeRef.current = ctx.currentTime;
       liveSrcRef.current = src;
       setIsLiveAmbiancePreviewing(true);
       src.onended = () => {
@@ -592,6 +468,17 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     } catch {
       stopLiveAmbiancePreview();
     }
+  };
+
+  const handleToggleLiveAmbiancePreview = () => {
+    if (isLiveAmbiancePreviewing) {
+      stopLiveAmbiancePreview();
+      return;
+    }
+    if (!sourceChannels || sourceChannels.length === 0) return;
+    stopPlayback();
+    stopAmbientPreview();
+    startLiveAmbianceGraph(ambianceChain, ambianceBypassed, currentTime);
   };
 
   const stopPlayback = () => {
@@ -728,6 +615,11 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       stopPlayback();
       return;
     }
+    if (autoRenderTimerRef.current !== null) {
+      window.clearTimeout(autoRenderTimerRef.current);
+      autoRenderTimerRef.current = null;
+      void runAutoApplyLocked();
+    }
     if (listenMode === 'processed' && processedChannels) {
       playChannels(processedChannels, processedSampleRate, currentTime >= processedDuration - 0.2 ? 0 : currentTime);
     } else if (sourceChannels) {
@@ -770,20 +662,28 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   } | null>(null);
   const ambientBgCacheRef = useRef<{ key: string; channels: Float32Array[] } | null>(null);
   const quranBgCacheRef = useRef<{ key: string; channels: Float32Array[]; sampleRate: number } | null>(null);
-  const skipNextParamsAutoRef = useRef(false);
+  const appliedQuranKeyRef = useRef<string | null>(null);
+  const lastPresetIdAutoRef = useRef<string>(selectedPresetId);
   const prevBgSourceTypeRef = useRef<PodcastBgMixSettings['sourceType']>(bgSettings.sourceType);
   const autoRenderGenRef = useRef(0);
+  const manualRenderIdRef = useRef(0);
   const autoRenderTimerRef = useRef<number | null>(null);
+  const isAutoRunningRef = useRef(false);
+  const pendingAutoRerenderRef = useRef(false);
+  const [isAutoUpdating, setIsAutoUpdating] = useState(false);
   const didMountAutoRef = useRef(false);
   const sourceVersionRef = useRef(0);
   const isProcessingRef = useRef(false);
   isProcessingRef.current = isProcessing;
+  const isLiveAmbiancePreviewingRef = useRef(false);
+  isLiveAmbiancePreviewingRef.current = isLiveAmbiancePreviewing;
 
   const clearPipelineCaches = () => {
     stage1CacheRef.current = null;
     stage2CacheRef.current = null;
     stage3CacheRef.current = null;
     quranBgCacheRef.current = null;
+    appliedQuranKeyRef.current = null;
   };
 
   const getLivePlayheadSec = () => {
@@ -797,8 +697,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   const handleSelectPreset = (preset: PodcastVoicePreset) => {
     stopPlayback();
     // Tab 1 (Voix) stays manual: only applies when user clicks "Appliquer"
-    skipNextParamsAutoRef.current = true;
     autoRenderGenRef.current += 1;
+    pendingAutoRerenderRef.current = false;
+    setIsAutoUpdating(false);
     if (autoRenderTimerRef.current !== null) {
       window.clearTimeout(autoRenderTimerRef.current);
       autoRenderTimerRef.current = null;
@@ -1078,10 +979,17 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     const isAuto = mode === 'auto';
     const allowQuranFetch = options?.allowQuranFetch ?? !isAuto;
     const gen = ++autoRenderGenRef.current;
+    const manualId = isAuto ? 0 : ++manualRenderIdRef.current;
 
     if (!isAuto) {
       setErrorMsg(null);
       stopPlayback();
+      stopAmbientPreview();
+      pendingAutoRerenderRef.current = false;
+      if (autoRenderTimerRef.current !== null) {
+        window.clearTimeout(autoRenderTimerRef.current);
+        autoRenderTimerRef.current = null;
+      }
       setIsProcessing(true);
       setProcessProgress(4);
       setProcessLabel('Démarrage du traitement studio…');
@@ -1189,11 +1097,37 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
           setProcessLabel('Mixage du son de fond (auto-ducking)…');
         }
         try {
-          const bgChs = await resolveBackgroundChannels(
-            stage3.sampleRate,
-            finalDurationSec,
-            allowQuranFetch
-          );
+          let bgChs: Float32Array[] | null = null;
+          if (bgSettings.sourceType === 'quran') {
+            const qKey = `${bgSettings.quranSurah}:${bgSettings.quranStartAyah}:${bgSettings.quranReciterId}:${stage3.sampleRate}`;
+            if (isAuto) {
+              // In auto mode, only mix an already-loaded Quran background (never trigger a network fetch)
+              if (quranBgCacheRef.current?.key === qKey) {
+                bgChs = quranBgCacheRef.current.channels;
+              } else if (
+                appliedQuranKeyRef.current &&
+                quranBgCacheRef.current?.key === appliedQuranKeyRef.current &&
+                quranBgCacheRef.current.sampleRate === stage3.sampleRate
+              ) {
+                bgChs = quranBgCacheRef.current.channels;
+              }
+            } else {
+              bgChs = await resolveBackgroundChannels(
+                stage3.sampleRate,
+                finalDurationSec,
+                allowQuranFetch
+              );
+              if (bgChs) {
+                appliedQuranKeyRef.current = qKey;
+              }
+            }
+          } else {
+            bgChs = await resolveBackgroundChannels(
+              stage3.sampleRate,
+              finalDurationSec,
+              allowQuranFetch
+            );
+          }
           if (gen !== autoRenderGenRef.current) return null;
           if (bgChs) {
             finalChannels = mixVoiceWithBackground(
@@ -1227,7 +1161,11 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
 
       if (gen !== autoRenderGenRef.current) return null;
 
-      const wasPlaying = isAuto && isPlayingRef.current;
+      // Whenever the user explicitly modifies Réglages, Ambiances, or Son de fond, always show & play the updated mix
+      const wasPlaying =
+        isAuto &&
+        isPlayingRef.current &&
+        !isLiveAmbiancePreviewingRef.current;
       const livePos = wasPlaying ? getLivePlayheadSec() : 0;
 
       setProcessedChannels(finalChannels);
@@ -1263,43 +1201,90 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       }
       return null;
     } finally {
-      if (!isAuto && gen === autoRenderGenRef.current) {
-        setTimeout(() => {
-          setIsProcessing(false);
-          setProcessProgress(0);
-          setProcessLabel('');
+      if (!isAuto && manualId === manualRenderIdRef.current) {
+        window.setTimeout(() => {
+          if (manualId === manualRenderIdRef.current) {
+            setIsProcessing(false);
+            setProcessProgress(0);
+            setProcessLabel('');
+          }
         }, 250);
       }
     }
   };
 
+  const latestPipelineRef = useRef(runPodcastPipeline);
+  latestPipelineRef.current = runPodcastPipeline;
+
   const handleRenderFullPodcast = () =>
     runPodcastPipeline({ mode: 'manual', allowQuranFetch: true });
 
-  // Schedule instant non-blocking auto-apply when Réglages, Ambiances or Son de fond (non-Coran) change
-  const scheduleAutoApply = (delayMs = 55) => {
+  // Concurrency-locked auto-apply (prevents overlapping heavy DSP / OfflineAudioContext thrashing!)
+  const runAutoApplyLocked = async () => {
+    if (isAutoRunningRef.current) {
+      pendingAutoRerenderRef.current = true;
+      return;
+    }
+    isAutoRunningRef.current = true;
+    setIsAutoUpdating(true);
+    try {
+      await latestPipelineRef.current({ mode: 'auto', allowQuranFetch: false });
+    } finally {
+      isAutoRunningRef.current = false;
+      if (pendingAutoRerenderRef.current) {
+        pendingAutoRerenderRef.current = false;
+        void runAutoApplyLocked();
+      } else {
+        setIsAutoUpdating(false);
+      }
+    }
+  };
+
+  const scheduleAutoApply = (delayMs = 70) => {
     if (!sourceChannels || isProcessingRef.current) return;
     if (autoRenderTimerRef.current !== null) {
       window.clearTimeout(autoRenderTimerRef.current);
+      autoRenderTimerRef.current = null;
+    }
+    if (delayMs <= 0) {
+      void runAutoApplyLocked();
+      return;
     }
     autoRenderTimerRef.current = window.setTimeout(() => {
       autoRenderTimerRef.current = null;
-      void runPodcastPipeline({ mode: 'auto', allowQuranFetch: false });
+      void runAutoApplyLocked();
     }, delayMs);
   };
 
   // Auto-apply for Tab 2: Réglages (params + Voice Director + timeline overrides)
   useEffect(() => {
     if (!didMountAutoRef.current) return;
-    if (skipNextParamsAutoRef.current) {
-      skipNextParamsAutoRef.current = false;
+    // StrictMode-safe preset switch guard: Tab 1 (Voix) stays manual!
+    if (selectedPresetId !== lastPresetIdAutoRef.current) {
+      lastPresetIdAutoRef.current = selectedPresetId;
       return;
     }
-    scheduleAutoApply(60);
+    scheduleAutoApply(70);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params, voiceDirector, manualPauses, emphasisZones]);
+  }, [params, voiceDirector, manualPauses, emphasisZones, selectedPresetId]);
 
-  // Auto-apply for Tab 3: Ambiances & Tab 4: Son de fond (EXCLUDING Quran selection!)
+  // Auto-apply for Tab 3: Ambiances (0ms on tap/select, 70ms on continuous slider drag)
+  // Also rebuilds live Web Audio preview graph immediately when active!
+  useEffect(() => {
+    if (!didMountAutoRef.current) return;
+    const isImmediate = ambianceImmediateRef.current;
+    ambianceImmediateRef.current = false;
+    if (isLiveAmbiancePreviewingRef.current && audioCtxRef.current && liveSrcRef.current) {
+      const livePos =
+        livePreviewOffsetRef.current +
+        Math.max(0, audioCtxRef.current.currentTime - livePreviewStartCtxTimeRef.current);
+      startLiveAmbianceGraph(ambianceChain, ambianceBypassed, livePos);
+    }
+    scheduleAutoApply(isImmediate ? 0 : 70);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ambianceChain, ambianceBypassed]);
+
+  // Auto-apply for Tab 4: Son de fond & stacked layers (EXCLUDING Quran selection — near-instant ~20ms!)
   useEffect(() => {
     if (!didMountAutoRef.current) {
       didMountAutoRef.current = true;
@@ -1310,11 +1295,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       bgSettings.sourceType === 'quran' && prevBgSourceTypeRef.current !== 'quran';
     prevBgSourceTypeRef.current = bgSettings.sourceType;
     if (switchedToQuran) return;
-    scheduleAutoApply(45);
+    scheduleAutoApply(20);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    ambianceChain,
-    ambianceBypassed,
     stackedLayers,
     customBgChannels,
     bgSettings.sourceType,
@@ -1332,6 +1315,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       if (autoRenderTimerRef.current !== null) {
         window.clearTimeout(autoRenderTimerRef.current);
       }
+      pendingAutoRerenderRef.current = false;
     };
   }, []);
 
@@ -1393,8 +1377,6 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   const activeBgLabel =
     bgSettings.sourceType === 'quran'
       ? `Coran · ${currentSurahInfo.name}`
@@ -1404,6 +1386,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
 
   return (
     <AnimatePresence>
+      {isOpen && (
       <motion.div
         ref={modalRootRef}
         key="podcast-studio-root"
@@ -1414,13 +1397,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         style={
           {
             '--cp': '0',
-            '--manual-p': '0',
-            '--stage-h': '210px',
-            '--extra-h': '0px',
-            '--main-pt': '330px',
           } as React.CSSProperties
         }
-        className="no-theme-transition fixed inset-0 z-[70] bg-gradient-to-b from-[#FFFFFF] via-[#F9FAFC] to-[#F3F5F8] text-neutral-900 flex flex-col overflow-hidden"
+        className="fixed inset-0 z-[70] bg-gradient-to-b from-[#FFFFFF] via-[#F9FAFC] to-[#F3F5F8] text-neutral-900 flex flex-col overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Studio Podcast — Transformation de voix et mixage"
@@ -1451,19 +1430,17 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
           onChange={handleBgFileUpload}
         />
 
-        {/* ==================== ADAPTIVE WORKSPACE (Top chrome overlays scroll cleanly) ==================== */}
-        <div className="relative z-10 flex-1 min-h-0 overflow-hidden">
-          {/* GPU-fixed header bar (constant h-14 = ZERO reflow, ZERO backdrop resize) */}
+        {/* ==================== UNIFIED NATIVE SCROLL WORKSPACE (Zero jump, zero desync, ONE unified top band!) ==================== */}
+        <main
+          ref={mainScrollRef}
+          onScroll={handleMainScroll}
+          className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+        >
+          {/* STICKY TOP HEADER BAR (Fuses seamlessly into the tabs bar below — zero middle shadow, zero gap!) */}
           <header
-            onWheel={(e) => {
-              const scroller = mainScrollRef.current;
-              if (!scroller || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
-              scroller.scrollTop += e.deltaY;
-            }}
-            className="absolute top-0 left-0 right-0 z-30 h-14 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 bg-white/90 backdrop-blur-md"
+            className="sticky top-0 z-30 h-14 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 bg-white/98"
             style={{
               transform: 'translateZ(0)',
-              boxShadow: '0 8px 28px rgba(15, 23, 42, calc(var(--cp, 0) * 0.06))',
             }}
           >
             {/* Left: Close + Title (pure opacity + translate3d fade) */}
@@ -1749,85 +1726,72 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
               </div>
             </header>
 
-            {/* Optional Prompt & Error panels (fixed below 56px header, tracked by ResizeObserver) */}
-            <div ref={extraChromeRef} className="absolute top-14 left-0 right-0 z-25 shrink-0">
-              <AnimatePresence>
-                {showPromptPanel && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    className="overflow-hidden bg-white/95 backdrop-blur-md border-b border-neutral-900/[0.06]"
-                  >
-                    <div className="px-4 sm:px-8 py-4 max-w-4xl mx-auto space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-neutral-900">
-                          {selectedPreset.name}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowPromptPanel(false)}
-                          className="text-neutral-400 hover:text-neutral-900 cursor-pointer font-medium"
-                        >
-                          Fermer
-                        </button>
+            {/* Optional Prompt & Error panels (in natural flow right below header — zero overlap!) */}
+            {(showPromptPanel || errorMsg) && (
+              <div className="relative z-20 bg-white/98">
+                <AnimatePresence>
+                  {showPromptPanel && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden border-b border-neutral-900/[0.06]"
+                    >
+                      <div className="px-4 sm:px-8 py-4 max-w-4xl mx-auto space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-neutral-900">
+                            {selectedPreset.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowPromptPanel(false)}
+                            className="text-neutral-400 hover:text-neutral-900 cursor-pointer font-medium"
+                          >
+                            Fermer
+                          </button>
+                        </div>
+                        <p className="text-neutral-600 leading-relaxed">{selectedPreset.prompt}</p>
+                        <p className="text-[11px] text-neutral-400 leading-relaxed">
+                          Vos mots, votre langue et votre identité restent intacts : le traitement ajuste la hauteur, les résonances (Poitrine, Bouche, Présence), les pauses naturelles, le dé-esseur et la normalisation en haute précision DSP.
+                        </p>
                       </div>
-                      <p className="text-neutral-600 leading-relaxed">{selectedPreset.prompt}</p>
-                      <p className="text-[11px] text-neutral-400 leading-relaxed">
-                        Vos mots, votre langue et votre identité restent intacts : le traitement ajuste la hauteur, les résonances (Poitrine, Bouche, Présence), les pauses naturelles, le dé-esseur et la normalisation en haute précision DSP.
-                      </p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {errorMsg && (
+                  <div className="pt-2 pb-1 px-4 sm:px-8">
+                    <div className="mx-auto px-4 py-2.5 rounded-2xl bg-red-50/95 text-red-700 text-xs flex items-center justify-between gap-2 max-w-4xl shadow-sm">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{errorMsg}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setErrorMsg(null)}
+                        className="text-red-500 hover:text-red-800 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {errorMsg && (
-                <div className="mx-auto mt-2 mb-1 px-4 py-2.5 rounded-2xl bg-red-50/95 text-red-700 text-xs flex items-center justify-between gap-2 max-w-4xl w-[calc(100%-2rem)] shadow-sm">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{errorMsg}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setErrorMsg(null)}
-                    className="text-red-500 hover:text-red-800 cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
-            {/* ==================== PURE GPU SLIDING STAGE + GRIP + TABS (Zero height/padding reflow!) ==================== */}
-            <div
-              onWheel={(e) => {
-                const scroller = mainScrollRef.current;
-                if (!scroller || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
-                scroller.scrollTop += e.deltaY;
-              }}
-              className="absolute left-0 right-0 bottom-0 z-20 overflow-hidden pointer-events-none"
+            {/* ==================== IN-FLOW TOP STAGE (Scrolls 1:1 with user — zero jumping, seamless white surface!) ==================== */}
+            <section
+              ref={stageInnerRef}
+              aria-hidden={isCompactHeader}
+              className={`relative z-10 bg-white/98 will-change-transform ${
+                isCompactHeader ? 'pointer-events-none' : 'pointer-events-auto'
+              }`}
               style={{
-                top: 'calc(56px + var(--extra-h, 0px))',
+                opacity: 'clamp(0, calc(1 - var(--cp, 0) * 1.35), 1)',
               }}
             >
-              <div
-                className="relative flex flex-col will-change-transform bg-white/88 backdrop-blur-md"
-                style={{
-                  transform: 'translate3d(0, calc(var(--cp, 0) * -1 * var(--stage-h, 210px)), 0)',
-                  boxShadow: '0 8px 28px rgba(15, 23, 42, calc(var(--cp, 0) * 0.06))',
-                }}
-              >
-                <section
-                  aria-hidden={isCompactHeader}
-                  className={`relative shrink-0 will-change-transform ${
-                    isCompactHeader ? 'pointer-events-none' : 'pointer-events-auto'
-                  }`}
-                  style={{
-                    opacity: 'clamp(0, calc(1 - var(--cp, 0) * 1.45), 1)',
-                  }}
-                >
-                  {/* Left periphery hover/click trigger (collapses stage smoothly without scrolling) */}
+                  {/* Narrow deliberate left periphery rail (avoids accidental collapse when moving toward X) */}
                   <button
                     type="button"
                     aria-label="Replier la zone supérieure"
@@ -1835,7 +1799,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     onMouseEnter={() => handlePeripheryEnter('left')}
                     onMouseLeave={handlePeripheryLeave}
                     onClick={handlePeripheryClick}
-                    className="hidden sm:flex absolute inset-y-2 left-0 w-14 lg:w-28 z-20 items-center justify-start pl-3 cursor-pointer group focus:outline-none"
+                    className="hidden sm:flex absolute inset-y-4 left-0 w-9 lg:w-14 z-20 items-center justify-start pl-2 cursor-pointer group focus:outline-none"
                   >
                     <span
                       className={`flex flex-col items-center justify-center gap-1 py-3 px-1.5 rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] border border-neutral-900/[0.06] text-neutral-400 transition-all duration-200 ${
@@ -1849,7 +1813,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     </span>
                   </button>
 
-                  {/* Right periphery hover/click trigger (collapses stage smoothly without scrolling) */}
+                  {/* Narrow deliberate right periphery rail (avoids accidental collapse when moving toward Exporter) */}
                   <button
                     type="button"
                     aria-label="Replier la zone supérieure"
@@ -1857,7 +1821,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     onMouseEnter={() => handlePeripheryEnter('right')}
                     onMouseLeave={handlePeripheryLeave}
                     onClick={handlePeripheryClick}
-                    className="hidden sm:flex absolute inset-y-2 right-0 w-14 lg:w-28 z-20 items-center justify-end pr-3 cursor-pointer group focus:outline-none"
+                    className="hidden sm:flex absolute inset-y-4 right-0 w-9 lg:w-14 z-20 items-center justify-end pr-2 cursor-pointer group focus:outline-none"
                   >
                     <span
                       className={`flex flex-col items-center justify-center gap-1 py-3 px-1.5 rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] border border-neutral-900/[0.06] text-neutral-400 transition-all duration-200 ${
@@ -1872,34 +1836,33 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                   </button>
 
                   <div
-                    ref={stageInnerRef}
-                    className="px-4 sm:px-8 pt-3 pb-4 will-change-transform"
+                    className="px-4 sm:px-8 pt-2 pb-2 will-change-transform"
                     style={{
-                      transform: 'scale(calc(1 - var(--cp, 0) * 0.03))',
+                      transform: 'scale(calc(1 - var(--cp, 0) * 0.025))',
                       transformOrigin: 'top center',
                     }}
                   >
                     <div className="max-w-4xl mx-auto">
                       {!sourceChannels ? (
-                        <div className="py-5 sm:py-7 flex flex-col items-center text-center gap-4">
-                <div className="w-16 h-16 rounded-full bg-white shadow-[0_12px_36px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-center text-neutral-800">
-                  <Headphones className="w-6 h-6 stroke-[1.75]" />
+                        <div className="py-2.5 sm:py-3.5 flex flex-col items-center text-center gap-2.5">
+                <div className="w-12 h-12 rounded-full bg-white shadow-[0_10px_28px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-center text-neutral-800">
+                  <Headphones className="w-5 h-5 stroke-[1.75]" />
                 </div>
-                <div className="space-y-1 max-w-sm">
-                  <h3 className="text-base sm:text-lg font-semibold text-neutral-900 tracking-tight">
+                <div className="space-y-0.5 max-w-sm">
+                  <h3 className="text-[15px] sm:text-base font-semibold text-neutral-900 tracking-tight">
                     Démarrez votre podcast
                   </h3>
-                  <p className="text-xs sm:text-[13px] text-neutral-400">
+                  <p className="text-xs text-neutral-400">
                     Importez un audio ou enregistrez votre voix. L’original reste intact.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2.5 pt-1">
+                <div className="flex items-center gap-2.5 pt-0.5">
                   <button
                     type="button"
                     disabled={isDecoding || isRecording}
                     onClick={() => voiceFileInputRef.current?.click()}
-                    className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold shadow-[0_10px_28px_rgba(15,23,42,0.16)] cursor-pointer transition active:scale-[0.98] disabled:opacity-45"
+                    className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs sm:text-[13px] font-semibold shadow-[0_8px_22px_rgba(15,23,42,0.16)] cursor-pointer transition active:scale-[0.98] disabled:opacity-45"
                   >
                     {isDecoding ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1912,7 +1875,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     type="button"
                     disabled={isDecoding}
                     onClick={isRecording ? stopRecording : handleStartRecording}
-                    className={`inline-flex items-center justify-center gap-2 h-11 px-5 rounded-full text-xs sm:text-sm font-semibold cursor-pointer transition active:scale-[0.98] ${
+                    className={`inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full text-xs sm:text-[13px] font-semibold cursor-pointer transition active:scale-[0.98] ${
                       isRecording
                         ? 'bg-red-500 text-white shadow-[0_8px_24px_rgba(239,68,68,0.28)] animate-pulse'
                         : 'bg-white hover:bg-white/90 text-neutral-800 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
@@ -1953,6 +1916,12 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {isAutoUpdating && !isProcessing && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-400">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span className="hidden sm:inline">Mise à jour…</span>
+                      </span>
+                    )}
                     <div className="inline-flex rounded-full bg-neutral-900/[0.05] p-0.5">
                       <button
                         type="button"
@@ -2111,35 +2080,27 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
             )}
                 </div>
               </div>
+            {/* Subtle click handle inside bottom of stage (scrolls away cleanly — zero gap between header & tabs!) */}
+            <div className="flex items-center justify-center pb-1.5">
+              <button
+                type="button"
+                onClick={() => setManualCollapseState(true)}
+                aria-label="Replier le panneau supérieur"
+                title="Replier le panneau supérieur"
+                className="group h-3 px-4 flex items-center justify-center cursor-pointer focus:outline-none"
+              >
+                <span className="w-10 h-1 rounded-full bg-neutral-900/[0.1] group-hover:bg-neutral-900/25 group-hover:w-14 transition-all duration-200" />
+              </button>
+            </div>
             </section>
 
-            {/* Interactive hairline grip: drag up/down or click to collapse/expand smoothly */}
-            <div
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label={
-                manualCollapsed || isCompactHeader
-                  ? 'Déplier le panneau supérieur'
-                  : 'Replier le panneau supérieur'
-              }
-              title={
-                manualCollapsed || isCompactHeader
-                  ? 'Cliquer ou glisser vers le bas pour déplier'
-                  : 'Cliquer ou glisser vers le haut pour replier'
-              }
-              onPointerDown={handleGripPointerDown}
-              onPointerMove={handleGripPointerMove}
-              onPointerUp={handleGripPointerUp}
-              onPointerCancel={handleGripPointerUp}
-              className="pointer-events-auto group relative h-3 flex items-center justify-center cursor-ns-resize select-none touch-none"
-            >
-              <span className="w-10 h-1 rounded-full bg-neutral-900/[0.1] group-hover:bg-neutral-900/25 group-hover:w-16 transition-all duration-200" />
-            </div>
-
-            {/* ==================== MINIMAL TABS (Glides right up below compact header on GPU) ==================== */}
+            {/* ==================== UNIFIED STICKY TABS BAR (Fused flush at top-14 with header — ONE seamless band!) ==================== */}
             <nav
-              ref={navRef}
-              className="pointer-events-auto relative shrink-0 px-4 sm:px-8 border-b border-neutral-900/[0.06]"
+              className="sticky top-14 z-20 px-4 sm:px-8 bg-white/98 border-b border-neutral-900/[0.06]"
+              style={{
+                transform: 'translateZ(0)',
+                boxShadow: '0 8px 24px rgba(15, 23, 42, calc(var(--cp, 0) * 0.055))',
+              }}
             >
               <div className="max-w-4xl mx-auto flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar">
                 {[
@@ -2154,7 +2115,14 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        const el = mainScrollRef.current;
+                        const stageH = Math.max(110, stageHeightRef.current);
+                        if (el && el.scrollTop > stageH) {
+                          el.scrollTo({ top: stageH, behavior: 'auto' });
+                        }
+                      }}
                       className={`relative inline-flex items-center gap-1.5 py-2.5 sm:py-3 text-xs sm:text-[13px] font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                         active ? 'text-neutral-900' : 'text-neutral-400 hover:text-neutral-700'
                       }`}
@@ -2172,25 +2140,10 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 })}
               </div>
             </nav>
-            </div>
-          </div>
 
-          {/* ==================== MAIN WORKSPACE BODY (Pure GPU translate3d on manual collapse, zero reflow) ==================== */}
-          <main
-            ref={mainScrollRef}
-            onScroll={handleMainScroll}
-            className="relative z-10 h-full overflow-y-auto px-4 sm:px-8 pb-16 overscroll-contain"
-            style={{
-              paddingTop: 'var(--main-pt, 330px)',
-            }}
-          >
-            <div
-              className="max-w-4xl mx-auto will-change-transform"
-              style={{
-                transform:
-                  'translate3d(0, calc(var(--manual-p, 0) * -1 * var(--stage-h, 210px)), 0)',
-              }}
-            >
+            {/* ==================== MAIN WORKSPACE BODY (Directly in normal scroll flow — zero clipping, zero jump!) ==================== */}
+            <div className="px-4 sm:px-8 pt-6 pb-24 min-h-[calc(100vh-100px)]">
+              <div className="max-w-4xl mx-auto">
             {/* TAB 1: VOICE PRESETS (Simpler, NO card borders!) */}
             {activeTab === 'voices' && (
               <div className="space-y-5">
@@ -2527,9 +2480,15 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
             {activeTab === 'ambiance' && (
               <AmbianceSpatialPanel
                 chain={ambianceChain}
-                onChangeChain={setAmbianceChain}
+                onChangeChain={(next, immediate) => {
+                  if (immediate) ambianceImmediateRef.current = true;
+                  setAmbianceChain(next);
+                }}
                 bypassed={ambianceBypassed}
-                onToggleBypass={setAmbianceBypassed}
+                onToggleBypass={(val) => {
+                  ambianceImmediateRef.current = true;
+                  setAmbianceBypassed(val);
+                }}
                 hasSourceAudio={Boolean(sourceChannels)}
                 isLivePreviewing={isLiveAmbiancePreviewing}
                 onToggleLivePreview={handleToggleLiveAmbiancePreview}
@@ -2619,9 +2578,10 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                           >
                             <button
                               type="button"
-                              onClick={() =>
-                                setBgSettings((p) => ({ ...p, ambientId: amb.id }))
-                              }
+                              onClick={() => {
+                                stopAmbientPreview();
+                                setBgSettings((p) => ({ ...p, ambientId: amb.id }));
+                              }}
                               className="text-left min-w-0 flex-1 cursor-pointer"
                             >
                               <p
@@ -2633,8 +2593,14 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                               </p>
                               <p className="text-[11px] text-neutral-400 truncate">{amb.tone}</p>
                             </button>
-                            <button
-                              type="button"
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {selected && (
+                                <span className="w-6 h-6 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                                  <Check className="w-3.5 h-3.5" />
+                                </span>
+                              )}
+                              <button
+                                type="button"
                               onClick={() => handlePreviewAmbient(amb.id)}
                               className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition ${
                                 previewing
@@ -2643,12 +2609,13 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                               }`}
                               aria-label={previewing ? 'Arrêter l’écoute' : 'Écouter'}
                             >
-                              {previewing ? (
-                                <Square className="w-3 h-3 fill-current" />
-                              ) : (
-                                <Play className="w-3 h-3 fill-current ml-0.5" />
-                              )}
-                            </button>
+                                {previewing ? (
+                                  <Square className="w-3 h-3 fill-current" />
+                                ) : (
+                                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -2879,9 +2846,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 />
               </div>
             )}
-          </div>
-        </main>
-        </div>
+              </div>
+            </div>
+          </main>
 
         {/* ==================== EXPORT MODAL (White frosted sheet, no heavy borders) ==================== */}
         <AnimatePresence>
@@ -3024,6 +2991,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
           )}
         </AnimatePresence>
       </motion.div>
+      )}
     </AnimatePresence>
   );
 };
