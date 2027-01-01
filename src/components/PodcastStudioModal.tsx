@@ -25,6 +25,7 @@ import {
   ChevronDown,
   ChevronUp,
   SkipBack,
+  Waves,
 } from 'lucide-react';
 import {
   ALL_PODCAST_VOICE_PRESETS,
@@ -42,10 +43,15 @@ import {
 import { ALL_114_SURAHS } from '../data/quranSurahs';
 import { RECITERS } from '../data/islamicData';
 import {
+  supportsFullSurahDownload,
+  triggerQuranAudioDownload,
+} from '../utils/quranAudioUtils';
+import {
   PodcastBgMixSettings,
   PodcastExportFormat,
   PodcastPauseReport,
   PodcastProcessingParams,
+  PodcastStackedLayer,
   buildAmbientBackgroundChannels,
   computeWaveformPeaks,
   decodeAudioFileToChannels,
@@ -54,9 +60,29 @@ import {
   formatAudioTime,
   getDefaultParamsForPreset,
   loadQuranBackgroundChannels,
+  mixStackedAmbientLayers,
   mixVoiceWithBackground,
   processPodcastVoice,
 } from '../utils/podcastAudioEngine';
+import {
+  AmbianceChainNode,
+  ConnectedAmbianceGraph,
+  buildAmbianceChainGraph,
+  renderAmbianceChainOffline,
+} from '../utils/ambianceSpatialEngine';
+import {
+  DEFAULT_VOICE_DIRECTOR_SETTINGS,
+  EmphasisZoneOverride,
+  ManualPauseOverride,
+  SmartTimelineAnalysis,
+  VoiceDirectorSettings,
+  analyzeSmartTimeline,
+  applyVoiceDirectorToChannels,
+} from '../utils/voiceDirectorEngine';
+import { AmbianceSpatialPanel } from './podcast-studio/AmbianceSpatialPanel';
+import { VoiceDirectorControls } from './podcast-studio/VoiceDirectorControls';
+import { SmartTimelineBar } from './podcast-studio/SmartTimelineBar';
+import { SfxAndLayersPanel } from './podcast-studio/SfxAndLayersPanel';
 
 interface PodcastStudioModalProps {
   isOpen: boolean;
@@ -64,7 +90,7 @@ interface PodcastStudioModalProps {
   initialReciterId?: string;
 }
 
-type StudioTab = 'voices' | 'controls' | 'background';
+type StudioTab = 'voices' | 'controls' | 'ambiance' | 'background';
 
 export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   isOpen,
@@ -127,6 +153,33 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   const [customBgSampleRate, setCustomBgSampleRate] = useState<number>(48000);
   const [isLoadingBg, setIsLoadingBg] = useState(false);
   const [bgStatusText, setBgStatusText] = useState<string>('');
+
+  // Independent Ambiance & Spatial Audio Engine state
+  const [ambianceChain, setAmbianceChain] = useState<AmbianceChainNode[]>([]);
+  const [ambianceBypassed, setAmbianceBypassed] = useState<boolean>(false);
+  const [isLiveAmbiancePreviewing, setIsLiveAmbiancePreviewing] = useState<boolean>(false);
+  const liveGraphRef = useRef<ConnectedAmbianceGraph | null>(null);
+  const liveSrcRef = useRef<AudioBufferSourceNode | null>(null);
+
+  // Independent Voice Director state
+  const [voiceDirector, setVoiceDirector] = useState<VoiceDirectorSettings>(
+    DEFAULT_VOICE_DIRECTOR_SETTINGS
+  );
+  const [manualPauses, setManualPauses] = useState<ManualPauseOverride[]>([]);
+  const [emphasisZones, setEmphasisZones] = useState<EmphasisZoneOverride[]>([]);
+
+  // Stackable atmospheric layers
+  const [stackedLayers, setStackedLayers] = useState<PodcastStackedLayer[]>([]);
+
+  // Smart Timeline analysis (computed on source audio)
+  const timelineAnalysis: SmartTimelineAnalysis | null = useMemo(() => {
+    if (!sourceChannels || sourceChannels.length === 0) return null;
+    try {
+      return analyzeSmartTimeline(sourceChannels, sourceSampleRate, 96);
+    } catch {
+      return null;
+    }
+  }, [sourceChannels, sourceSampleRate]);
 
   // Processed output cache & comparison mode
   const [processedChannels, setProcessedChannels] = useState<Float32Array[] | null>(null);
@@ -231,6 +284,69 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     return audioCtxRef.current;
   };
 
+  const stopLiveAmbiancePreview = () => {
+    if (liveSrcRef.current) {
+      try {
+        liveSrcRef.current.onended = null;
+        liveSrcRef.current.stop();
+        liveSrcRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      liveSrcRef.current = null;
+    }
+    if (liveGraphRef.current) {
+      try {
+        liveGraphRef.current.dispose();
+      } catch {
+        // ignore
+      }
+      liveGraphRef.current = null;
+    }
+    setIsLiveAmbiancePreviewing(false);
+  };
+
+  const handleToggleLiveAmbiancePreview = () => {
+    if (isLiveAmbiancePreviewing) {
+      stopLiveAmbiancePreview();
+      return;
+    }
+    if (!sourceChannels || sourceChannels.length === 0) return;
+    stopPlayback();
+    stopAmbientPreview();
+    stopLiveAmbiancePreview();
+    try {
+      const ctx = ensureAudioCtx();
+      const chCount = Math.min(2, sourceChannels.length);
+      const buf = ctx.createBuffer(chCount, sourceChannels[0].length, sourceSampleRate);
+      for (let c = 0; c < chCount; c++) {
+        buf.getChannelData(c).set(sourceChannels[c]);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const activeNodes = ambianceBypassed ? [] : ambianceChain.filter((n) => n.enabled);
+      if (activeNodes.length > 0) {
+        const graph = buildAmbianceChainGraph(ctx, activeNodes, buf.duration);
+        src.connect(graph.input);
+        graph.output.connect(ctx.destination);
+        liveGraphRef.current = graph;
+      } else {
+        src.connect(ctx.destination);
+      }
+
+      const startPos = Math.max(0, Math.min(Math.max(0, buf.duration - 0.1), currentTime));
+      liveSrcRef.current = src;
+      setIsLiveAmbiancePreviewing(true);
+      src.onended = () => {
+        if (liveSrcRef.current === src) stopLiveAmbiancePreview();
+      };
+      src.start(0, startPos);
+    } catch {
+      stopLiveAmbiancePreview();
+    }
+  };
+
   const stopPlayback = () => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -246,6 +362,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       }
       activeSourceRef.current = null;
     }
+    stopLiveAmbiancePreview();
     setIsPlaying(false);
     setIsPreviewingSnippet(false);
   };
@@ -384,7 +501,12 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   };
 
   const handleSelectPreset = (preset: PodcastVoicePreset) => {
+    stopPlayback();
     setSelectedPresetId(preset.id);
+    setProcessedChannels(null);
+    setProcessedPeaks([]);
+    setPauseReport(null);
+    setLoudnessInfo(null);
     setParams((prev) => ({
       ...getDefaultParamsForPreset(preset),
       voiceVolumePct: prev.voiceVolumePct,
@@ -580,13 +702,35 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       const slice = sourceChannels.map((ch) => ch.slice(startSample, startSample + len));
       const res = await processPodcastVoice(slice, sourceSampleRate, selectedPreset, params);
       let finalChs = res.channels;
+      if (voiceDirector.enabled) {
+        finalChs = await applyVoiceDirectorToChannels(
+          finalChs,
+          res.sampleRate,
+          voiceDirector
+        );
+      }
+      const activeFx = ambianceBypassed ? [] : ambianceChain.filter((n) => n.enabled);
+      if (activeFx.length > 0) {
+        finalChs = await renderAmbianceChainOffline(finalChs, res.sampleRate, activeFx);
+      }
+      const voiceRef = finalChs;
       if (bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0 && bgSettings.sourceType !== 'quran') {
         const bgChs = await resolveBackgroundChannels(res.sampleRate, res.durationSec);
         if (bgChs) {
-          finalChs = mixVoiceWithBackground(res.channels, res.sampleRate, bgChs, bgSettings);
+          finalChs = mixVoiceWithBackground(finalChs, res.sampleRate, bgChs, bgSettings);
         }
       }
-      playChannels(finalChs, res.sampleRate, 0, Math.min(9.5, res.durationSec));
+      if (stackedLayers.some((l) => l.enabled && l.volumePct > 0)) {
+        finalChs = mixStackedAmbientLayers(
+          finalChs,
+          voiceRef,
+          res.sampleRate,
+          stackedLayers,
+          bgSettings.autoDuckingEnabled,
+          bgSettings.duckingDepthDb
+        );
+      }
+      playChannels(finalChs, res.sampleRate, 0, Math.min(10, finalChs[0].length / res.sampleRate));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la création de l’aperçu.');
     } finally {
@@ -596,7 +740,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     }
   };
 
-  // Process the FULL audio track (voice FX + pauses + untouched background mix)
+  // Process the FULL audio track (strictly separated engines: Voice -> Director -> Ambiance -> Background)
   const handleRenderFullPodcast = async (): Promise<{
     channels: Float32Array[];
     sampleRate: number;
@@ -610,26 +754,60 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     setProcessLabel('Démarrage du traitement studio…');
     try {
       const hasBg = bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0;
+      const hasLayers = stackedLayers.some((l) => l.enabled && l.volumePct > 0);
+      const activeFx = ambianceBypassed ? [] : ambianceChain.filter((n) => n.enabled);
       const res = await processPodcastVoice(
         sourceChannels,
         sourceSampleRate,
         selectedPreset,
         params,
         (pct, label) => {
-          setProcessProgress(hasBg ? Math.round(pct * 0.85) : pct);
+          setProcessProgress(Math.round(pct * 0.62));
           setProcessLabel(label);
         }
       );
 
       let finalChannels = res.channels;
-      if (bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0) {
-        setProcessProgress(90);
+
+      // Stage 2: Voice Director (optional independent engine)
+      if (voiceDirector.enabled || manualPauses.length > 0 || emphasisZones.length > 0) {
+        setProcessProgress(66);
+        finalChannels = await applyVoiceDirectorToChannels(
+          finalChannels,
+          res.sampleRate,
+          voiceDirector.enabled ? voiceDirector : { ...voiceDirector, enabled: true },
+          manualPauses,
+          emphasisZones,
+          (pct, label) => {
+            setProcessProgress(66 + Math.round(pct * 0.12));
+            setProcessLabel(label);
+          }
+        );
+      }
+
+      // Stage 3: Ambiance & Spatial Audio Engine (optional independent engine)
+      if (activeFx.length > 0) {
+        setProcessProgress(80);
+        finalChannels = await renderAmbianceChainOffline(
+          finalChannels,
+          res.sampleRate,
+          activeFx,
+          (label) => setProcessLabel(label)
+        );
+      }
+
+      const voiceRef = finalChannels;
+      const finalDurationSec = finalChannels[0].length / res.sampleRate;
+
+      // Stage 4: Background Bed (pure, untouched by voice FX) + Stacked Layers
+      if (hasBg) {
+        setProcessProgress(88);
         setProcessLabel('Mixage du son de fond (auto-ducking)…');
         try {
-          const bgChs = await resolveBackgroundChannels(res.sampleRate, res.durationSec);
+          const bgChs = await resolveBackgroundChannels(res.sampleRate, finalDurationSec);
           if (bgChs) {
             finalChannels = mixVoiceWithBackground(
-              res.channels,
+              finalChannels,
               res.sampleRate,
               bgChs,
               bgSettings
@@ -640,9 +818,22 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         }
       }
 
+      if (hasLayers) {
+        setProcessProgress(94);
+        setProcessLabel('Superposition des couches atmosphériques…');
+        finalChannels = mixStackedAmbientLayers(
+          finalChannels,
+          voiceRef,
+          res.sampleRate,
+          stackedLayers,
+          bgSettings.autoDuckingEnabled,
+          bgSettings.duckingDepthDb
+        );
+      }
+
       setProcessedChannels(finalChannels);
       setProcessedSampleRate(res.sampleRate);
-      setProcessedDuration(res.durationSec);
+      setProcessedDuration(finalDurationSec);
       setProcessedPeaks(computeWaveformPeaks(finalChannels[0], 96));
       setPauseReport(res.pauseReport);
       setLoudnessInfo({ peakDb: res.peakDb, rmsDb: res.rmsDb });
@@ -653,7 +844,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       return {
         channels: finalChannels,
         sampleRate: res.sampleRate,
-        durationSec: res.durationSec,
+        durationSec: finalDurationSec,
       };
     } catch (err) {
       setErrorMsg(
@@ -683,11 +874,15 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         return;
       }
       setExportStatus(
-        exportFormat === 'wav24_48k'
-          ? 'Encodage WAV Studio 24-bit / 48 kHz…'
-          : exportFormat === 'wav16_44k'
-            ? 'Encodage WAV HD 16-bit / 44,1 kHz…'
-            : 'Encodage audio compressé HD (256 kbps)…'
+        exportFormat === 'wav32f_48k'
+          ? 'Encodage WAV Master 32-bit float / 48 kHz…'
+          : exportFormat === 'wav24_48k'
+            ? 'Encodage WAV Studio 24-bit / 48 kHz…'
+            : exportFormat === 'wav16_44k'
+              ? 'Encodage WAV HD 16-bit / 44,1 kHz…'
+              : exportFormat === 'flac_lossless'
+                ? 'Encodage FLAC sans perte (48 kHz)…'
+                : 'Encodage audio compressé HD (320 kbps)…'
       );
       const { blob, ext } = await exportPodcastAudio(
         rendered.channels,
@@ -788,9 +983,6 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-neutral-900 leading-tight truncate">
                   Podcast
                 </h2>
-                <span className="hidden sm:inline text-[11px] font-medium text-neutral-400">
-                  {ALL_PODCAST_VOICE_PRESETS.length} voix
-                </span>
               </div>
               <p className="text-[11px] text-neutral-400 truncate">
                 Voix studio & mixage doux
@@ -836,7 +1028,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
               <div className="px-4 sm:px-8 py-4 max-w-4xl mx-auto space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-neutral-900">
-                    #{selectedPreset.number} · {selectedPreset.name}
+                    {selectedPreset.name}
                   </span>
                   <button
                     type="button"
@@ -985,14 +1177,15 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                   </div>
                 </div>
 
-                {/* Row 2: Open Frameless Waveform */}
-                <div
-                  className="relative h-14 sm:h-16 px-1 flex items-center gap-[3px] cursor-pointer overflow-hidden"
-                  onClick={(e) => {
-                    if (!activeDuration) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                    const seekTo = ratio * activeDuration;
+                {/* Row 2: Smart Timeline Waveform (speech, pauses, breaths, emphasis zones) */}
+                <SmartTimelineBar
+                  peaks={activePeaks}
+                  durationSec={activeDuration}
+                  currentTime={currentTime}
+                  isProcessedMode={listenMode === 'processed' && Boolean(processedChannels)}
+                  analysis={timelineAnalysis}
+                  emphasisZones={emphasisZones}
+                  onSeek={(seekTo) => {
                     setCurrentTime(seekTo);
                     if (isPlaying) {
                       if (listenMode === 'processed' && processedChannels) {
@@ -1002,25 +1195,11 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                       }
                     }
                   }}
-                >
-                  {activePeaks.map((amp, i) => {
-                    const pct = activeDuration > 0 ? currentTime / activeDuration : 0;
-                    const passed = i / activePeaks.length <= pct;
-                    return (
-                      <div
-                        key={i}
-                        className={`flex-1 rounded-full transition-colors ${
-                          passed
-                            ? listenMode === 'processed' && processedChannels
-                              ? 'bg-neutral-900'
-                              : 'bg-neutral-600'
-                            : 'bg-neutral-900/[0.12]'
-                        }`}
-                        style={{ height: `${Math.max(12, Math.round(amp * 90))}%` }}
-                      />
-                    );
-                  })}
-                </div>
+                  onAddEmphasisZone={(zone) => setEmphasisZones((prev) => [...prev, zone])}
+                  onRemoveEmphasisZone={(id) =>
+                    setEmphasisZones((prev) => prev.filter((z) => z.id !== id))
+                  }
+                />
 
                 {/* Row 3: Clean Playback & Primary Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1122,10 +1301,11 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
 
         {/* ==================== MINIMAL TABS (No heavy border frame) ==================== */}
         <nav className="relative z-10 shrink-0 px-4 sm:px-8 border-b border-neutral-900/[0.06] bg-white/50 backdrop-blur-xl">
-          <div className="max-w-4xl mx-auto flex items-center gap-6">
+          <div className="max-w-4xl mx-auto flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar">
             {[
               { id: 'voices' as const, label: 'Voix', icon: Sparkles },
               { id: 'controls' as const, label: 'Réglages', icon: Sliders },
+              { id: 'ambiance' as const, label: 'Ambiances', icon: Waves },
               { id: 'background' as const, label: 'Son de fond', icon: Music },
             ].map((tab) => {
               const Icon = tab.icon;
@@ -1163,9 +1343,6 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-neutral-900/[0.06]">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-mono text-neutral-400">
-                        #{selectedPreset.number}
-                      </span>
                       <span className="text-sm sm:text-base font-semibold text-neutral-900">
                         {selectedPreset.name}
                       </span>
@@ -1236,7 +1413,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                   {filteredPresets.map((preset) => {
                     const isSelected = preset.id === selectedPresetId;
                     const sourceBadge =
-                      preset.source === 'library_150'
+                      preset.source === 'library_150' || preset.source === 'library_300'
                         ? null
                         : preset.source === 'video_studio'
                           ? 'Vidéo'
@@ -1255,13 +1432,6 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className={`text-[10px] font-mono shrink-0 ${
-                                isSelected ? 'text-neutral-500' : 'text-neutral-400'
-                              }`}
-                            >
-                              {preset.number}
-                            </span>
-                            <span
                               className={`text-xs sm:text-[13px] truncate ${
                                 isSelected
                                   ? 'font-bold text-neutral-950'
@@ -1276,7 +1446,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5 pl-7">
+                          <p className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5">
                             {preset.description}
                           </p>
                         </div>
@@ -1486,10 +1656,32 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     />
                   </div>
                 </div>
+
+                {/* Integrated Voice Director Controls */}
+                <VoiceDirectorControls
+                  settings={voiceDirector}
+                  onChange={setVoiceDirector}
+                  timelineAnalysis={timelineAnalysis}
+                  manualPauses={manualPauses}
+                  onChangeManualPauses={setManualPauses}
+                />
               </div>
             )}
 
-            {/* TAB 3: BACKGROUND AUDIO (Frameless, clean, untouched by voice FX) */}
+            {/* TAB 3: AMBIANCE & SPATIAL AUDIO ENGINE */}
+            {activeTab === 'ambiance' && (
+              <AmbianceSpatialPanel
+                chain={ambianceChain}
+                onChangeChain={setAmbianceChain}
+                bypassed={ambianceBypassed}
+                onToggleBypass={setAmbianceBypassed}
+                hasSourceAudio={Boolean(sourceChannels)}
+                isLivePreviewing={isLiveAmbiancePreviewing}
+                onToggleLivePreview={handleToggleLiveAmbiancePreview}
+              />
+            )}
+
+            {/* TAB 4: BACKGROUND AUDIO & STACKABLE LAYERS */}
             {activeTab === 'background' && (
               <div className="max-w-2xl mx-auto space-y-6 pb-12">
                 <p className="text-xs text-neutral-400 flex items-center gap-2">
@@ -1675,8 +1867,53 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                         </select>
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={!supportsFullSurahDownload(bgSettings.quranReciterId)}
+                        onClick={() => {
+                          triggerQuranAudioDownload(
+                            bgSettings.quranSurah,
+                            bgSettings.quranReciterId
+                          );
+                          setBgStatusText(
+                            `Téléchargement de la sourate ${currentSurahInfo.name} (MP3) lancé.`
+                          );
+                        }}
+                        className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium transition shadow-[0_4px_16px_rgba(15,23,42,0.06)] ${
+                          supportsFullSurahDownload(bgSettings.quranReciterId)
+                            ? 'bg-neutral-900 text-white hover:bg-neutral-800 cursor-pointer'
+                            : 'bg-neutral-200/80 text-neutral-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Télécharger la sourate (MP3)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerQuranAudioDownload(
+                            bgSettings.quranSurah,
+                            bgSettings.quranReciterId,
+                            bgSettings.quranStartAyah
+                          );
+                          setBgStatusText(
+                            `Téléchargement du verset ${bgSettings.quranStartAyah} (MP3) lancé.`
+                          );
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium bg-white/95 text-neutral-800 hover:bg-white transition shadow-[0_4px_16px_rgba(15,23,42,0.05)] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Télécharger le verset {bgSettings.quranStartAyah} (MP3)</span>
+                      </button>
+                    </div>
+
                     <p className="text-[11px] text-neutral-400 pl-1">
-                      Les versets sont enchaînés et bouclés en douceur sous votre voix lors du rendu.
+                      {!supportsFullSurahDownload(bgSettings.quranReciterId)
+                        ? 'Ce récitateur propose l’audio verset par verset : utilisez le bouton de téléchargement du verset.'
+                        : bgStatusText ||
+                          'Les versets sont enchaînés et bouclés en douceur sous votre voix lors du rendu.'}
                     </p>
                   </div>
                 )}
@@ -1779,6 +2016,12 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Stackable Atmospheric Layers */}
+                <SfxAndLayersPanel
+                  stackedLayers={stackedLayers}
+                  onChangeStackedLayers={setStackedLayers}
+                />
               </div>
             )}
           </div>
@@ -1821,6 +2064,11 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 <div className="divide-y divide-neutral-900/[0.06]">
                   {[
                     {
+                      id: 'wav32f_48k' as const,
+                      title: 'WAV Master · 32-bit float / 48 kHz',
+                      desc: 'Plage dynamique maximale pour post-production',
+                    },
+                    {
                       id: 'wav24_48k' as const,
                       title: 'WAV Studio · 24-bit / 48 kHz',
                       desc: 'Qualité mastering sans perte',
@@ -1831,9 +2079,14 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                       desc: 'Compatible partout, plus léger',
                     },
                     {
-                      id: 'opus_hq' as const,
-                      title: 'Audio HD · 256 kbps',
-                      desc: 'Idéal pour WhatsApp & mobile',
+                      id: 'flac_lossless' as const,
+                      title: 'FLAC · Sans perte (48 kHz)',
+                      desc: 'Archive fidèle 16-bit PCM vérifiée CRC',
+                    },
+                    {
+                      id: 'opus_320k' as const,
+                      title: 'Audio HD · 320 kbps',
+                      desc: 'Compressé haute fidélité (WebM/M4A)',
                     },
                   ].map((fmt) => {
                     const active = exportFormat === fmt.id;

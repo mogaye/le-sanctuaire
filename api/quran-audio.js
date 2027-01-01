@@ -46,6 +46,62 @@ function resolveTargetUrl(surah, ayah, reciter) {
   return `${base}/${sPad}${aPad}.mp3`;
 }
 
+function resolveSurahUrl(surah, reciter) {
+  const sPad = String(surah).padStart(3, '0');
+  switch (reciter) {
+    case 'abdulbasit':
+    case 'abdulbasit_mujawwad':
+      return `https://download.quranicaudio.com/qdc/abdul_baset/murattal/${surah}.mp3`;
+    case 'sudais':
+      return `https://download.quranicaudio.com/qdc/abdurrahmaan_as_sudais/murattal/${surah}.mp3`;
+    case 'shuraym':
+      return `https://server7.mp3quran.net/shur/${sPad}.mp3`;
+    case 'husary':
+      return `https://download.quranicaudio.com/qdc/khalil_al_husary/murattal/${surah}.mp3`;
+    case 'minshawi':
+    case 'minshawi_mujawwad':
+      return `https://download.quranicaudio.com/qdc/siddiq_minshawi/murattal/${surah}.mp3`;
+    case 'shatri':
+      return `https://download.quranicaudio.com/qdc/abu_bakr_shatri/murattal/${surah}.mp3`;
+    case 'rifai':
+      return `https://download.quranicaudio.com/qdc/hani_ar_rifai/murattal/${surah}.mp3`;
+    case 'ghamdi':
+      return `https://download.quranicaudio.com/quran/sa3d_al-ghaamidi/complete/${sPad}.mp3`;
+    case 'muaiqly':
+      return `https://server12.mp3quran.net/maher/${sPad}.mp3`;
+    case 'hudhaify':
+      return `https://server9.mp3quran.net/hthfi/${sPad}.mp3`;
+    case 'dussary':
+      return `https://server11.mp3quran.net/yasser/${sPad}.mp3`;
+    case 'qatami':
+      return `https://server6.mp3quran.net/qtm/${sPad}.mp3`;
+    case 'jaber':
+      return `https://server11.mp3quran.net/a_jbr/${sPad}.mp3`;
+    case 'ayyoub':
+      return `https://server8.mp3quran.net/ayyub/${sPad}.mp3`;
+    case 'tablawi':
+      return `https://server12.mp3quran.net/tblw/${sPad}.mp3`;
+    case 'juhayny':
+      return `https://server13.mp3quran.net/jhn/${sPad}.mp3`;
+    case 'basfar':
+      return `https://server6.mp3quran.net/bsfr/${sPad}.mp3`;
+    case 'akhdar':
+      return `https://server6.mp3quran.net/akdr/${sPad}.mp3`;
+    case 'budair':
+      return `https://server6.mp3quran.net/bdr/${sPad}.mp3`;
+    case 'matroud':
+      return `https://server8.mp3quran.net/mtrod/${sPad}.mp3`;
+    case 'abbad':
+      return `https://server8.mp3quran.net/frs_a/${sPad}.mp3`;
+    case 'sowaid':
+    case 'leclerc_fr':
+      return null;
+    case 'mishary':
+    default:
+      return `https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/${surah}.mp3`;
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
@@ -57,30 +113,52 @@ export default async function handler(req, res) {
 
   try {
     const surah = Math.floor(Number(req.query?.surah));
+    const scope = String(req.query?.scope || '').trim().toLowerCase();
+    const isSurahScope = scope === 'surah';
+    const isDownload = String(req.query?.download || '') === '1';
     const ayah = Math.floor(Number(req.query?.ayah));
     const reciter = String(req.query?.reciter || 'mishary').trim();
 
     if (!Number.isFinite(surah) || surah < 1 || surah > 114) {
       return res.status(400).json({ error: 'Invalid surah number (1-114)' });
     }
-    if (!Number.isFinite(ayah) || ayah < 1 || ayah > 286) {
-      return res.status(400).json({ error: 'Invalid ayah number (1-286)' });
-    }
     if (!/^[a-z0-9_]{1,40}$/.test(reciter)) {
       return res.status(400).json({ error: 'Invalid reciter id' });
     }
+    if (!isSurahScope && (!Number.isFinite(ayah) || ayah < 1 || ayah > 286)) {
+      return res.status(400).json({ error: 'Invalid ayah number (1-286)' });
+    }
 
-    const targetUrl = resolveTargetUrl(surah, ayah, reciter);
+    const targetUrl = isSurahScope
+      ? resolveSurahUrl(surah, reciter)
+      : resolveTargetUrl(surah, ayah, reciter);
+    if (!targetUrl) {
+      return res.status(404).json({ error: 'Full surah MP3 not available for this reciter' });
+    }
+
     const upstream = await fetch(targetUrl);
     if (!upstream.ok) {
       return res.status(upstream.status).json({ error: 'Upstream audio fetch failed' });
     }
 
-    const arrayBuf = await upstream.arrayBuffer();
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
+    const upstreamType = upstream.headers.get('content-type') || '';
+    res.setHeader('Content-Type', upstreamType.startsWith('audio/') ? upstreamType : 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    if (isDownload) {
+      const sPad = String(surah).padStart(3, '0');
+      const reciterSlug = reciter.replace(/[^a-z0-9_-]/gi, '');
+      const filename = isSurahScope
+        ? `sourate-${sPad}-${reciterSlug}.mp3`
+        : `sourate-${sPad}-verset-${String(ayah).padStart(3, '0')}-${reciterSlug}.mp3`;
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    const arrayBuf = await upstream.arrayBuffer();
     return res.status(200).send(Buffer.from(arrayBuf));
   } catch (error) {
     return res.status(502).json({ error: error?.message || 'Failed to fetch quran audio' });
   }
 }
+

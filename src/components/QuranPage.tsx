@@ -36,6 +36,7 @@ import {
   Eye,
   Moon,
   Sun,
+  Download,
 } from 'lucide-react';
 import { CompleteSurahItem, ALL_114_SURAHS } from '../data/quranSurahs';
 import { SURAH_ENGLISH_TITLES } from '../data/surahEnglishTitles';
@@ -49,7 +50,13 @@ import { pushSettingToCloud, getActiveUserEmail } from '../utils/prayerTrackerUt
 import { toggleQuranFavorite } from '../lib/supabase';
 import { QuranCinematicReader } from './QuranCinematicReader';
 import { cleanAyahArabic } from '../utils/tajweedColorizer';
-import { getAyahAudioUrl, getSurahAudioUrl } from '../utils/quranAudioUtils';
+import {
+  getAyahAudioUrl,
+  getSurahAudioUrl,
+  getQuranDownloadUrl,
+  buildQuranDownloadFilename,
+  supportsFullSurahDownload,
+} from '../utils/quranAudioUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
 
 interface AyahData {
@@ -1578,6 +1585,7 @@ export const QuranPage: React.FC<QuranPageProps> = ({
               isPlayingAudio={isPlayingAudio}
               onToggleAudio={toggleSurahAudio}
               reciterName={selectedReciter.name}
+              reciterId={selectedReciter.id}
               isDark={isDark}
               onOpenSurahSelector={() => setIsMobileSidebarOpen(true)}
               onOpenCinematic={handleOpenCinematic}
@@ -2074,8 +2082,40 @@ export const QuranPage: React.FC<QuranPageProps> = ({
                 </button>
               </div>
 
-              {/* Right: Close audio bar */}
-              <div className="flex items-center justify-end gap-2">
+              {/* Right: Download MP3 & Close audio bar */}
+              <div className="flex items-center justify-end gap-1.5">
+                {(() => {
+                  const canFullSurah = supportsFullSurahDownload(selectedReciter.id);
+                  const dlAyah = canFullSurah ? undefined : playingAyahNum || 1;
+                  const dlHref = getQuranDownloadUrl(
+                    currentSurahMeta.number,
+                    selectedReciter.id,
+                    dlAyah
+                  );
+                  const dlFilename = buildQuranDownloadFilename(
+                    currentSurahMeta.number,
+                    selectedReciter.id,
+                    dlAyah
+                  );
+                  const dlTitle = canFullSurah
+                    ? `Télécharger la sourate ${currentSurahMeta.name} (MP3)`
+                    : `Télécharger le verset ${dlAyah} (MP3)`;
+                  return (
+                    <a
+                      href={dlHref}
+                      download={dlFilename}
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        isDark
+                          ? 'text-emerald-300 hover:text-white hover:bg-emerald-900/50'
+                          : 'text-teal-700 hover:text-teal-950 hover:bg-teal-50'
+                      }`}
+                      title={dlTitle}
+                      aria-label={dlTitle}
+                    >
+                      <Download className="w-4 h-4" />
+                    </a>
+                  );
+                })()}
                 <button
                   onClick={stopAudio}
                   className={`p-1.5 rounded-lg cursor-pointer ${

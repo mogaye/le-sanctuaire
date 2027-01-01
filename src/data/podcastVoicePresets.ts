@@ -2,6 +2,11 @@ import {
   VOICE_EFFECT_PRESETS,
   type VoiceEffectPreset,
 } from '../utils/studioVoiceEffects';
+import {
+  PODCAST_LIBRARY_300_PRESETS,
+  PODCAST_VOICE_300_CATEGORIES,
+  type PodcastVoice300CategoryId,
+} from './podcastVoicePrompts300';
 
 export type PodcastVoiceCategoryId =
   | 'all'
@@ -21,7 +26,8 @@ export type PodcastVoiceCategoryId =
   | 'radio_podcast'
   | 'special_artistic'
   | 'video_studio'
-  | 'bonus_curated';
+  | 'bonus_curated'
+  | PodcastVoice300CategoryId;
 
 export interface PodcastVoiceDspProfile {
   pitchSemitones: number;
@@ -57,7 +63,7 @@ export interface PodcastVoicePreset {
   number: string;
   name: string;
   category: Exclude<PodcastVoiceCategoryId, 'all'>;
-  source: 'library_150' | 'video_studio' | 'bonus_curated';
+  source: 'library_150' | 'library_300' | 'video_studio' | 'bonus_curated';
   prompt: string;
   description: string;
   pauseMinSec: number;
@@ -89,6 +95,7 @@ export const PODCAST_VOICE_CATEGORIES: Array<{
   { id: 'special_artistic', label: 'Spéciales & artistiques', shortLabel: 'Artistique' },
   { id: 'video_studio', label: 'Effets du Studio Vidéo', shortLabel: 'Studio Vidéo' },
   { id: 'bonus_curated', label: 'Sélection Bonus Exclusifs', shortLabel: 'Bonus +' },
+  ...PODCAST_VOICE_300_CATEGORIES,
 ];
 
 export const PODCAST_LIBRARY_150_PRESETS: PodcastVoicePreset[] = [
@@ -5658,6 +5665,7 @@ export const PODCAST_VIDEO_STUDIO_PRESETS: PodcastVoicePreset[] = VOICE_EFFECT_P
 );
 
 export const ALL_PODCAST_VOICE_PRESETS: PodcastVoicePreset[] = [
+  ...PODCAST_LIBRARY_300_PRESETS,
   ...PODCAST_LIBRARY_150_PRESETS,
   ...PODCAST_BONUS_PRESETS,
   ...PODCAST_VIDEO_STUDIO_PRESETS,

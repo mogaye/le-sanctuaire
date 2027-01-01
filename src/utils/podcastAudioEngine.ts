@@ -1,11 +1,18 @@
 import {
   type PodcastVoicePreset,
-  type PodcastVoiceDspProfile,
 } from '../data/podcastVoicePresets';
+import {
+  type ExtendedVoiceDspProfile,
+  buildDistinctDspProfile,
+} from './podcastVoiceSignature';
 import {
   type AmbientSoundPresetId,
   generateAmbientLoopSamples,
 } from './studioAmbientAudio';
+import {
+  type StudioSfxId,
+  generateSfxSamples,
+} from './studioSoundEffects';
 import { ALL_114_SURAHS } from '../data/quranSurahs';
 
 export interface PodcastProcessingParams {
@@ -57,7 +64,29 @@ export interface PodcastRenderResult {
   rmsDb: number;
 }
 
-export type PodcastExportFormat = 'wav24_48k' | 'wav16_44k' | 'opus_hq';
+export interface PodcastSfxCue {
+  id: string;
+  sfxId: StudioSfxId;
+  label: string;
+  atSec: number;
+  volumePct: number; // 0..100
+  pan?: number; // -1..1
+}
+
+export interface PodcastStackedLayer {
+  id: string;
+  ambientId: AmbientSoundPresetId;
+  label: string;
+  volumePct: number; // 0..100
+  enabled: boolean;
+}
+
+export type PodcastExportFormat =
+  | 'wav32f_48k'
+  | 'wav24_48k'
+  | 'wav16_44k'
+  | 'flac_lossless'
+  | 'opus_320k';
 
 export interface PodcastPresetDefaultParams {
   intensityPct: number;
@@ -77,20 +106,21 @@ export interface PodcastPresetDefaultParams {
 }
 
 export function getDefaultParamsForPreset(preset: PodcastVoicePreset): PodcastPresetDefaultParams {
-  const isDryStudio = preset.dsp.reverbMix <= 0.01 && preset.dsp.echoMix <= 0.01;
+  const sig = buildDistinctDspProfile(preset);
+  const isDryStudio = sig.reverbMix <= 0.04 && sig.echoMix <= 0.01;
   return {
-    intensityPct: 68,
+    intensityPct: 95,
     pitchOffsetSemitones: 0,
     chestDbOffset: 0,
     mouthDbOffset: 0,
     presenceDbOffset: 0,
     tempoRate: preset.recommendedTempo || 1.0,
-    usePresetTempo: false,
+    usePresetTempo: true,
     smartPausesEnabled: true,
     pauseStrengthPct: 60,
-    reverbPct: isDryStudio ? 0 : Math.min(100, Math.round(preset.dsp.reverbMix * 160)),
-    echoPct: isDryStudio ? 0 : Math.min(100, Math.round(preset.dsp.echoMix * 180)),
-    noiseReductionPct: Math.round((preset.dsp.noiseReduction || 0.35) * 100),
+    reverbPct: isDryStudio ? 0 : Math.min(100, Math.round(sig.reverbMix * 165)),
+    echoPct: isDryStudio ? 0 : Math.min(100, Math.round(sig.echoMix * 185)),
+    noiseReductionPct: Math.round((sig.noiseReduction || 0.3) * 100),
     normalizeLoudness: true,
     voiceVolumePct: 100,
   };
@@ -448,17 +478,17 @@ function applyFormantCompensation(
   channels: Float32Array[],
   sampleRate: number,
   semitones: number,
-  realism = 0.9
+  realism = 0.6
 ): void {
-  if (Math.abs(semitones) < 0.4 || realism <= 0.05) return;
-  const r = Math.max(0, Math.min(1, realism));
-  // Subtle compensating shelf & vocal tract presence to prevent Darth Vader / chipmunk shift
+  if (Math.abs(semitones) < 0.6 || realism <= 0.25) return;
+  // Gentle compensation only — preserves the preset's intended dark/bright character!
+  const r = Math.max(0, Math.min(0.65, (realism - 0.2) * 0.72));
   const shift = Math.max(-8, Math.min(8, semitones));
-  const fLow = shift < 0 ? 1150 : 950;
-  const lowMidGain = shift < 0 ? Math.min(2.6, Math.abs(shift) * 0.42) * r : -Math.min(2.0, shift * 0.35) * r;
-  const highBoost = shift < 0 ? Math.min(2.8, Math.abs(shift) * 0.5) * r : -Math.min(2.2, shift * 0.4) * r;
-  const mudCutHz = 280;
-  const mudCutDb = shift < 0 ? -Math.min(2.4, Math.abs(shift) * 0.42) * r : 0;
+  const fLow = shift < 0 ? 1350 : 1050;
+  const lowMidGain = shift < 0 ? Math.min(1.6, Math.abs(shift) * 0.22) * r : -Math.min(1.4, shift * 0.2) * r;
+  const highBoost = shift < 0 ? Math.min(1.4, Math.abs(shift) * 0.2) * r : -Math.min(1.2, shift * 0.18) * r;
+  const mudCutHz = 270;
+  const mudCutDb = shift < 0 ? -Math.min(1.6, Math.abs(shift) * 0.24) * r : 0;
 
   for (const ch of channels) {
     if (Math.abs(mudCutDb) > 0.1) {
@@ -758,9 +788,9 @@ async function applyDeEsserAsync(channels: Float32Array[], sampleRate: number): 
 
 async function applyAnalogWarmthAsync(channels: Float32Array[], warmth: number): Promise<void> {
   if (warmth <= 0.01) return;
-  const w = Math.max(0, Math.min(0.42, warmth));
+  const w = Math.max(0, Math.min(0.62, warmth));
   const oneMinusW = 1 - w;
-  const drive = 1 + w * 2.0;
+  const drive = 1 + w * 2.8;
   const invNorm = 1 / tanhFast(drive);
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   let lastYield = now();
@@ -769,7 +799,7 @@ async function applyAnalogWarmthAsync(channels: Float32Array[], warmth: number):
     let dcX = 0, dcY = 0;
     for (let i = 0; i < ch.length; i++) {
       const x = ch[i];
-      const asym = x + 0.08 * w * x * x;
+      const asym = x + 0.12 * w * x * x;
       const sat = tanhFast(asym * drive) * invNorm;
       const blended = x * oneMinusW + sat * w;
       const clean = 0.996 * (dcY + blended - dcX);
@@ -782,6 +812,225 @@ async function applyAnalogWarmthAsync(channels: Float32Array[], warmth: number):
       }
     }
   }
+}
+
+/**
+ * Multi-band vocal tract formant coloration (independent of pitch!).
+ * Negative values widen the throat (deep chest, larger head); positive values
+ * tighten the tract (bright, youthful, forward, smaller head).
+ */
+function applyFormantShiftBank(
+  channels: Float32Array[],
+  sampleRate: number,
+  formantShiftSemitones: number
+): void {
+  if (Math.abs(formantShiftSemitones) < 0.2) return;
+  const fs = Math.max(-4.5, Math.min(3.8, formantShiftSemitones));
+  const ratio = Math.pow(2, fs / 12);
+
+  // Move classic F1 (~520 Hz), F2 (~1550 Hz), F3 (~2650 Hz) resonances noticeably
+  const f1Old = 520;
+  const f1New = Math.max(240, Math.min(950, f1Old * ratio));
+  const f2Old = 1550;
+  const f2New = Math.max(850, Math.min(2800, f2Old * ratio));
+  const f3New = Math.max(1850, Math.min(4800, 2650 * ratio));
+  const gain = Math.min(5.2, Math.abs(fs) * 1.45);
+
+  for (const ch of channels) {
+    // Carve slightly from old formant and reinforce shifted formant
+    applyBiquadInPlace(ch, makePeaking(sampleRate, f1Old, -gain * 0.48, 1.5));
+    applyBiquadInPlace(ch, makePeaking(sampleRate, f1New, gain * 0.85, 1.35));
+    applyBiquadInPlace(ch, makePeaking(sampleRate, f2Old, -gain * 0.45, 1.8));
+    applyBiquadInPlace(ch, makePeaking(sampleRate, f2New, gain * 0.85, 1.6));
+    applyBiquadInPlace(ch, makePeaking(sampleRate, f3New, (fs > 0 ? 1 : -0.6) * gain * 0.65, 1.7));
+  }
+}
+
+/**
+ * Tube / tape / radio / megaphone / gritty voice harmonic distortion.
+ */
+async function applySaturationGritAsync(channels: Float32Array[], driveAmount: number): Promise<void> {
+  if (driveAmount <= 0.02) return;
+  const d = Math.max(0, Math.min(0.65, driveAmount));
+  const gain = 1 + d * 4.8;
+  const inv = 1 / tanhFast(gain);
+  const wet = Math.min(0.68, d * 1.15);
+  const dry = 1 - wet * 0.55;
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let lastYield = now();
+
+  for (const ch of channels) {
+    for (let i = 0; i < ch.length; i++) {
+      const x = ch[i];
+      const sat = tanhFast((x + d * 0.14 * x * x) * gain) * inv;
+      ch[i] = x * dry + sat * wet;
+      if ((i & 131071) === 131071 && now() - lastYield >= 22) {
+        await yieldToBrowser();
+        lastYield = now();
+      }
+    }
+  }
+}
+
+/**
+ * Envelope-tracked filtered breathiness / air texture for whisper, ASMR,
+ * intimate, midnight, and spectral voices.
+ */
+async function applyWhisperAirLayerAsync(
+  channels: Float32Array[],
+  sampleRate: number,
+  mix: number
+): Promise<void> {
+  if (mix <= 0.015) return;
+  const wet = Math.max(0, Math.min(0.42, mix));
+  const hp = makeHighPass(sampleRate, Math.min(2200, sampleRate * 0.25), 0.7);
+  const lp = makeLowPass(sampleRate, Math.min(6800, sampleRate * 0.42), 0.7);
+  const att = Math.exp(-1 / (sampleRate * 0.008));
+  const rel = Math.exp(-1 / (sampleRate * 0.06));
+  const oneMinusAtt = 1 - att;
+  const oneMinusRel = 1 - rel;
+  let seed = 918273;
+
+  for (const ch of channels) {
+    let env = 0;
+    let hx1 = 0, hx2 = 0, hy1 = 0, hy2 = 0;
+    let lx1 = 0, lx2 = 0, ly1 = 0, ly2 = 0;
+    for (let i = 0; i < ch.length; i++) {
+      const x = ch[i];
+      const a = Math.abs(x);
+      if (a > env) env = env * att + a * oneMinusAtt;
+      else env = env * rel + a * oneMinusRel;
+
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const white = seed / 0x7fffffff - 1;
+      const h = hp.b0 * white + hp.b1 * hx1 + hp.b2 * hx2 - hp.a1 * hy1 - hp.a2 * hy2;
+      hx2 = hx1; hx1 = white; hy2 = hy1; hy1 = h;
+      const l = lp.b0 * h + lp.b1 * lx1 + lp.b2 * lx2 - lp.a1 * ly1 - lp.a2 * ly2;
+      lx2 = lx1; lx1 = h; ly2 = ly1; ly1 = l;
+
+      const gated = Math.min(0.28, env * 1.1);
+      ch[i] = x * (1 - wet * 0.35) + l * gated * wet * 1.8;
+    }
+  }
+  await yieldToBrowser();
+}
+
+/**
+ * Modulated dual-voice chorus & doubler (gives choir, ghostly, angelic,
+ * giant, and wide cinematic voices unmistakable stereo dimension!).
+ */
+async function applyVoiceChorusDoublerAsync(
+  channels: Float32Array[],
+  sampleRate: number,
+  mix: number
+): Promise<Float32Array[]> {
+  if (mix <= 0.015) return channels;
+  const wet = Math.max(0, Math.min(0.58, mix));
+  const dry = 1 - wet * 0.25;
+  const out = channels.length >= 2 ? channels : [channels[0], new Float32Array(channels[0])];
+  const maxDelay = Math.max(128, Math.round(sampleRate * 0.045));
+
+  for (let c = 0; c < out.length; c++) {
+    const ch = out[c];
+    const ring = new Float32Array(maxDelay);
+    let idx = 0;
+    const baseMs = c === 0 ? 17.5 : 23.8;
+    const depthMs = 5.4;
+    const lfoHz = c === 0 ? 0.62 : 0.78;
+    const lfoStep = (2 * Math.PI * lfoHz) / sampleRate;
+    let phase = c * 1.7;
+
+    for (let i = 0; i < ch.length; i++) {
+      const x = ch[i];
+      ring[idx] = x;
+      const delayMs = baseMs + Math.sin(phase) * depthMs;
+      const dSamp = Math.max(2, Math.min(maxDelay - 2, (delayMs / 1000) * sampleRate));
+      let read = idx - dSamp;
+      if (read < 0) read += maxDelay;
+      const ri = Math.floor(read);
+      const frac = read - ri;
+      const rn = (ri + 1) % maxDelay;
+      const delayed = ring[ri] + (ring[rn] - ring[ri]) * frac;
+      ch[i] = x * dry + delayed * wet * 0.85;
+      idx = (idx + 1) % maxDelay;
+      phase += lfoStep;
+    }
+  }
+  await yieldToBrowser();
+  return out;
+}
+
+/**
+ * Ring modulator for robotic, cyborg, android, alien, and metallic voices.
+ */
+function applyRingModulator(
+  channels: Float32Array[],
+  sampleRate: number,
+  hz: number,
+  mix: number
+): void {
+  if (hz <= 5 || mix <= 0.02) return;
+  const wet = Math.max(0, Math.min(0.68, mix));
+  const dry = 1 - wet * 0.45;
+  const step = (2 * Math.PI * hz) / sampleRate;
+  for (const ch of channels) {
+    let phase = 0;
+    for (let i = 0; i < ch.length; i++) {
+      const x = ch[i];
+      const mod = Math.sin(phase);
+      ch[i] = x * dry + x * mod * wet * 1.15;
+      phase += step;
+    }
+  }
+}
+
+/**
+ * Smooth amplitude tremolo / vocal vibrato for elderly, trembling, ghostly,
+ * emotional, or vintage radio voices.
+ */
+function applyTremolo(
+  channels: Float32Array[],
+  sampleRate: number,
+  hz: number,
+  depth: number
+): void {
+  if (hz <= 0.5 || depth <= 0.02) return;
+  const d = Math.max(0, Math.min(0.38, depth));
+  const step = (2 * Math.PI * hz) / sampleRate;
+  for (const ch of channels) {
+    let phase = 0;
+    for (let i = 0; i < ch.length; i++) {
+      ch[i] *= 1 - d * (0.5 + 0.5 * Math.sin(phase));
+      phase += step;
+    }
+  }
+}
+
+/**
+ * Gentle Haas stereo width enhancement for spacious voices without phase mud.
+ */
+function applyStereoWidthHaas(
+  channels: Float32Array[],
+  sampleRate: number,
+  width: number
+): Float32Array[] {
+  if (width <= 0.05) return channels;
+  const w = Math.max(0, Math.min(0.85, width));
+  const delaySamples = Math.max(12, Math.round(sampleRate * (0.004 + w * 0.011)));
+  const srcL = channels[0];
+  const srcR = channels[1] || channels[0];
+  const outL = new Float32Array(srcL.length);
+  const outR = new Float32Array(srcR.length);
+  const sideMix = w * 0.38;
+
+  for (let i = 0; i < srcL.length; i++) {
+    const dR = i >= delaySamples ? srcR[i - delaySamples] : 0;
+    const mid = 0.5 * (srcL[i] + srcR[i]);
+    const diff = (dR - srcL[i]) * sideMix;
+    outL[i] = mid - diff;
+    outR[i] = mid + diff;
+  }
+  return [outL, outR];
 }
 
 async function applySubHarmonicBassAsync(
@@ -1103,7 +1352,7 @@ export async function processPodcastVoice(
   await yieldToBrowser();
 
   const intensity = Math.max(0, Math.min(1, params.intensityPct / 100));
-  const dsp: PodcastVoiceDspProfile = preset.dsp;
+  const dsp: ExtendedVoiceDspProfile = buildDistinctDspProfile(preset);
 
   // 1. Smart mono voice downmix (2x faster & half the RAM for speech/podcasts!)
   const isMonoVoice = shouldDownmixToMonoVoice(sourceChannels);
@@ -1182,41 +1431,62 @@ export async function processPodcastVoice(
         work,
         safeRate,
         effectivePitch,
-        dsp.formantRealism ?? 0.9
+        dsp.formantRealism ?? 0.6
       );
     }
   }
 
-  // 6. Separate Resonance EQ (Poitrine · Bouche · Présence)
+  // 5b. Independent Vocal Tract Formant Shift (unique head/throat resonance!)
+  const effFormant = (dsp.formantShiftSemitones || 0) * intensity;
+  if (Math.abs(effFormant) >= 0.2) {
+    applyFormantShiftBank(work, safeRate, effFormant);
+  }
+
+  // 6. Signature Multi-Band EQ (Poitrine · Bouche · Mid-Scoop · Présence · High-Shelf · Air)
   onProgress?.(64, 'Égalisation Poitrine · Bouche · Présence…');
   await yieldToBrowser();
   const chestDb = dsp.chestGainDb * intensity + params.chestDbOffset;
   const mouthDb = dsp.mouthGainDb * intensity + params.mouthDbOffset;
+  const midScoopDb = (dsp.midScoopDb || 0) * intensity;
   const presenceDb = dsp.presenceGainDb * intensity + params.presenceDbOffset;
   const highShelfDb = dsp.highShelfGainDb * intensity;
+  const airDb = (dsp.airGainDb || 0) * intensity;
 
   for (const ch of work) {
     if (dsp.lowCutHz > 18) {
       applyBiquadInPlace(ch, makeHighPass(safeRate, dsp.lowCutHz));
+      if (dsp.lowCutHz >= 180) {
+        // Tighter slope for telephone / radio / megaphone character
+        applyBiquadInPlace(ch, makeHighPass(safeRate, dsp.lowCutHz * 0.92, 0.85));
+      }
     }
     if (Math.abs(chestDb) > 0.08) {
       applyBiquadInPlace(ch, makeLowShelf(safeRate, dsp.chestHz || 140, chestDb));
     }
     if (Math.abs(mouthDb) > 0.08) {
-      applyBiquadInPlace(ch, makePeaking(safeRate, dsp.mouthHz || 360, mouthDb, 0.95));
+      applyBiquadInPlace(ch, makePeaking(safeRate, dsp.mouthHz || 360, mouthDb, 1.05));
+    }
+    if (Math.abs(midScoopDb) > 0.12) {
+      applyBiquadInPlace(ch, makePeaking(safeRate, dsp.midScoopHz || 760, midScoopDb, 1.25));
     }
     if (Math.abs(presenceDb) > 0.08) {
-      applyBiquadInPlace(ch, makePeaking(safeRate, dsp.presenceHz || 2700, presenceDb, 1.0));
+      applyBiquadInPlace(ch, makePeaking(safeRate, dsp.presenceHz || 2700, presenceDb, 1.1));
     }
     if (Math.abs(highShelfDb) > 0.08) {
       applyBiquadInPlace(ch, makeHighShelf(safeRate, dsp.highShelfHz || 7200, highShelfDb));
     }
+    if (Math.abs(airDb) > 0.15 && safeRate > 20000) {
+      applyBiquadInPlace(ch, makeHighShelf(safeRate, Math.min(10500, safeRate * 0.4), airDb));
+    }
     if (dsp.highCutHz && dsp.highCutHz < safeRate * 0.44) {
-      applyBiquadInPlace(ch, makeLowPass(safeRate, dsp.highCutHz));
+      applyBiquadInPlace(ch, makeLowPass(safeRate, dsp.highCutHz, 0.85));
+      if (dsp.highCutHz <= 5000) {
+        applyBiquadInPlace(ch, makeLowPass(safeRate, dsp.highCutHz * 1.06, 0.78));
+      }
     }
   }
 
-  // 7. Optional sub-harmonic bass body (mono, fast async), analog warmth & de-esser
+  // 7. Sub-harmonic bass body, analog warmth, saturation grit, whisper air & de-esser
   if (dsp.subOctaveMix > 0.01 && intensity > 0.15) {
     onProgress?.(70, 'Enrichissement des graves thoraciques…');
     await yieldToBrowser();
@@ -1230,10 +1500,38 @@ export async function processPodcastVoice(
     );
   }
 
-  onProgress?.(77, 'Chaleur studio & dé-esseur…');
+  onProgress?.(76, 'Texture vocale & caractère harmonique…');
   await yieldToBrowser();
   await applyAnalogWarmthAsync(work, (dsp.warmth || 0) * intensity);
-  await applyDeEsserAsync(work, safeRate);
+
+  if ((dsp.saturationDrive || 0) > 0.02) {
+    await applySaturationGritAsync(work, (dsp.saturationDrive || 0) * intensity);
+  }
+
+  if ((dsp.whisperMix || 0) > 0.02) {
+    await applyWhisperAirLayerAsync(work, safeRate, (dsp.whisperMix || 0) * intensity);
+  }
+
+  if ((dsp.metallicHz || 0) > 10 && (dsp.metallicMix || 0) > 0.02) {
+    applyRingModulator(work, safeRate, dsp.metallicHz || 60, (dsp.metallicMix || 0) * intensity);
+  }
+
+  if ((dsp.tremoloHz || 0) > 0.5 && (dsp.tremoloDepth || 0) > 0.02) {
+    applyTremolo(work, safeRate, dsp.tremoloHz || 4.8, (dsp.tremoloDepth || 0) * intensity);
+  }
+
+  // Apply de-esser gently except on bright whisper/ASMR or lo-fi telephone characters
+  if ((dsp.whisperMix || 0) < 0.18 && (!dsp.highCutHz || dsp.highCutHz > 5200)) {
+    await applyDeEsserAsync(work, safeRate);
+  }
+
+  // Real Chorus / Doubler & Stereo Width (previously completely ignored!)
+  if ((dsp.chorusMix || 0) > 0.02 && intensity > 0.12) {
+    work = await applyVoiceChorusDoublerAsync(work, safeRate, (dsp.chorusMix || 0) * intensity);
+  }
+  if ((dsp.stereoWidth || 0) > 0.06 && intensity > 0.12) {
+    work = applyStereoWidthHaas(work, safeRate, (dsp.stereoWidth || 0) * intensity);
+  }
 
   // Expand mono voice to clean stereo only if spatial reverb/echo is enabled
   const echoMix = (params.echoPct / 100) * 0.42;
@@ -1454,8 +1752,135 @@ export function buildAmbientBackgroundChannels(
   return [ch0, ch1];
 }
 
+/**
+ * Mixes multiple simultaneous atmospheric texture / environment layers
+ * under the vocal bed with gentle auto-ducking and smooth fade-in/out.
+ */
+export function mixStackedAmbientLayers(
+  baseChannels: Float32Array[],
+  voiceRefChannels: Float32Array[],
+  sampleRate: number,
+  layers: PodcastStackedLayer[],
+  autoDuckingEnabled = true,
+  duckingDepthDb = 7
+): Float32Array[] {
+  const active = layers.filter((l) => l.enabled && l.volumePct > 0);
+  if (active.length === 0) return baseChannels;
+
+  const numFrames = baseChannels[0]?.length || 0;
+  if (numFrames === 0) return baseChannels;
+
+  const outL = new Float32Array(baseChannels[0]);
+  const outR = new Float32Array(baseChannels[1] || baseChannels[0]);
+
+  // Compute simple voice envelope for ducking extra layers
+  const voiceMono = voiceRefChannels[0];
+  const envStep = Math.max(64, Math.round(sampleRate * 0.025));
+  const duckLin = autoDuckingEnabled ? Math.pow(10, -duckingDepthDb / 20) : 1;
+  const fadeSamples = Math.min(Math.round(sampleRate * 1.2), Math.floor(numFrames * 0.25));
+
+  for (const layer of active) {
+    const loop = generateAmbientLoopSamples(layer.ambientId, sampleRate, 8);
+    const loopLen = loop.ch0.length;
+    if (loopLen === 0) continue;
+    const gain = Math.max(0, Math.min(1, layer.volumePct / 100)) * 0.65;
+    let duckCur = 1;
+
+    for (let i = 0; i < numFrames; i++) {
+      if (autoDuckingEnabled && i % envStep === 0 && voiceMono) {
+        const idx = Math.min(voiceMono.length - 1, i);
+        let peak = 0;
+        const end = Math.min(voiceMono.length, idx + envStep);
+        for (let k = idx; k < end; k += 8) {
+          const a = Math.abs(voiceMono[k]);
+          if (a > peak) peak = a;
+        }
+        const target = peak > 0.055 ? duckLin : 1;
+        duckCur += (target - duckCur) * 0.35;
+      }
+
+      let fade = 1;
+      if (fadeSamples > 0) {
+        if (i < fadeSamples) fade = i / fadeSamples;
+        else if (numFrames - 1 - i < fadeSamples) fade = (numFrames - 1 - i) / fadeSamples;
+      }
+
+      const li = i % loopLen;
+      const g = gain * duckCur * fade;
+      outL[i] += loop.ch0[li] * g;
+      outR[i] += loop.ch1[li] * g;
+    }
+  }
+
+  for (let i = 0; i < numFrames; i++) {
+    let l = outL[i];
+    let r = outR[i];
+    if (Math.abs(l) > 0.92) l = Math.sign(l) * (0.92 + Math.tanh((Math.abs(l) - 0.92) * 3) * 0.06);
+    if (Math.abs(r) > 0.92) r = Math.sign(r) * (0.92 + Math.tanh((Math.abs(r) - 0.92) * 3) * 0.06);
+    outL[i] = Math.max(-0.98, Math.min(0.98, l));
+    outR[i] = Math.max(-0.98, Math.min(0.98, r));
+  }
+
+  return [outL, outR];
+}
+
+/**
+ * Places triggered SFX cues onto the final stereo mix timeline using the
+ * existing 180 synthesized SFX generator (`studioSoundEffects.ts`).
+ */
+export function mixSfxCuesIntoChannels(
+  channels: Float32Array[],
+  sampleRate: number,
+  cues: PodcastSfxCue[]
+): Float32Array[] {
+  if (!cues || cues.length === 0) return channels;
+  const numFrames = channels[0]?.length || 0;
+  if (numFrames === 0) return channels;
+
+  const outL = new Float32Array(channels[0]);
+  const outR = new Float32Array(channels[1] || channels[0]);
+  const cache = new Map<string, { ch0: Float32Array; ch1: Float32Array }>();
+
+  for (const cue of cues) {
+    if (cue.volumePct <= 0) continue;
+    let sfx = cache.get(cue.sfxId);
+    if (!sfx) {
+      const gen = generateSfxSamples(cue.sfxId, sampleRate);
+      sfx = { ch0: gen.ch0, ch1: gen.ch1 };
+      cache.set(cue.sfxId, sfx);
+    }
+
+    const startIdx = Math.max(0, Math.round(cue.atSec * sampleRate));
+    if (startIdx >= numFrames) continue;
+
+    const vol = Math.max(0, Math.min(1.5, cue.volumePct / 100)) * 0.85;
+    const pan = Math.max(-1, Math.min(1, cue.pan ?? 0));
+    const gainL = vol * Math.cos(((pan + 1) * Math.PI) / 4);
+    const gainR = vol * Math.sin(((pan + 1) * Math.PI) / 4);
+
+    const endIdx = Math.min(numFrames, startIdx + sfx.ch0.length);
+    for (let i = startIdx; i < endIdx; i++) {
+      const si = i - startIdx;
+      outL[i] += sfx.ch0[si] * gainL;
+      outR[i] += sfx.ch1[si] * gainR;
+    }
+  }
+
+  for (let i = 0; i < numFrames; i++) {
+    let l = outL[i];
+    let r = outR[i];
+    if (Math.abs(l) > 0.94) l = Math.sign(l) * (0.94 + Math.tanh((Math.abs(l) - 0.94) * 3) * 0.045);
+    if (Math.abs(r) > 0.94) r = Math.sign(r) * (0.94 + Math.tanh((Math.abs(r) - 0.94) * 3) * 0.045);
+    outL[i] = Math.max(-0.985, Math.min(0.985, l));
+    outR[i] = Math.max(-0.985, Math.min(0.985, r));
+  }
+
+  return [outL, outR];
+}
+
 // =============================================================================
-// WAVEFORM PEAKS, AUDIO DECODING & HIGH-QUALITY ENCODERS (WAV 24-bit, 16-bit, OPUS)
+// WAVEFORM PEAKS, AUDIO DECODING & HIGH-QUALITY ENCODERS
+// (WAV 32-bit float, WAV 24-bit, WAV 16-bit, FLAC lossless, Audio HD 320 kbps)
 // =============================================================================
 
 export function computeWaveformPeaks(channel: Float32Array, barCount = 96): number[] {
@@ -1570,11 +1995,237 @@ export function encodeChannelsToWavBlob(
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+export function encodeChannelsToWav32FloatBlob(
+  channels: Float32Array[],
+  sourceSampleRate: number,
+  targetSampleRate = 48000
+): Blob {
+  const chCount = Math.min(2, Math.max(1, channels.length));
+  const resampled =
+    Math.abs(sourceSampleRate - targetSampleRate) > 100
+      ? channels.slice(0, chCount).map((ch) =>
+          resampleLinear(ch, Math.max(1, Math.round((ch.length / sourceSampleRate) * targetSampleRate)))
+        )
+      : channels.slice(0, chCount);
+
+  const numFrames = resampled[0]?.length || 0;
+  const bytesPerSample = 4;
+  const blockAlign = chCount * bytesPerSample;
+  const dataSize = numFrames * blockAlign;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 3, true); // IEEE float
+  view.setUint16(22, chCount, true);
+  view.setUint32(24, targetSampleRate, true);
+  view.setUint32(28, targetSampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 32, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < numFrames; i++) {
+    for (let c = 0; c < chCount; c++) {
+      const s = Math.max(-1, Math.min(1, resampled[c][i]));
+      view.setFloat32(offset, s, true);
+      offset += 4;
+    }
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+// =============================================================================
+// PURE-TYPESCRIPT RFC 9639 LOSSLESS FLAC ENCODER (VERBATIM 16-BIT PCM)
+// Zero external dependencies; bit-accurate CRC-8 and CRC-16 frame integrity.
+// =============================================================================
+
+function flacCrc8(data: Uint8Array, start: number, end: number): number {
+  let crc = 0;
+  for (let i = start; i < end; i++) {
+    crc ^= data[i];
+    for (let b = 0; b < 8; b++) {
+      crc = (crc & 0x80) !== 0 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff;
+    }
+  }
+  return crc;
+}
+
+function flacCrc16(data: Uint8Array, start: number, end: number): number {
+  let crc = 0;
+  for (let i = start; i < end; i++) {
+    crc ^= data[i] << 8;
+    for (let b = 0; b < 8; b++) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x8005) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+function encodeFlacUtf8Number(value: number): number[] {
+  if (value <= 0x7f) return [value];
+  if (value <= 0x7ff) return [0xc0 | (value >> 6), 0x80 | (value & 0x3f)];
+  if (value <= 0xffff) {
+    return [0xe0 | (value >> 12), 0x80 | ((value >> 6) & 0x3f), 0x80 | (value & 0x3f)];
+  }
+  if (value <= 0x1fffff) {
+    return [
+      0xf0 | (value >> 18),
+      0x80 | ((value >> 12) & 0x3f),
+      0x80 | ((value >> 6) & 0x3f),
+      0x80 | (value & 0x3f),
+    ];
+  }
+  return [
+    0xf8 | Math.floor(value / 0x1000000),
+    0x80 | ((value >> 18) & 0x3f),
+    0x80 | ((value >> 12) & 0x3f),
+    0x80 | ((value >> 6) & 0x3f),
+    0x80 | (value & 0x3f),
+  ];
+}
+
+function getFlacSampleRateCode(sampleRate: number): { code: number; extraBytes: number[] } {
+  switch (sampleRate) {
+    case 88200: return { code: 1, extraBytes: [] };
+    case 176400: return { code: 2, extraBytes: [] };
+    case 192000: return { code: 3, extraBytes: [] };
+    case 8000: return { code: 4, extraBytes: [] };
+    case 16000: return { code: 5, extraBytes: [] };
+    case 22050: return { code: 6, extraBytes: [] };
+    case 24000: return { code: 7, extraBytes: [] };
+    case 32000: return { code: 8, extraBytes: [] };
+    case 44100: return { code: 9, extraBytes: [] };
+    case 48000: return { code: 10, extraBytes: [] };
+    case 96000: return { code: 11, extraBytes: [] };
+    default: return { code: 13, extraBytes: [(sampleRate >> 8) & 0xff, sampleRate & 0xff] };
+  }
+}
+
+export function encodeChannelsToFlacBlob(
+  channels: Float32Array[],
+  sourceSampleRate: number,
+  targetSampleRate = 48000
+): Blob {
+  const chCount = Math.min(2, Math.max(1, channels.length));
+  const safeRate = Math.max(8000, Math.min(96000, Math.round(targetSampleRate)));
+  const resampled =
+    Math.abs(sourceSampleRate - safeRate) > 100
+      ? channels.slice(0, chCount).map((ch) =>
+          resampleLinear(ch, Math.max(1, Math.round((ch.length / sourceSampleRate) * safeRate)))
+        )
+      : channels.slice(0, chCount);
+
+  const totalSamples = resampled[0]?.length || 0;
+  const blockSize = 4096;
+  const minBlockSize = Math.min(blockSize, Math.max(16, totalSamples));
+
+  const chunks: Uint8Array[] = [];
+
+  // fLaC magic (4) + STREAMINFO header (4) + STREAMINFO payload (34)
+  const header = new Uint8Array(42);
+  header[0] = 0x66; // 'f'
+  header[1] = 0x4c; // 'L'
+  header[2] = 0x61; // 'a'
+  header[3] = 0x43; // 'C'
+  header[4] = 0x80; // is-last=1, block-type=0 (STREAMINFO)
+  header[5] = 0x00;
+  header[6] = 0x00;
+  header[7] = 34;
+
+  // minBlockSize, maxBlockSize
+  header[8] = (minBlockSize >> 8) & 0xff;
+  header[9] = minBlockSize & 0xff;
+  header[10] = (blockSize >> 8) & 0xff;
+  header[11] = blockSize & 0xff;
+  // minFrameSize (0) & maxFrameSize (0) left zero
+
+  // sampleRate (20 bits) | (channels-1) (3 bits) | (bps-1) (5 bits) | totalSamples (36 bits)
+  const sr = safeRate;
+  const chMinus1 = chCount - 1;
+  const bpsMinus1 = 15; // 16-bit lossless
+  header[18] = (sr >> 12) & 0xff;
+  header[19] = (sr >> 4) & 0xff;
+  header[20] = ((sr & 0x0f) << 4) | ((chMinus1 & 0x07) << 1) | ((bpsMinus1 >> 4) & 0x01);
+  header[21] = ((bpsMinus1 & 0x0f) << 4) | ((Math.floor(totalSamples / 0x100000000)) & 0x0f);
+  header[22] = (totalSamples >>> 24) & 0xff;
+  header[23] = (totalSamples >>> 16) & 0xff;
+  header[24] = (totalSamples >>> 8) & 0xff;
+  header[25] = totalSamples & 0xff;
+  // MD5 signature bytes 26..41 stay 0 (valid per RFC 9639)
+  chunks.push(header);
+
+  const srInfo = getFlacSampleRateCode(safeRate);
+  const chanAssign = chCount === 1 ? 0 : 1; // 0 = mono, 1 = L/R independent
+  const sampleSizeCode = 4; // 16-bit
+
+  for (let sampleOffset = 0; sampleOffset < totalSamples; sampleOffset += blockSize) {
+    const n = Math.min(blockSize, totalSamples - sampleOffset);
+    const isFullBlock = n === blockSize;
+    const bsCode = isFullBlock ? 12 : 7; // 12 -> 4096, 7 -> 16-bit (n-1)
+    const numUtf8 = encodeFlacUtf8Number(sampleOffset);
+
+    const headerBytes: number[] = [
+      0xff,
+      0xf9, // sync 0x3FFE + reserved 0 + variable blocking strategy 1
+      ((bsCode & 0x0f) << 4) | (srInfo.code & 0x0f),
+      ((chanAssign & 0x0f) << 4) | ((sampleSizeCode & 0x07) << 1) | 0,
+      ...numUtf8,
+    ];
+    if (!isFullBlock) {
+      const nm1 = n - 1;
+      headerBytes.push((nm1 >> 8) & 0xff, nm1 & 0xff);
+    }
+    if (srInfo.extraBytes.length > 0) {
+      headerBytes.push(...srInfo.extraBytes);
+    }
+
+    const headerLen = headerBytes.length;
+    const subframesLen = chCount * (1 + n * 2);
+    const frameBuf = new Uint8Array(headerLen + 1 + subframesLen + 2);
+    for (let i = 0; i < headerLen; i++) frameBuf[i] = headerBytes[i];
+    frameBuf[headerLen] = flacCrc8(frameBuf, 0, headerLen);
+
+    let pos = headerLen + 1;
+    for (let c = 0; c < chCount; c++) {
+      frameBuf[pos++] = 0x02; // VERBATIM subframe (type 1 << 1), no wasted bits
+      const srcCh = resampled[c];
+      for (let i = 0; i < n; i++) {
+        const s = Math.max(-1, Math.min(1, srcCh[sampleOffset + i]));
+        const int16 = Math.round(s < 0 ? s * 0x8000 : s * 0x7fff);
+        frameBuf[pos++] = (int16 >> 8) & 0xff;
+        frameBuf[pos++] = int16 & 0xff;
+      }
+    }
+
+    const crc16 = flacCrc16(frameBuf, 0, pos);
+    frameBuf[pos++] = (crc16 >> 8) & 0xff;
+    frameBuf[pos++] = crc16 & 0xff;
+    chunks.push(frameBuf);
+  }
+
+  return new Blob(chunks, { type: 'audio/flac' });
+}
+
 export async function exportPodcastAudio(
   channels: Float32Array[],
   sampleRate: number,
   format: PodcastExportFormat
 ): Promise<{ blob: Blob; ext: string; mimeType: string }> {
+  if (format === 'wav32f_48k') {
+    const blob = encodeChannelsToWav32FloatBlob(channels, sampleRate, 48000);
+    return { blob, ext: 'wav', mimeType: 'audio/wav' };
+  }
   if (format === 'wav24_48k') {
     const blob = encodeChannelsToWavBlob(channels, sampleRate, 48000, 24);
     return { blob, ext: 'wav', mimeType: 'audio/wav' };
@@ -1583,8 +2234,12 @@ export async function exportPodcastAudio(
     const blob = encodeChannelsToWavBlob(channels, sampleRate, 44100, 16);
     return { blob, ext: 'wav', mimeType: 'audio/wav' };
   }
+  if (format === 'flac_lossless') {
+    const blob = encodeChannelsToFlacBlob(channels, sampleRate, 48000);
+    return { blob, ext: 'flac', mimeType: 'audio/flac' };
+  }
 
-  // High-bitrate Opus / WebM (fallback cleanly to WAV 16-bit if MediaRecorder unavailable)
+  // Audio HD 320 kbps (Opus / WebM or M4A via MediaRecorder; clean WAV fallback if unsupported)
   if (typeof MediaRecorder === 'undefined') {
     const blob = encodeChannelsToWavBlob(channels, sampleRate, 44100, 16);
     return { blob, ext: 'wav', mimeType: 'audio/wav' };
@@ -1619,7 +2274,7 @@ export async function exportPodcastAudio(
   const chunks: Blob[] = [];
   const recorder = new MediaRecorder(dest.stream, {
     mimeType: chosenMime,
-    audioBitsPerSecond: 256000,
+    audioBitsPerSecond: 320000,
   });
 
   return new Promise((resolve) => {
@@ -1664,9 +2319,11 @@ export function formatAudioTime(sec: number): string {
 export function estimateWavSizeMb(durationSec: number, format: PodcastExportFormat): string {
   if (!Number.isFinite(durationSec) || durationSec <= 0) return '0 Mo';
   let bytes = 0;
-  if (format === 'wav24_48k') bytes = durationSec * 48000 * 2 * 3;
+  if (format === 'wav32f_48k') bytes = durationSec * 48000 * 2 * 4;
+  else if (format === 'wav24_48k') bytes = durationSec * 48000 * 2 * 3;
   else if (format === 'wav16_44k') bytes = durationSec * 44100 * 2 * 2;
-  else bytes = (durationSec * 256000) / 8;
+  else if (format === 'flac_lossless') bytes = durationSec * 48000 * 2 * 2;
+  else bytes = (durationSec * 320000) / 8;
   const mb = bytes / (1024 * 1024);
   return mb < 1 ? `${Math.max(0.1, mb).toFixed(1)} Mo` : `${mb.toFixed(1)} Mo`;
 }

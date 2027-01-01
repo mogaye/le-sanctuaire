@@ -135,9 +135,72 @@ export function getSurahAudioUrl(surahNum: number, reciterId: string): string {
   }
 }
 
+export const VERSE_ONLY_RECITER_IDS = new Set(['sowaid', 'leclerc_fr']);
+
+export function supportsFullSurahDownload(reciterId: string): boolean {
+  return !VERSE_ONLY_RECITER_IDS.has(reciterId);
+}
+
+function toSafeSlug(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function buildQuranDownloadFilename(
+  surahNum: number,
+  reciterId: string,
+  ayahNum?: number
+): string {
+  const sPad = String(surahNum).padStart(3, '0');
+  const surahMeta = ALL_114_SURAHS.find((s) => s.number === surahNum);
+  const surahSlug = surahMeta ? toSafeSlug(surahMeta.name) : `sourate-${sPad}`;
+  const reciterSlug = toSafeSlug(reciterId || 'mishary') || 'mishary';
+  if (ayahNum && ayahNum >= 1) {
+    const aPad = String(ayahNum).padStart(3, '0');
+    return `sourate-${sPad}-${surahSlug}-verset-${aPad}-${reciterSlug}.mp3`;
+  }
+  return `sourate-${sPad}-${surahSlug}-${reciterSlug}.mp3`;
+}
+
+export function getQuranDownloadUrl(
+  surahNum: number,
+  reciterId: string,
+  ayahNum?: number
+): string {
+  const params = new URLSearchParams({
+    surah: String(surahNum),
+    reciter: reciterId || 'mishary',
+  });
+  if (ayahNum && ayahNum >= 1) {
+    params.set('ayah', String(ayahNum));
+  }
+  return `/api/quran-surah-download?${params.toString()}`;
+}
+
+export function triggerQuranAudioDownload(
+  surahNum: number,
+  reciterId: string,
+  ayahNum?: number
+): void {
+  if (typeof document === 'undefined') return;
+  const link = document.createElement('a');
+  link.href = getQuranDownloadUrl(surahNum, reciterId, ayahNum);
+  link.download = buildQuranDownloadFilename(surahNum, reciterId, ayahNum);
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 export function formatAudioSeconds(totalSeconds: number): string {
   if (isNaN(totalSeconds) || totalSeconds < 0) return '00:00';
   const mins = Math.floor(totalSeconds / 60);
   const secs = Math.floor(totalSeconds % 60);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+

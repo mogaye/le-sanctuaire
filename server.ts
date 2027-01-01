@@ -5,6 +5,7 @@ import path from 'path';
 import fsSync from 'fs';
 import fsPromises from 'fs/promises';
 import os from 'os';
+import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -1554,6 +1555,119 @@ async function startServer() {
     } catch (error: any) {
       console.error('Error proxying quran audio:', error);
       return res.status(502).json({ error: 'Failed to fetch quran audio' });
+    }
+  });
+
+  app.get('/api/quran-surah-download', async (req, res) => {
+    try {
+      const surah = Math.floor(Number(req.query.surah));
+      const reciter = String(req.query.reciter || 'mishary').trim();
+      const rawAyah = req.query.ayah !== undefined && String(req.query.ayah).trim() !== ''
+        ? Math.floor(Number(req.query.ayah))
+        : undefined;
+
+      if (!Number.isFinite(surah) || surah < 1 || surah > 114) {
+        return res.status(400).json({ error: 'Invalid surah number (1-114)' });
+      }
+      if (!/^[a-z0-9_]{1,40}$/.test(reciter)) {
+        return res.status(400).json({ error: 'Invalid reciter id' });
+      }
+      if (rawAyah !== undefined && (!Number.isFinite(rawAyah) || rawAyah < 1 || rawAyah > 286)) {
+        return res.status(400).json({ error: 'Invalid ayah number (1-286)' });
+      }
+
+      const {
+        getAyahAudioUrl,
+        getSurahAudioUrl,
+        buildQuranDownloadFilename,
+        supportsFullSurahDownload,
+      } = await import('./src/utils/quranAudioUtils.ts');
+      const { ALL_114_SURAHS } = await import('./src/data/quranSurahs.ts');
+
+      const surahMeta = ALL_114_SURAHS.find((s) => s.number === surah);
+      if (rawAyah !== undefined && surahMeta && rawAyah > surahMeta.numberOfAyahs) {
+        return res.status(400).json({ error: `Ayah out of range (1-${surahMeta.numberOfAyahs})` });
+      }
+
+      if (rawAyah === undefined && !supportsFullSurahDownload(reciter)) {
+        return res.status(404).json({
+          error: 'Full surah MP3 is not available for this reciter; specify ?ayah=N instead.',
+        });
+      }
+
+      const targetUrl =
+        rawAyah !== undefined
+          ? getAyahAudioUrl(surah, rawAyah, reciter)
+          : getSurahAudioUrl(surah, reciter);
+      const filename = buildQuranDownloadFilename(surah, reciter, rawAyah);
+
+      let upstream: Response | null = null;
+      let lastStatus = 502;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const ctrl = new AbortController();
+        const headerTimer = setTimeout(() => ctrl.abort(), 25000);
+        try {
+          const resp = await fetch(targetUrl, {
+            signal: ctrl.signal,
+            headers: {
+              'User-Agent': 'LeSanctuaire/1.0 (+https://lavoiedelaserenite.app)',
+            },
+          });
+          clearTimeout(headerTimer);
+          lastStatus = resp.status;
+          if (resp.ok && resp.body) {
+            upstream = resp;
+            break;
+          }
+          await resp.body?.cancel().catch(() => {});
+        } catch {
+          clearTimeout(headerTimer);
+        }
+      }
+
+      if (!upstream || !upstream.body) {
+        return res.status(lastStatus >= 400 ? lastStatus : 502).json({
+          error: 'Unable to fetch Quran audio from upstream server',
+        });
+      }
+
+      const upstreamType = upstream.headers.get('content-type') || '';
+      const contentType = upstreamType.startsWith('audio/') ? upstreamType : 'audio/mpeg';
+      const contentLength = upstream.headers.get('content-length');
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (contentLength && /^\d+$/.test(contentLength)) {
+        res.setHeader('Content-Length', contentLength);
+      }
+
+      const nodeStream = Readable.fromWeb(upstream.body as any);
+      const cleanup = () => {
+        if (!nodeStream.destroyed) {
+          nodeStream.destroy();
+        }
+      };
+      req.on('close', cleanup);
+      nodeStream.on('error', (err) => {
+        console.error('Stream error while downloading quran audio:', err);
+        if (!res.headersSent) {
+          res.status(502).end();
+        } else {
+          res.end();
+        }
+      });
+
+      nodeStream.pipe(res);
+      return;
+    } catch (error: any) {
+      console.error('Error downloading quran audio:', error);
+      if (!res.headersSent) {
+        return res.status(502).json({ error: 'Failed to download quran audio' });
+      }
+      res.end();
     }
   });
 

@@ -1,8 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Play, Pause, Volume2, ChevronDown, Check, Bookmark } from 'lucide-react';
+import { Play, Pause, Volume2, ChevronDown, Check, Bookmark, Download } from 'lucide-react';
 import { CompleteSurahItem } from '../data/quranSurahs';
 import { RECITERS } from '../data/islamicData';
 import { Reciter } from '../types';
+import {
+  buildQuranDownloadFilename,
+  getQuranDownloadUrl,
+  supportsFullSurahDownload,
+} from '../utils/quranAudioUtils';
 
 interface SidebarAudioControlProps {
   surah: CompleteSurahItem;
@@ -118,6 +123,37 @@ export const SidebarAudioControl: React.FC<SidebarAudioControlProps> = ({
             </div>
           )}
         </div>
+
+        {/* Download Surah MP3 Button */}
+        {supportsFullSurahDownload(selectedReciter.id) ? (
+          <a
+            href={getQuranDownloadUrl(surah.number, selectedReciter.id)}
+            download={buildQuranDownloadFilename(surah.number, selectedReciter.id)}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0 border cursor-pointer ${
+              isDark
+                ? 'bg-[#193226] border-emerald-500/30 text-emerald-300 hover:bg-emerald-900/70 hover:text-white'
+                : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950'
+            }`}
+            title={`Télécharger la sourate ${surah.name} en MP3`}
+            aria-label={`Télécharger la sourate ${surah.name} en MP3`}
+          >
+            <Download className="w-4 h-4" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border opacity-40 cursor-not-allowed ${
+              isDark
+                ? 'bg-[#193226] border-emerald-500/20 text-emerald-300'
+                : 'bg-white border-neutral-200 text-neutral-400'
+            }`}
+            title="Sourate complète non disponible pour ce récitateur (audio verset par verset)"
+            aria-label="Sourate complète non disponible pour ce récitateur"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Play/Pause Button */}
         <button

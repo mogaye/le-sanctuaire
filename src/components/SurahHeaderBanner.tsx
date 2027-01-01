@@ -1,12 +1,18 @@
 import React from 'react';
-import { Play, Pause, Volume2, ChevronDown, Maximize2 } from 'lucide-react';
+import { Play, Pause, Volume2, ChevronDown, Maximize2, Download } from 'lucide-react';
 import { CompleteSurahItem } from '../data/quranSurahs';
+import {
+  buildQuranDownloadFilename,
+  getQuranDownloadUrl,
+  supportsFullSurahDownload,
+} from '../utils/quranAudioUtils';
 
 interface SurahHeaderBannerProps {
   surah: CompleteSurahItem;
   isPlayingAudio: boolean;
   onToggleAudio: () => void;
   reciterName: string;
+  reciterId?: string;
   isDark?: boolean;
   onOpenSurahSelector?: () => void;
   onOpenCinematic?: () => void;
@@ -17,6 +23,7 @@ export const SurahHeaderBanner: React.FC<SurahHeaderBannerProps> = ({
   isPlayingAudio,
   onToggleAudio,
   reciterName,
+  reciterId,
   isDark = false,
   onOpenSurahSelector,
   onOpenCinematic,
@@ -138,26 +145,43 @@ export const SurahHeaderBanner: React.FC<SurahHeaderBannerProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleAudio}
-            className={`w-12 h-12 rounded-full shrink-0 flex items-center justify-center transition-all shadow-md cursor-pointer ${
-              isPlayingAudio
-                ? isDark
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-500 ring-4 ring-emerald-500/30 scale-105'
-                  : 'bg-emerald-600 text-white hover:bg-emerald-700 ring-4 ring-emerald-100 scale-105'
-                : isDark
-                ? 'bg-emerald-800 text-white hover:bg-emerald-700 border border-emerald-500/30 hover:scale-105'
-                : 'bg-neutral-950 text-white hover:bg-neutral-800 hover:scale-105'
-            }`}
-            title={isPlayingAudio ? 'Mettre en pause' : 'Écouter la récitation'}
-          >
-            {isPlayingAudio ? (
-              <Pause className="w-5 h-5 fill-current" />
-            ) : (
-              <Play className="w-5 h-5 fill-current ml-0.5" />
+          <div className="flex items-center gap-2 shrink-0">
+            {reciterId && supportsFullSurahDownload(reciterId) && (
+              <a
+                href={getQuranDownloadUrl(surah.number, reciterId)}
+                download={buildQuranDownloadFilename(surah.number, reciterId)}
+                className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center transition-all border shadow-xs cursor-pointer ${
+                  isDark
+                    ? 'bg-[#14281E] border-emerald-500/35 text-emerald-300 hover:bg-emerald-900/70 hover:text-white hover:scale-105'
+                    : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 hover:scale-105'
+                }`}
+                title={`Télécharger la sourate ${surah.name} (MP3)`}
+                aria-label={`Télécharger la sourate ${surah.name} (MP3)`}
+              >
+                <Download className="w-4 h-4" />
+              </a>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              className={`w-12 h-12 rounded-full shrink-0 flex items-center justify-center transition-all shadow-md cursor-pointer ${
+                isPlayingAudio
+                  ? isDark
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-500 ring-4 ring-emerald-500/30 scale-105'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700 ring-4 ring-emerald-100 scale-105'
+                  : isDark
+                  ? 'bg-emerald-800 text-white hover:bg-emerald-700 border border-emerald-500/30 hover:scale-105'
+                  : 'bg-neutral-950 text-white hover:bg-neutral-800 hover:scale-105'
+              }`}
+              title={isPlayingAudio ? 'Mettre en pause' : 'Écouter la récitation'}
+            >
+              {isPlayingAudio ? (
+                <Pause className="w-5 h-5 fill-current" />
+              ) : (
+                <Play className="w-5 h-5 fill-current ml-0.5" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

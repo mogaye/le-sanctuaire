@@ -122,7 +122,7 @@ export const FloatingStudioPodcastButtons: React.FC<FloatingStudioPodcastButtons
               <div className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-ping" />
               <div>
                 <p className="text-[11px] font-bold text-violet-200">Podcast</p>
-                <p className="text-[9px] text-emerald-100/70">Studio voix · 247 effets & sons de fond</p>
+                <p className="text-[9px] text-emerald-100/70">Studio voix & sons de fond</p>
               </div>
               <div className="text-[9px] bg-violet-400/20 text-violet-300 px-1 py-0.5 rounded font-mono">
                 Glisser ↔
