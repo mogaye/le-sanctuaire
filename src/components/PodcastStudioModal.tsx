@@ -747,9 +747,66 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     }
   };
 
+  // ==================== INTERMEDIATE DSP CACHES (Makes auto-apply near-instant!) ====================
+  const isPlayingRef = useRef(false);
+  isPlayingRef.current = isPlaying;
+  const stage1CacheRef = useRef<{
+    key: string;
+    channels: Float32Array[];
+    sampleRate: number;
+    pauseReport: PodcastPauseReport;
+    peakDb: number;
+    rmsDb: number;
+  } | null>(null);
+  const stage2CacheRef = useRef<{
+    key: string;
+    channels: Float32Array[];
+    sampleRate: number;
+  } | null>(null);
+  const stage3CacheRef = useRef<{
+    key: string;
+    channels: Float32Array[];
+    sampleRate: number;
+  } | null>(null);
+  const ambientBgCacheRef = useRef<{ key: string; channels: Float32Array[] } | null>(null);
+  const quranBgCacheRef = useRef<{ key: string; channels: Float32Array[]; sampleRate: number } | null>(null);
+  const skipNextParamsAutoRef = useRef(false);
+  const prevBgSourceTypeRef = useRef<PodcastBgMixSettings['sourceType']>(bgSettings.sourceType);
+  const autoRenderGenRef = useRef(0);
+  const autoRenderTimerRef = useRef<number | null>(null);
+  const didMountAutoRef = useRef(false);
+  const sourceVersionRef = useRef(0);
+  const isProcessingRef = useRef(false);
+  isProcessingRef.current = isProcessing;
+
+  const clearPipelineCaches = () => {
+    stage1CacheRef.current = null;
+    stage2CacheRef.current = null;
+    stage3CacheRef.current = null;
+    quranBgCacheRef.current = null;
+  };
+
+  const getLivePlayheadSec = () => {
+    const ctx = audioCtxRef.current;
+    if (isPlayingRef.current && activeSourceRef.current && ctx) {
+      return Math.max(0, playOffsetRef.current + (ctx.currentTime - playStartCtxTimeRef.current));
+    }
+    return currentTime;
+  };
+
   const handleSelectPreset = (preset: PodcastVoicePreset) => {
     stopPlayback();
+    // Tab 1 (Voix) stays manual: only applies when user clicks "Appliquer"
+    skipNextParamsAutoRef.current = true;
+    autoRenderGenRef.current += 1;
+    if (autoRenderTimerRef.current !== null) {
+      window.clearTimeout(autoRenderTimerRef.current);
+      autoRenderTimerRef.current = null;
+    }
     setSelectedPresetId(preset.id);
+    stage1CacheRef.current = null;
+    stage2CacheRef.current = null;
+    stage3CacheRef.current = null;
     setProcessedChannels(null);
     setProcessedPeaks([]);
     setPauseReport(null);
@@ -771,6 +828,8 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     stopPlayback();
     try {
       const decoded = await decodeAudioFileToChannels(file);
+      sourceVersionRef.current += 1;
+      clearPipelineCaches();
       setSourceName(file.name);
       setSourceChannels(decoded.channels);
       setSourceSampleRate(decoded.sampleRate);
@@ -821,6 +880,8 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         setIsDecoding(true);
         try {
           const decoded = await decodeAudioFileToChannels(file);
+          sourceVersionRef.current += 1;
+          clearPipelineCaches();
           setSourceName(file.name);
           setSourceChannels(decoded.channels);
           setSourceSampleRate(decoded.sampleRate);
@@ -890,14 +951,21 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     }
   };
 
-  // Resolve background audio channels untouched by voice effects
+  // Resolve background audio channels untouched by voice effects (cached for instant auto-apply)
   const resolveBackgroundChannels = async (
     targetRate: number,
-    targetDurationSec: number
+    targetDurationSec: number,
+    allowQuranFetch = true
   ): Promise<Float32Array[] | null> => {
     if (bgSettings.sourceType === 'none' || bgSettings.volumePct <= 0) return null;
     if (bgSettings.sourceType === 'ambient') {
-      return buildAmbientBackgroundChannels(bgSettings.ambientId, targetRate);
+      const key = `${bgSettings.ambientId}:${targetRate}`;
+      if (ambientBgCacheRef.current?.key === key) {
+        return ambientBgCacheRef.current.channels;
+      }
+      const chs = buildAmbientBackgroundChannels(bgSettings.ambientId, targetRate);
+      ambientBgCacheRef.current = { key, channels: chs };
+      return chs;
     }
     if (bgSettings.sourceType === 'custom' && customBgChannels) {
       if (Math.abs(customBgSampleRate - targetRate) < 100) return customBgChannels;
@@ -917,7 +985,12 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       });
     }
     if (bgSettings.sourceType === 'quran') {
-      return await loadQuranBackgroundChannels(
+      const qKey = `${bgSettings.quranSurah}:${bgSettings.quranStartAyah}:${bgSettings.quranReciterId}:${targetRate}`;
+      if (quranBgCacheRef.current?.key === qKey) {
+        return quranBgCacheRef.current.channels;
+      }
+      if (!allowQuranFetch) return null;
+      const chs = await loadQuranBackgroundChannels(
         bgSettings.quranSurah,
         bgSettings.quranStartAyah,
         bgSettings.quranReciterId,
@@ -925,6 +998,10 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         targetRate,
         (lbl) => setProcessLabel(lbl)
       );
+      if (chs) {
+        quranBgCacheRef.current = { key: qKey, channels: chs, sampleRate: targetRate };
+      }
+      return chs;
     }
     return null;
   };
@@ -962,7 +1039,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       }
       const voiceRef = finalChs;
       if (bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0 && bgSettings.sourceType !== 'quran') {
-        const bgChs = await resolveBackgroundChannels(res.sampleRate, res.durationSec);
+        const bgChs = await resolveBackgroundChannels(res.sampleRate, res.durationSec, false);
         if (bgChs) {
           finalChs = mixVoiceWithBackground(finalChs, res.sampleRate, bgChs, bgSettings);
         }
@@ -987,125 +1064,276 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
     }
   };
 
-  // Process the FULL audio track (strictly separated engines: Voice -> Director -> Ambiance -> Background)
-  const handleRenderFullPodcast = async (): Promise<{
+  // Process the FULL audio track (strictly separated engines with stage caching for instant auto-apply)
+  const runPodcastPipeline = async (options?: {
+    mode?: 'manual' | 'auto';
+    allowQuranFetch?: boolean;
+  }): Promise<{
     channels: Float32Array[];
     sampleRate: number;
     durationSec: number;
   } | null> => {
     if (!sourceChannels) return null;
-    setErrorMsg(null);
-    stopPlayback();
-    setIsProcessing(true);
-    setProcessProgress(4);
-    setProcessLabel('Démarrage du traitement studio…');
+    const mode = options?.mode ?? 'manual';
+    const isAuto = mode === 'auto';
+    const allowQuranFetch = options?.allowQuranFetch ?? !isAuto;
+    const gen = ++autoRenderGenRef.current;
+
+    if (!isAuto) {
+      setErrorMsg(null);
+      stopPlayback();
+      setIsProcessing(true);
+      setProcessProgress(4);
+      setProcessLabel('Démarrage du traitement studio…');
+    }
+
     try {
       const hasBg = bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0;
       const hasLayers = stackedLayers.some((l) => l.enabled && l.volumePct > 0);
       const activeFx = ambianceBypassed ? [] : ambianceChain.filter((n) => n.enabled);
-      const res = await processPodcastVoice(
-        sourceChannels,
-        sourceSampleRate,
-        selectedPreset,
-        params,
-        (pct, label) => {
-          setProcessProgress(Math.round(pct * 0.62));
-          setProcessLabel(label);
+
+      // Stage 1: Voice + Réglages (cached when unchanged)
+      const stage1Key = `${sourceVersionRef.current}|${selectedPreset.id}|${JSON.stringify(params)}`;
+      let stage1 = stage1CacheRef.current?.key === stage1Key ? stage1CacheRef.current : null;
+      if (!stage1) {
+        const res = await processPodcastVoice(
+          sourceChannels,
+          sourceSampleRate,
+          selectedPreset,
+          params,
+          isAuto
+            ? undefined
+            : (pct, label) => {
+                setProcessProgress(Math.round(pct * 0.62));
+                setProcessLabel(label);
+              }
+        );
+        if (gen !== autoRenderGenRef.current) return null;
+        stage1 = {
+          key: stage1Key,
+          channels: res.channels,
+          sampleRate: res.sampleRate,
+          pauseReport: res.pauseReport,
+          peakDb: res.peakDb,
+          rmsDb: res.rmsDb,
+        };
+        stage1CacheRef.current = stage1;
+        stage2CacheRef.current = null;
+        stage3CacheRef.current = null;
+      }
+
+      // Stage 2: Voice Director (cached when unchanged)
+      const needsDirector =
+        voiceDirector.enabled || manualPauses.length > 0 || emphasisZones.length > 0;
+      const stage2Key = `${stage1Key}|${needsDirector}|${JSON.stringify(voiceDirector)}|${JSON.stringify(manualPauses)}|${JSON.stringify(emphasisZones)}`;
+      let stage2 = stage2CacheRef.current?.key === stage2Key ? stage2CacheRef.current : null;
+      if (!stage2) {
+        let dirChannels = stage1.channels;
+        if (needsDirector) {
+          if (!isAuto) setProcessProgress(66);
+          dirChannels = await applyVoiceDirectorToChannels(
+            stage1.channels,
+            stage1.sampleRate,
+            voiceDirector.enabled ? voiceDirector : { ...voiceDirector, enabled: true },
+            manualPauses,
+            emphasisZones,
+            isAuto
+              ? undefined
+              : (pct, label) => {
+                  setProcessProgress(66 + Math.round(pct * 0.12));
+                  setProcessLabel(label);
+                }
+          );
+          if (gen !== autoRenderGenRef.current) return null;
         }
-      );
-
-      let finalChannels = res.channels;
-
-      // Stage 2: Voice Director (optional independent engine)
-      if (voiceDirector.enabled || manualPauses.length > 0 || emphasisZones.length > 0) {
-        setProcessProgress(66);
-        finalChannels = await applyVoiceDirectorToChannels(
-          finalChannels,
-          res.sampleRate,
-          voiceDirector.enabled ? voiceDirector : { ...voiceDirector, enabled: true },
-          manualPauses,
-          emphasisZones,
-          (pct, label) => {
-            setProcessProgress(66 + Math.round(pct * 0.12));
-            setProcessLabel(label);
-          }
-        );
+        stage2 = {
+          key: stage2Key,
+          channels: dirChannels,
+          sampleRate: stage1.sampleRate,
+        };
+        stage2CacheRef.current = stage2;
+        stage3CacheRef.current = null;
       }
 
-      // Stage 3: Ambiance & Spatial Audio Engine (optional independent engine)
-      if (activeFx.length > 0) {
-        setProcessProgress(80);
-        finalChannels = await renderAmbianceChainOffline(
-          finalChannels,
-          res.sampleRate,
-          activeFx,
-          (label) => setProcessLabel(label)
-        );
+      // Stage 3: Ambiance & Spatial Audio Engine (cached when unchanged)
+      const stage3Key = `${stage2Key}|${ambianceBypassed}|${JSON.stringify(activeFx)}`;
+      let stage3 = stage3CacheRef.current?.key === stage3Key ? stage3CacheRef.current : null;
+      if (!stage3) {
+        let ambChannels = stage2.channels;
+        if (activeFx.length > 0) {
+          if (!isAuto) setProcessProgress(80);
+          ambChannels = await renderAmbianceChainOffline(
+            stage2.channels,
+            stage2.sampleRate,
+            activeFx,
+            isAuto ? undefined : (label) => setProcessLabel(label)
+          );
+          if (gen !== autoRenderGenRef.current) return null;
+        }
+        stage3 = {
+          key: stage3Key,
+          channels: ambChannels,
+          sampleRate: stage2.sampleRate,
+        };
+        stage3CacheRef.current = stage3;
       }
 
-      const voiceRef = finalChannels;
-      const finalDurationSec = finalChannels[0].length / res.sampleRate;
+      // Stage 4: Background Bed (pure, untouched by voice FX) + Stacked Layers (runs in ~5-15ms!)
+      const voiceRef = stage3.channels;
+      const finalDurationSec = voiceRef[0].length / stage3.sampleRate;
+      let finalChannels = voiceRef;
 
-      // Stage 4: Background Bed (pure, untouched by voice FX) + Stacked Layers
       if (hasBg) {
-        setProcessProgress(88);
-        setProcessLabel('Mixage du son de fond (auto-ducking)…');
+        if (!isAuto) {
+          setProcessProgress(88);
+          setProcessLabel('Mixage du son de fond (auto-ducking)…');
+        }
         try {
-          const bgChs = await resolveBackgroundChannels(res.sampleRate, finalDurationSec);
+          const bgChs = await resolveBackgroundChannels(
+            stage3.sampleRate,
+            finalDurationSec,
+            allowQuranFetch
+          );
+          if (gen !== autoRenderGenRef.current) return null;
           if (bgChs) {
             finalChannels = mixVoiceWithBackground(
               finalChannels,
-              res.sampleRate,
+              stage3.sampleRate,
               bgChs,
               bgSettings
             );
           }
         } catch {
-          setErrorMsg('Son de fond indisponible pour le moment : la voix transformée a été conservée.');
+          if (!isAuto) {
+            setErrorMsg('Son de fond indisponible pour le moment : la voix transformée a été conservée.');
+          }
         }
       }
 
       if (hasLayers) {
-        setProcessProgress(94);
-        setProcessLabel('Superposition des couches atmosphériques…');
+        if (!isAuto) {
+          setProcessProgress(94);
+          setProcessLabel('Superposition des couches atmosphériques…');
+        }
         finalChannels = mixStackedAmbientLayers(
           finalChannels,
           voiceRef,
-          res.sampleRate,
+          stage3.sampleRate,
           stackedLayers,
           bgSettings.autoDuckingEnabled,
           bgSettings.duckingDepthDb
         );
       }
 
+      if (gen !== autoRenderGenRef.current) return null;
+
+      const wasPlaying = isAuto && isPlayingRef.current;
+      const livePos = wasPlaying ? getLivePlayheadSec() : 0;
+
       setProcessedChannels(finalChannels);
-      setProcessedSampleRate(res.sampleRate);
+      setProcessedSampleRate(stage3.sampleRate);
       setProcessedDuration(finalDurationSec);
       setProcessedPeaks(computeWaveformPeaks(finalChannels[0], 96));
-      setPauseReport(res.pauseReport);
-      setLoudnessInfo({ peakDb: res.peakDb, rmsDb: res.rmsDb });
+      setPauseReport(stage1.pauseReport);
+      setLoudnessInfo({ peakDb: stage1.peakDb, rmsDb: stage1.rmsDb });
       setListenMode('processed');
-      setCurrentTime(0);
-      setProcessProgress(100);
-      setProcessLabel('Rendu studio terminé !');
+
+      if (wasPlaying) {
+        const clampedPos = Math.min(Math.max(0, finalDurationSec - 0.12), livePos);
+        playChannels(finalChannels, stage3.sampleRate, clampedPos);
+      } else if (!isAuto) {
+        setCurrentTime(0);
+      }
+
+      if (!isAuto) {
+        setProcessProgress(100);
+        setProcessLabel('Rendu studio terminé !');
+      }
+
       return {
         channels: finalChannels,
-        sampleRate: res.sampleRate,
+        sampleRate: stage3.sampleRate,
         durationSec: finalDurationSec,
       };
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Erreur lors du traitement de l’audio.'
-      );
+      if (!isAuto) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Erreur lors du traitement de l’audio.'
+        );
+      }
       return null;
     } finally {
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessProgress(0);
-        setProcessLabel('');
-      }, 300);
+      if (!isAuto && gen === autoRenderGenRef.current) {
+        setTimeout(() => {
+          setIsProcessing(false);
+          setProcessProgress(0);
+          setProcessLabel('');
+        }, 250);
+      }
     }
   };
+
+  const handleRenderFullPodcast = () =>
+    runPodcastPipeline({ mode: 'manual', allowQuranFetch: true });
+
+  // Schedule instant non-blocking auto-apply when Réglages, Ambiances or Son de fond (non-Coran) change
+  const scheduleAutoApply = (delayMs = 55) => {
+    if (!sourceChannels || isProcessingRef.current) return;
+    if (autoRenderTimerRef.current !== null) {
+      window.clearTimeout(autoRenderTimerRef.current);
+    }
+    autoRenderTimerRef.current = window.setTimeout(() => {
+      autoRenderTimerRef.current = null;
+      void runPodcastPipeline({ mode: 'auto', allowQuranFetch: false });
+    }, delayMs);
+  };
+
+  // Auto-apply for Tab 2: Réglages (params + Voice Director + timeline overrides)
+  useEffect(() => {
+    if (!didMountAutoRef.current) return;
+    if (skipNextParamsAutoRef.current) {
+      skipNextParamsAutoRef.current = false;
+      return;
+    }
+    scheduleAutoApply(60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, voiceDirector, manualPauses, emphasisZones]);
+
+  // Auto-apply for Tab 3: Ambiances & Tab 4: Son de fond (EXCLUDING Quran selection!)
+  useEffect(() => {
+    if (!didMountAutoRef.current) {
+      didMountAutoRef.current = true;
+      prevBgSourceTypeRef.current = bgSettings.sourceType;
+      return;
+    }
+    const switchedToQuran =
+      bgSettings.sourceType === 'quran' && prevBgSourceTypeRef.current !== 'quran';
+    prevBgSourceTypeRef.current = bgSettings.sourceType;
+    if (switchedToQuran) return;
+    scheduleAutoApply(45);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    ambianceChain,
+    ambianceBypassed,
+    stackedLayers,
+    customBgChannels,
+    bgSettings.sourceType,
+    bgSettings.ambientId,
+    bgSettings.volumePct,
+    bgSettings.autoDuckingEnabled,
+    bgSettings.duckingDepthDb,
+    bgSettings.fadeInSec,
+    bgSettings.fadeOutSec,
+    bgSettings.loopBg,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (autoRenderTimerRef.current !== null) {
+        window.clearTimeout(autoRenderTimerRef.current);
+      }
+    };
+  }, []);
 
   // Export & Download mastered high-resolution audio
   const handleRunExport = async () => {
