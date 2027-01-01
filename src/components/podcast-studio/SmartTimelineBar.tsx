@@ -30,7 +30,7 @@ export const SmartTimelineBar: React.FC<SmartTimelineBarProps> = ({
   onRemoveEmphasisZone,
 }) => {
   const [markStartSec, setMarkStartSec] = useState<number | null>(null);
-  const [showMarkers, setShowMarkers] = useState(true);
+  const [showMarkers, setShowMarkers] = useState(false);
 
   const handleMarkEmphasis = () => {
     if (!durationSec) return;
@@ -165,22 +165,24 @@ export const SmartTimelineBar: React.FC<SmartTimelineBarProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleMarkEmphasis}
-          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-medium cursor-pointer transition ${
-            markStartSec !== null
-              ? 'bg-violet-600 text-white'
-              : 'bg-neutral-900/[0.04] hover:bg-neutral-900/[0.08] text-neutral-600'
-          }`}
-        >
-          <Sparkles className="w-2.5 h-2.5" />
-          <span>
-            {markStartSec !== null
-              ? `Fin emphase (A=${formatAudioTime(markStartSec)})`
-              : '+ Zone d’emphase'}
-          </span>
-        </button>
+        {(showMarkers || markStartSec !== null || emphasisZones.length > 0) && (
+          <button
+            type="button"
+            onClick={handleMarkEmphasis}
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-medium cursor-pointer transition ${
+              markStartSec !== null
+                ? 'bg-violet-600 text-white'
+                : 'bg-neutral-900/[0.04] hover:bg-neutral-900/[0.08] text-neutral-600'
+            }`}
+          >
+            <Sparkles className="w-2.5 h-2.5" />
+            <span>
+              {markStartSec !== null
+                ? `Fin emphase (A=${formatAudioTime(markStartSec)})`
+                : '+ Zone d’emphase'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Active emphasis zone chips */}
