@@ -886,7 +886,8 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
       });
     }
     if (bgSettings.sourceType === 'quran') {
-      const qKey = `${bgSettings.quranSurah}:${bgSettings.quranStartAyah}:${bgSettings.quranReciterId}:${targetRate}`;
+      const durKey = Math.round(targetDurationSec * 100);
+      const qKey = `${bgSettings.quranSurah}:${bgSettings.quranStartAyah}:${bgSettings.quranReciterId}:${targetRate}:${durKey}`;
       if (quranBgCacheRef.current?.key === qKey) {
         return quranBgCacheRef.current.channels;
       }
@@ -895,7 +896,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         bgSettings.quranSurah,
         bgSettings.quranStartAyah,
         bgSettings.quranReciterId,
-        targetDurationSec + 2,
+        targetDurationSec,
         targetRate,
         (lbl) => setProcessLabel(lbl)
       );
@@ -1088,7 +1089,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
 
       // Stage 4: Background Bed (pure, untouched by voice FX) + Stacked Layers (runs in ~5-15ms!)
       const voiceRef = stage3.channels;
-      const finalDurationSec = voiceRef[0].length / stage3.sampleRate;
+      let finalDurationSec = voiceRef[0].length / stage3.sampleRate;
       let finalChannels = voiceRef;
 
       if (hasBg) {
@@ -1099,7 +1100,8 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
         try {
           let bgChs: Float32Array[] | null = null;
           if (bgSettings.sourceType === 'quran') {
-            const qKey = `${bgSettings.quranSurah}:${bgSettings.quranStartAyah}:${bgSettings.quranReciterId}:${stage3.sampleRate}`;
+            const durKey = Math.round(finalDurationSec * 100);
+            const qKey = `${bgSettings.quranSurah}:${bgSettings.quranStartAyah}:${bgSettings.quranReciterId}:${stage3.sampleRate}:${durKey}`;
             if (isAuto) {
               // In auto mode, only mix an already-loaded Quran background (never trigger a network fetch)
               if (quranBgCacheRef.current?.key === qKey) {
@@ -1136,6 +1138,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
               bgChs,
               bgSettings
             );
+            finalDurationSec = finalChannels[0].length / stage3.sampleRate;
           }
         } catch {
           if (!isAuto) {
@@ -2733,9 +2736,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
 
                     <p className="text-[11px] text-neutral-400 pl-1">
                       {!supportsFullSurahDownload(bgSettings.quranReciterId)
-                        ? 'Ce récitateur propose l’audio verset par verset : utilisez le bouton de téléchargement du verset.'
+                        ? 'Ce récitateur propose l’audio verset par verset : les versets s’enchaînent automatiquement depuis votre verset de départ, et le dernier verset entamé se termine entièrement avant de couper.'
                         : bgStatusText ||
-                          'Les versets sont enchaînés et bouclés en douceur sous votre voix lors du rendu.'}
+                          'Les versets s’enchaînent depuis le verset de départ pendant toute la durée de l’audio principal, et le dernier verset entamé se termine toujours avant la coupure.'}
                     </p>
                   </div>
                 )}
@@ -2748,7 +2751,9 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                         {bgSettings.customBgName || 'Aucun fichier choisi'}
                       </p>
                       <p className="text-[11px] text-neutral-400 mt-0.5">
-                        {bgStatusText || 'Nasheed, pluie ou tout audio depuis votre appareil'}
+                        {bgStatusText
+                          ? `${bgStatusText} · S’arrête automatiquement à la fin de l’audio principal`
+                          : 'Nasheed, pluie ou tout audio depuis votre appareil — s’arrête automatiquement dès la fin de l’audio principal'}
                       </p>
                     </div>
                     <button
@@ -2827,15 +2832,17 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                         onChange={(v) => setBgSettings((p) => ({ ...p, fadeOutSec: v }))}
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-4 pt-2">
-                      <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
-                        Boucler si plus court que la voix
-                      </p>
-                      <ToggleSwitch
-                        checked={bgSettings.loopBg}
-                        onChange={(v) => setBgSettings((p) => ({ ...p, loopBg: v }))}
-                      />
-                    </div>
+                    {bgSettings.sourceType !== 'quran' && (
+                      <div className="flex items-center justify-between gap-4 pt-2">
+                        <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
+                          Boucler si plus court que l’audio principal
+                        </p>
+                        <ToggleSwitch
+                          checked={bgSettings.loopBg}
+                          onChange={(v) => setBgSettings((p) => ({ ...p, loopBg: v }))}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 

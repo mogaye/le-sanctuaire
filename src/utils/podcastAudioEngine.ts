@@ -1613,58 +1613,69 @@ export async function loadQuranBackgroundChannels(
   sampleRate: number,
   onProgress?: (label: string) => void
 ): Promise<Float32Array[]> {
-  const safeSurah = Math.max(1, Math.min(114, Math.floor(surahNum)));
-  const surahInfo = ALL_114_SURAHS.find((s) => s.number === safeSurah) || ALL_114_SURAHS[0];
-  const maxAyahs = surahInfo?.numberOfAyahs || 7;
+  let currentSurah = Math.max(1, Math.min(114, Math.floor(surahNum)));
+  let surahInfo = ALL_114_SURAHS.find((s) => s.number === currentSurah) || ALL_114_SURAHS[0];
+  let maxAyahs = surahInfo?.numberOfAyahs || 7;
   let ayah = Math.max(1, Math.min(maxAyahs, Math.floor(startAyah)));
 
-  const targetSamples = Math.max(sampleRate * 4, Math.ceil(targetDurationSec * sampleRate));
+  const voiceSamples = Math.max(sampleRate, Math.round(targetDurationSec * sampleRate));
+  const gapSamples = Math.round(sampleRate * 0.35);
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
 
-  const outL = new Float32Array(targetSamples);
-  const outR = new Float32Array(targetSamples);
+  const segments: Array<{ startSample: number; srcL: Float32Array; srcR: Float32Array }> = [];
   let writeIdx = 0;
+  let lastVerseEnd = 0;
   let fetches = 0;
-  const maxFetches = 18; // safety guard
+  const maxFetches = 240; // covers long podcasts sequentially
 
   try {
-    while (writeIdx < targetSamples && fetches < maxFetches) {
+    while (writeIdx < voiceSamples && fetches < maxFetches) {
       onProgress?.(`Chargement Coran · ${surahInfo.name} (${ayah}/${maxAyahs})…`);
-      const url = `/api/quran-audio?surah=${safeSurah}&ayah=${ayah}&reciter=${encodeURIComponent(reciterId)}`;
+      const url = `/api/quran-audio?surah=${currentSurah}&ayah=${ayah}&reciter=${encodeURIComponent(reciterId)}`;
       const resp = await fetch(url);
       if (!resp.ok) break;
       const arr = await resp.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arr.slice(0));
       fetches++;
 
-      const srcL = resampleLinear(
-        decoded.getChannelData(0),
-        Math.max(1, Math.round(decoded.duration * sampleRate))
-      );
+      const verseSamples = Math.max(1, Math.round(decoded.duration * sampleRate));
+      const srcL = resampleLinear(decoded.getChannelData(0), verseSamples);
       const srcR =
         decoded.numberOfChannels > 1
-          ? resampleLinear(
-              decoded.getChannelData(1),
-              Math.max(1, Math.round(decoded.duration * sampleRate))
-            )
-          : srcL;
+          ? resampleLinear(decoded.getChannelData(1), verseSamples)
+          : new Float32Array(srcL);
 
-      const copyLen = Math.min(srcL.length, targetSamples - writeIdx);
-      const fade = Math.min(Math.round(sampleRate * 0.08), Math.floor(copyLen / 4));
-      for (let i = 0; i < copyLen; i++) {
-        let g = 1;
-        if (i < fade) g = i / fade;
-        else if (i > copyLen - fade) g = (copyLen - i) / fade;
-        outL[writeIdx + i] = srcL[i] * g;
-        outR[writeIdx + i] = srcR[i] * g;
+      const fade = Math.min(Math.round(sampleRate * 0.04), Math.floor(verseSamples / 4));
+      for (let i = 0; i < fade; i++) {
+        const g = i / fade;
+        srcL[i] *= g;
+        srcR[i] *= g;
+        const endIdx = verseSamples - 1 - i;
+        srcL[endIdx] *= g;
+        srcR[endIdx] *= g;
       }
-      // Small serene breath between verses (0.35s)
-      writeIdx += copyLen + Math.round(sampleRate * 0.35);
+
+      segments.push({ startSample: writeIdx, srcL, srcR });
+      lastVerseEnd = writeIdx + verseSamples;
+
+      // If this verse already reaches or passes the end of the main audio,
+      // let this verse finish completely and stop (do not truncate mid-verse, do not start another).
+      if (lastVerseEnd >= voiceSamples) {
+        break;
+      }
+
+      // Small serene breath before the next verse
+      writeIdx = lastVerseEnd + gapSamples;
       ayah++;
-      if (ayah > maxAyahs) ayah = Math.max(1, Math.min(maxAyahs, Math.floor(startAyah)));
+      if (ayah > maxAyahs) {
+        currentSurah = currentSurah >= 114 ? 1 : currentSurah + 1;
+        surahInfo = ALL_114_SURAHS.find((s) => s.number === currentSurah) || ALL_114_SURAHS[0];
+        maxAyahs = surahInfo?.numberOfAyahs || 7;
+        ayah = 1;
+      }
     }
   } finally {
     try {
@@ -1672,6 +1683,14 @@ export async function loadQuranBackgroundChannels(
     } catch {
       // ignore
     }
+  }
+
+  const totalSamples = Math.max(1, lastVerseEnd);
+  const outL = new Float32Array(totalSamples);
+  const outR = new Float32Array(totalSamples);
+  for (const seg of segments) {
+    outL.set(seg.srcL, seg.startSample);
+    outR.set(seg.srcR, seg.startSample);
   }
 
   return [outL, outR];
@@ -1683,20 +1702,35 @@ export function mixVoiceWithBackground(
   bgChannels: Float32Array[] | null,
   bgSettings: PodcastBgMixSettings
 ): Float32Array[] {
-  const n = voiceChannels[0]?.length || 0;
-  const outL = new Float32Array(voiceChannels[0] || []);
-  const outR = new Float32Array(voiceChannels[1] || voiceChannels[0] || []);
+  const voiceLen = voiceChannels[0]?.length || 0;
+  const voiceCh0 = voiceChannels[0] || new Float32Array(0);
+  const voiceCh1 = voiceChannels[1] || voiceCh0;
 
   if (!bgChannels || bgChannels.length === 0 || (bgChannels[0]?.length || 0) === 0 || bgSettings.volumePct <= 0) {
-    return [outL, outR];
+    return [new Float32Array(voiceCh0), new Float32Array(voiceCh1)];
   }
 
   const bgL = bgChannels[0];
   const bgR = bgChannels[1] || bgChannels[0];
   const bgLen = bgL.length;
+  const isQuranBg = bgSettings.sourceType === 'quran';
+
+  // Quran background: finish the last started verse completely even if it extends past main audio.
+  // Custom / Ambient background: always stop automatically when the main audio finishes.
+  const n = isQuranBg ? Math.max(voiceLen, bgLen) : voiceLen;
+  const outL = new Float32Array(n);
+  const outR = new Float32Array(n);
+  outL.set(voiceCh0);
+  outR.set(voiceCh1);
+
   const baseBgGain = Math.max(0, Math.min(1.0, bgSettings.volumePct / 100));
   const fadeInSamples = Math.round(Math.max(0, bgSettings.fadeInSec) * sampleRate);
-  const fadeOutSamples = Math.round(Math.max(0, bgSettings.fadeOutSec) * sampleRate);
+  const rawFadeOutSamples = Math.round(Math.max(0, bgSettings.fadeOutSec) * sampleRate);
+  // When Quran extends past the main voice, keep the final words clearly audible with a gentle tail fade
+  const fadeOutSamples =
+    isQuranBg && n > voiceLen
+      ? Math.min(rawFadeOutSamples, Math.round(sampleRate * 0.35))
+      : rawFadeOutSamples;
 
   // Smooth auto-ducking envelope driven by the voice track
   const duckRatio = Math.pow(10, -Math.max(0, Math.min(20, bgSettings.duckingDepthDb)) / 20);
@@ -1708,7 +1742,12 @@ export function mixVoiceWithBackground(
   for (let i = 0; i < n; i++) {
     let bgSampleL = 0;
     let bgSampleR = 0;
-    if (bgSettings.loopBg || i < bgLen) {
+    if (isQuranBg) {
+      if (i < bgLen) {
+        bgSampleL = bgL[i];
+        bgSampleR = bgR[i];
+      }
+    } else if (bgSettings.loopBg || i < bgLen) {
       const idx = i % bgLen;
       bgSampleL = bgL[idx];
       bgSampleR = bgR[idx];
@@ -1723,7 +1762,7 @@ export function mixVoiceWithBackground(
     }
 
     if (bgSettings.autoDuckingEnabled) {
-      const vAbs = Math.max(Math.abs(outL[i]), Math.abs(outR[i]));
+      const vAbs = i < voiceLen ? Math.max(Math.abs(voiceCh0[i]), Math.abs(voiceCh1[i])) : 0;
       const coef = vAbs > vEnv ? att : rel;
       vEnv = vEnv * coef + vAbs * (1 - coef);
       const targetDuck = vEnv > 0.032 ? duckRatio : 1;
