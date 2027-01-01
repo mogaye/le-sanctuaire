@@ -219,6 +219,253 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   const voiceFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Adaptive collapsible top stage (100% GPU translate3d + opacity with exponential lerp damping)
+  const COLLAPSE_SCROLL_RANGE = 210;
+  const modalRootRef = useRef<HTMLDivElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+  const stageInnerRef = useRef<HTMLDivElement | null>(null);
+  const extraChromeRef = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const collapseProgressRef = useRef(0);
+  const collapseTargetRef = useRef(0);
+  const manualProgressRef = useRef(0);
+  const manualTargetRef = useRef(0);
+  const collapseRafRef = useRef<number | null>(null);
+  const lastFrameTimeRef = useRef<number>(0);
+  const manualCollapsedRef = useRef(false);
+  const stageHeightRef = useRef(210);
+  const extraHeightRef = useRef(0);
+  const navHeightRef = useRef(44);
+  const peripheryHoverTimerRef = useRef<number | null>(null);
+  const gripDragRef = useRef<{ startY: number; startProgress: number; moved: boolean } | null>(null);
+  const isCompactHeaderRef = useRef(false);
+  const [isCompactHeader, setIsCompactHeader] = useState(false);
+  const [manualCollapsed, setManualCollapsed] = useState(false);
+  const [peripheryHoverSide, setPeripheryHoverSide] = useState<'left' | 'right' | null>(null);
+
+  const writeGpuVars = (cp: number, manualP: number) => {
+    const root = modalRootRef.current;
+    if (!root) return;
+    root.style.setProperty('--cp', cp.toFixed(4));
+    root.style.setProperty('--manual-p', manualP.toFixed(4));
+    const nextCompact = isCompactHeaderRef.current ? cp > 0.42 : cp >= 0.48;
+    if (nextCompact !== isCompactHeaderRef.current) {
+      isCompactHeaderRef.current = nextCompact;
+      setIsCompactHeader(nextCompact);
+    }
+  };
+
+  const writeStaticLayoutVars = () => {
+    const root = modalRootRef.current;
+    if (!root) return;
+    const stageH = stageHeightRef.current;
+    const extraH = extraHeightRef.current;
+    const navH = navHeightRef.current;
+    root.style.setProperty('--stage-h', `${stageH}px`);
+    root.style.setProperty('--extra-h', `${extraH}px`);
+    root.style.setProperty('--main-pt', `${Math.round(56 + extraH + stageH + 12 + navH + 18)}px`);
+  };
+
+  const stopCollapseLoop = () => {
+    if (collapseRafRef.current !== null) {
+      cancelAnimationFrame(collapseRafRef.current);
+      collapseRafRef.current = null;
+    }
+  };
+
+  // Frame-rate independent exponential smoothing loop (self-terminates at rest = 0% idle CPU)
+  const ensureCollapseLoop = (speed = 11.5) => {
+    if (collapseRafRef.current !== null) return;
+    lastFrameTimeRef.current = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTimeRef.current) / 1000));
+      lastFrameTimeRef.current = now;
+      const alpha = 1 - Math.exp(-speed * dt);
+
+      const cpDiff = collapseTargetRef.current - collapseProgressRef.current;
+      const mpDiff = manualTargetRef.current - manualProgressRef.current;
+
+      if (Math.abs(cpDiff) < 0.0008 && Math.abs(mpDiff) < 0.0008) {
+        collapseProgressRef.current = collapseTargetRef.current;
+        manualProgressRef.current = manualTargetRef.current;
+        writeGpuVars(collapseProgressRef.current, manualProgressRef.current);
+        collapseRafRef.current = null;
+        return;
+      }
+
+      collapseProgressRef.current += cpDiff * alpha;
+      manualProgressRef.current += mpDiff * alpha;
+      writeGpuVars(collapseProgressRef.current, manualProgressRef.current);
+      collapseRafRef.current = requestAnimationFrame(tick);
+    };
+    collapseRafRef.current = requestAnimationFrame(tick);
+  };
+
+  const setManualCollapseState = (collapsed: boolean) => {
+    manualCollapsedRef.current = collapsed;
+    setManualCollapsed(collapsed);
+    const scrollTop = mainScrollRef.current?.scrollTop ?? 0;
+    if (collapsed) {
+      collapseTargetRef.current = 1;
+      manualTargetRef.current = scrollTop <= 4 ? 1 : 0;
+      ensureCollapseLoop(9.5);
+    } else {
+      const el = mainScrollRef.current;
+      if (el && el.scrollTop > 0) {
+        el.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      collapseTargetRef.current = 0;
+      manualTargetRef.current = 0;
+      ensureCollapseLoop(9.5);
+    }
+  };
+
+  const handleMainScroll = (e: React.UIEvent<HTMLElement>) => {
+    if (gripDragRef.current) return;
+    const scrollTop = e.currentTarget.scrollTop;
+
+    if (manualCollapsedRef.current) {
+      if (scrollTop >= COLLAPSE_SCROLL_RANGE) {
+        manualCollapsedRef.current = false;
+        setManualCollapsed(false);
+        collapseTargetRef.current = 1;
+        manualTargetRef.current = 0;
+      } else {
+        // Smoothly release manual translate offset as user begins scrolling
+        const remaining = Math.max(0, 1 - scrollTop / Math.max(120, stageHeightRef.current));
+        collapseTargetRef.current = 1;
+        manualTargetRef.current = scrollTop <= 4 ? 1 : remaining;
+      }
+      ensureCollapseLoop(12.5);
+      return;
+    }
+
+    const next = Math.max(0, Math.min(1, scrollTop / COLLAPSE_SCROLL_RANGE));
+    collapseTargetRef.current = next;
+    manualTargetRef.current = 0;
+    ensureCollapseLoop(12.5);
+  };
+
+  const handlePeripheryEnter = (side: 'left' | 'right') => {
+    setPeripheryHoverSide(side);
+    if (peripheryHoverTimerRef.current !== null) {
+      window.clearTimeout(peripheryHoverTimerRef.current);
+    }
+    if (!manualCollapsedRef.current && collapseTargetRef.current < 0.85) {
+      peripheryHoverTimerRef.current = window.setTimeout(() => {
+        setManualCollapseState(true);
+        setPeripheryHoverSide(null);
+      }, 150);
+    }
+  };
+
+  const handlePeripheryLeave = () => {
+    setPeripheryHoverSide(null);
+    if (peripheryHoverTimerRef.current !== null) {
+      window.clearTimeout(peripheryHoverTimerRef.current);
+      peripheryHoverTimerRef.current = null;
+    }
+  };
+
+  const handlePeripheryClick = () => {
+    if (peripheryHoverTimerRef.current !== null) {
+      window.clearTimeout(peripheryHoverTimerRef.current);
+      peripheryHoverTimerRef.current = null;
+    }
+    setPeripheryHoverSide(null);
+    setManualCollapseState(true);
+  };
+
+  const handleGripPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    stopCollapseLoop();
+    gripDragRef.current = {
+      startY: e.clientY,
+      startProgress: collapseProgressRef.current,
+      moved: false,
+    };
+  };
+
+  const handleGripPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = gripDragRef.current;
+    if (!drag) return;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dy) > 4) drag.moved = true;
+    const range = Math.max(120, stageHeightRef.current * 0.85);
+    const next = Math.max(0, Math.min(1, drag.startProgress - dy / range));
+    const scrollTop = mainScrollRef.current?.scrollTop ?? 0;
+    collapseProgressRef.current = next;
+    collapseTargetRef.current = next;
+    const mp = scrollTop <= 4 ? next : 0;
+    manualProgressRef.current = mp;
+    manualTargetRef.current = mp;
+    writeGpuVars(next, mp);
+  };
+
+  const handleGripPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = gripDragRef.current;
+    if (!drag) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if already released
+    }
+    gripDragRef.current = null;
+    if (!drag.moved) {
+      setManualCollapseState(collapseProgressRef.current < 0.5);
+      return;
+    }
+    setManualCollapseState(collapseProgressRef.current >= 0.42);
+  };
+
+  // Measure collapsible stage, extra chrome, and nav heights dynamically (only on resize/content change, never on scroll)
+  useEffect(() => {
+    if (!isOpen) return;
+    const measure = () => {
+      const stageEl = stageInnerRef.current;
+      const extraEl = extraChromeRef.current;
+      const navEl = navRef.current;
+      if (stageEl) stageHeightRef.current = stageEl.offsetHeight || 200;
+      if (extraEl) extraHeightRef.current = extraEl.offsetHeight || 0;
+      if (navEl) navHeightRef.current = navEl.offsetHeight || 44;
+      writeStaticLayoutVars();
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (stageInnerRef.current) ro.observe(stageInnerRef.current);
+    if (extraChromeRef.current) ro.observe(extraChromeRef.current);
+    if (navRef.current) ro.observe(navRef.current);
+    return () => ro.disconnect();
+  }, [isOpen, sourceChannels, showPromptPanel, errorMsg, isProcessing, pauseReport, loudnessInfo]);
+
+  // Reset collapse cleanly when modal opens/closes
+  useEffect(() => {
+    if (!isOpen) {
+      stopCollapseLoop();
+      handlePeripheryLeave();
+      manualCollapsedRef.current = false;
+      setManualCollapsed(false);
+      collapseProgressRef.current = 0;
+      collapseTargetRef.current = 0;
+      manualProgressRef.current = 0;
+      manualTargetRef.current = 0;
+      isCompactHeaderRef.current = false;
+      setIsCompactHeader(false);
+    } else {
+      requestAnimationFrame(() => {
+        writeStaticLayoutVars();
+        writeGpuVars(0, 0);
+      });
+    }
+    return () => {
+      stopCollapseLoop();
+      if (peripheryHoverTimerRef.current !== null) {
+        window.clearTimeout(peripheryHoverTimerRef.current);
+      }
+    };
+  }, [isOpen]);
+
   // Keep reciter synced if modal opens with a new reciter
   useEffect(() => {
     if (isOpen && initialReciterId) {
@@ -930,26 +1177,35 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
   return (
     <AnimatePresence>
       <motion.div
+        ref={modalRootRef}
         key="podcast-studio-root"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.24 }}
-        className="fixed inset-0 z-[70] bg-gradient-to-b from-[#FFFFFF] via-[#F9FAFC] to-[#F3F5F8] text-neutral-900 flex flex-col overflow-hidden"
+        style={
+          {
+            '--cp': '0',
+            '--manual-p': '0',
+            '--stage-h': '210px',
+            '--extra-h': '0px',
+            '--main-pt': '330px',
+          } as React.CSSProperties
+        }
+        className="no-theme-transition fixed inset-0 z-[70] bg-gradient-to-b from-[#FFFFFF] via-[#F9FAFC] to-[#F3F5F8] text-neutral-900 flex flex-col overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Studio Podcast — Transformation de voix et mixage"
       >
-        {/* Subtle luminous white & pearl ambient light effects */}
+        {/* Subtle luminous white & pearl ambient light effects (pure CSS radial-gradient = zero blur cost) */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 overflow-hidden"
-        >
-          <div className="absolute -top-32 -left-24 w-[420px] h-[420px] rounded-full bg-white shadow-[0_0_120px_60px_rgba(255,255,255,0.95)] opacity-90" />
-          <div className="absolute top-12 -right-28 w-[380px] h-[380px] rounded-full bg-violet-100/45 blur-[90px]" />
-          <div className="absolute -bottom-28 left-1/3 w-[440px] h-[340px] rounded-full bg-emerald-50/70 blur-[95px]" />
-          <div className="absolute inset-0 bg-white/40 backdrop-blur-[2px]" />
-        </div>
+          style={{
+            background:
+              'radial-gradient(600px circle at 10% 0%, rgba(255,255,255,0.95), transparent 65%), radial-gradient(520px circle at 92% 14%, rgba(237,233,254,0.48), transparent 62%), radial-gradient(560px circle at 45% 96%, rgba(236,253,245,0.68), transparent 64%)',
+          }}
+        />
 
         {/* Hidden File Inputs */}
         <input
@@ -967,108 +1223,437 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
           onChange={handleBgFileUpload}
         />
 
-        {/* ==================== HEADER BAR (Frameless frosted white) ==================== */}
-        <header className="relative z-10 shrink-0 h-16 px-4 sm:px-8 bg-white/65 backdrop-blur-2xl flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-9 h-9 rounded-full bg-white/90 hover:bg-white shadow-[0_2px_12px_rgba(15,23,42,0.06)] flex items-center justify-center text-neutral-700 hover:text-neutral-950 cursor-pointer shrink-0 transition active:scale-95"
-              aria-label="Fermer le studio Podcast"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold tracking-tight text-neutral-900 leading-tight truncate">
+        {/* ==================== ADAPTIVE WORKSPACE (Top chrome overlays scroll cleanly) ==================== */}
+        <div className="relative z-10 flex-1 min-h-0 overflow-hidden">
+          {/* GPU-fixed header bar (constant h-14 = ZERO reflow, ZERO backdrop resize) */}
+          <header
+            onWheel={(e) => {
+              const scroller = mainScrollRef.current;
+              if (!scroller || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+              scroller.scrollTop += e.deltaY;
+            }}
+            className="absolute top-0 left-0 right-0 z-30 h-14 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 bg-white/90 backdrop-blur-md"
+            style={{
+              transform: 'translateZ(0)',
+              boxShadow: '0 8px 28px rgba(15, 23, 42, calc(var(--cp, 0) * 0.06))',
+            }}
+          >
+            {/* Left: Close + Title (pure opacity + translate3d fade) */}
+            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-neutral-50 shadow-[0_2px_10px_rgba(15,23,42,0.06)] flex items-center justify-center text-neutral-700 hover:text-neutral-950 cursor-pointer shrink-0 transition-transform duration-150 active:scale-95"
+                aria-label="Fermer le studio Podcast"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div
+                className="min-w-0 overflow-hidden will-change-transform"
+                aria-hidden={isCompactHeader}
+                style={{
+                  opacity: 'clamp(0, calc(1 - var(--cp, 0) * 1.9), 1)',
+                  transform: 'translate3d(calc(var(--cp, 0) * -12px), 0, 0)',
+                  pointerEvents: isCompactHeader ? 'none' : 'auto',
+                }}
+              >
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-neutral-900 leading-tight whitespace-nowrap">
                   Podcast
                 </h2>
-              </div>
-              <p className="text-[11px] text-neutral-400 truncate">
-                Voix studio & mixage doux
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowPromptPanel((v) => !v)}
-              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium transition cursor-pointer ${
-                showPromptPanel
-                  ? 'bg-neutral-900/[0.08] text-neutral-900'
-                  : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-900/[0.04]'
-              }`}
-              title="Voir le prompt et les détails de l'effet"
-            >
-              <Info className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Détails</span>
-            </button>
-            <button
-              type="button"
-              disabled={!sourceChannels || isProcessing}
-              onClick={() => setIsExportOpen(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-[0_8px_22px_rgba(15,23,42,0.16)] cursor-pointer transition active:scale-[0.98]"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Exporter</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Optional Prompt & Rules Panel (open white glass, no box) */}
-        <AnimatePresence>
-          {showPromptPanel && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="relative z-10 shrink-0 overflow-hidden bg-white/80 backdrop-blur-xl border-b border-neutral-900/[0.06]"
-            >
-              <div className="px-4 sm:px-8 py-4 max-w-4xl mx-auto space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-neutral-900">
-                    {selectedPreset.name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowPromptPanel(false)}
-                    className="text-neutral-400 hover:text-neutral-900 cursor-pointer font-medium"
-                  >
-                    Fermer
-                  </button>
-                </div>
-                <p className="text-neutral-600 leading-relaxed">{selectedPreset.prompt}</p>
-                <p className="text-[11px] text-neutral-400 leading-relaxed">
-                  Vos mots, votre langue et votre identité restent intacts : le traitement ajuste la hauteur, les résonances (Poitrine, Bouche, Présence), les pauses naturelles, le dé-esseur et la normalisation en haute précision DSP.
+                <p className="text-[11px] text-neutral-400 whitespace-nowrap">
+                  Voix studio & mixage doux
                 </p>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Error notice (clean floating soft wash) */}
-        {errorMsg && (
-          <div className="relative z-10 shrink-0 mx-4 sm:mx-8 mt-2 px-4 py-2.5 rounded-2xl bg-red-50/90 backdrop-blur-md text-red-700 text-xs flex items-center justify-between gap-2 max-w-4xl self-center w-[calc(100%-2rem)]">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span className="truncate">{errorMsg}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setErrorMsg(null)}
-              className="text-red-500 hover:text-red-800 cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
 
-        {/* ==================== TOP AUDIO STAGE (Open, NO dashed framing!) ==================== */}
-        <section className="relative z-10 shrink-0 px-4 sm:px-8 pt-4 pb-5">
-          <div className="max-w-4xl mx-auto">
-            {!sourceChannels ? (
-              <div className="py-5 sm:py-7 flex flex-col items-center text-center gap-4">
+            {/* Center: Compact Morphed Audio Bar & Icon Dock (pure GPU translate3d + scale + opacity) */}
+            <div
+              aria-hidden={!isCompactHeader}
+              className="absolute left-12 right-[116px] sm:left-16 sm:right-32 flex items-center justify-center pointer-events-none will-change-transform"
+              style={{
+                opacity: 'clamp(0, calc((var(--cp, 0) - 0.16) * 1.38), 1)',
+                transform:
+                  'translate3d(0, calc((1 - var(--cp, 0)) * 12px), 0) scale(calc(0.95 + var(--cp, 0) * 0.05))',
+              }}
+            >
+                <div
+                  className={`flex items-center gap-1.5 sm:gap-2 h-9 px-2 sm:px-2.5 rounded-full bg-white/95 shadow-[0_6px_22px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] border border-neutral-900/[0.06] max-w-md w-full justify-center ${
+                    isCompactHeader ? 'pointer-events-auto' : 'pointer-events-none'
+                  }`}
+                >
+                  {!sourceChannels ? (
+                    <>
+                      <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 text-neutral-400">
+                        <span className="w-[2px] h-2.5 rounded-full bg-neutral-300" />
+                        <span className="w-[2px] h-4 rounded-full bg-neutral-500" />
+                        <span className="w-[2px] h-3 rounded-full bg-neutral-400" />
+                        <span className="w-[2px] h-2 rounded-full bg-neutral-300" />
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isDecoding || isRecording}
+                        onClick={() => voiceFileInputRef.current?.click()}
+                        className="w-7 h-7 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white flex items-center justify-center cursor-pointer transition disabled:opacity-40"
+                        title="Importer un audio"
+                        aria-label="Importer un audio"
+                      >
+                        {isDecoding ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDecoding}
+                        onClick={isRecording ? stopRecording : handleStartRecording}
+                        className={`h-7 px-2 rounded-full flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition ${
+                          isRecording
+                            ? 'bg-red-500 text-white animate-pulse'
+                            : 'bg-neutral-900/[0.05] hover:bg-neutral-900/[0.1] text-neutral-700'
+                        }`}
+                        title={isRecording ? 'Arrêter l’enregistrement' : 'Enregistrer'}
+                        aria-label={isRecording ? 'Arrêter l’enregistrement' : 'Enregistrer'}
+                      >
+                        {isRecording ? (
+                          <>
+                            <Square className="w-3 h-3 fill-current" />
+                            <span className="font-mono">{formatAudioTime(recordSec)}</span>
+                          </>
+                        ) : (
+                          <Mic className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <div className="hidden xs:flex sm:flex flex-1 h-1 rounded-full bg-neutral-900/[0.07] max-w-[120px] mx-1" />
+                      <Headphones className="w-3.5 h-3.5 text-neutral-400 shrink-0 mr-0.5" />
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = Math.max(0, currentTime - 5);
+                          setCurrentTime(next);
+                          if (isPlaying) {
+                            if (listenMode === 'processed' && processedChannels) {
+                              playChannels(processedChannels, processedSampleRate, next);
+                            } else if (sourceChannels) {
+                              playChannels(sourceChannels, sourceSampleRate, next);
+                            }
+                          }
+                        }}
+                        className="hidden sm:flex w-6 h-6 rounded-full hover:bg-neutral-900/[0.06] items-center justify-center text-neutral-500 hover:text-neutral-900 cursor-pointer shrink-0 transition"
+                        title="Reculer de 5 secondes"
+                        aria-label="Reculer de 5 secondes"
+                      >
+                        <SkipBack className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTogglePlay}
+                        className="w-7 h-7 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95"
+                        title={isPlaying ? 'Pause' : 'Lecture'}
+                        aria-label={isPlaying ? 'Pause' : 'Lecture'}
+                      >
+                        {isPlaying ? (
+                          <Pause className="w-3 h-3 fill-current" />
+                        ) : (
+                          <Play className="w-3 h-3 fill-current ml-0.5" />
+                        )}
+                      </button>
+
+                      {/* Scrubbable mini audio bar */}
+                      <div
+                        role="slider"
+                        tabIndex={isCompactHeader ? 0 : -1}
+                        aria-label="Progression audio"
+                        aria-valuemin={0}
+                        aria-valuemax={Math.round(activeDuration || 0)}
+                        aria-valuenow={Math.round(currentTime || 0)}
+                        onClick={(e) => {
+                          if (!activeDuration) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const ratio = Math.max(
+                            0,
+                            Math.min(1, (e.clientX - rect.left) / rect.width)
+                          );
+                          const seekTo = ratio * activeDuration;
+                          setCurrentTime(seekTo);
+                          if (isPlaying) {
+                            if (listenMode === 'processed' && processedChannels) {
+                              playChannels(processedChannels, processedSampleRate, seekTo);
+                            } else if (sourceChannels) {
+                              playChannels(sourceChannels, sourceSampleRate, seekTo);
+                            }
+                          }
+                        }}
+                        className="relative flex-1 min-w-[60px] h-5 flex items-center cursor-pointer group"
+                      >
+                        <div className="w-full h-1.5 rounded-full bg-neutral-900/[0.09] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-75 ${
+                              listenMode === 'processed' && processedChannels
+                                ? 'bg-neutral-900'
+                                : 'bg-neutral-400'
+                            }`}
+                            style={{
+                              width: `${
+                                activeDuration > 0
+                                  ? Math.min(100, (currentTime / activeDuration) * 100)
+                                  : 0
+                              }%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <span className="hidden md:inline text-[10px] font-mono text-neutral-400 shrink-0 tabular-nums">
+                        {formatAudioTime(currentTime)}
+                      </span>
+
+                      {processedChannels && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSwitchListenMode(
+                              listenMode === 'processed' ? 'original' : 'processed'
+                            )
+                          }
+                          className="h-6 px-2 rounded-full bg-neutral-900/[0.05] hover:bg-neutral-900/[0.1] text-[10px] font-semibold text-neutral-700 shrink-0 cursor-pointer transition"
+                          title={
+                            listenMode === 'processed'
+                              ? 'Écouter l’original'
+                              : 'Écouter l’audio transformé'
+                          }
+                        >
+                          {listenMode === 'processed' ? 'FX' : 'OR'}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => void handleRenderFullPodcast()}
+                        className="w-6 h-6 rounded-full hover:bg-neutral-900/[0.07] flex items-center justify-center text-neutral-700 shrink-0 cursor-pointer transition disabled:opacity-40"
+                        title="Appliquer la transformation"
+                        aria-label="Appliquer la transformation"
+                      >
+                        {isProcessing ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Wand2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => voiceFileInputRef.current?.click()}
+                        className="hidden sm:flex w-6 h-6 rounded-full hover:bg-neutral-900/[0.07] items-center justify-center text-neutral-500 hover:text-neutral-900 shrink-0 cursor-pointer transition"
+                        title="Changer d’audio"
+                        aria-label="Changer d’audio"
+                      >
+                        <Upload className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Expand handle (when compact) + Détails + Exporter (labels collapse smoothly) */}
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setManualCollapseState(false)}
+                  aria-label="Réafficher le panneau supérieur"
+                  title="Réafficher le panneau supérieur"
+                  className={`w-8 h-8 rounded-full hover:bg-neutral-900/[0.06] flex items-center justify-center text-neutral-500 hover:text-neutral-900 transition cursor-pointer ${
+                    isCompactHeader ? 'pointer-events-auto' : 'pointer-events-none'
+                  }`}
+                  style={{
+                    opacity: 'clamp(0, calc((var(--cp, 0) - 0.3) * 1.5), 1)',
+                    transform: 'scale(calc(0.8 + var(--cp, 0) * 0.2))',
+                  }}
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPromptPanel((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 rounded-full text-xs font-medium cursor-pointer px-2.5 transition-colors duration-150 ${
+                    showPromptPanel
+                      ? 'bg-neutral-900/[0.08] text-neutral-900'
+                      : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-900/[0.04]'
+                  }`}
+                  title="Voir le prompt et les détails de l'effet"
+                >
+                  <Info className="w-3.5 h-3.5 shrink-0" />
+                  {!isCompactHeader && (
+                    <span
+                      className="hidden sm:inline whitespace-nowrap"
+                      style={{
+                        opacity: 'clamp(0, calc(1 - var(--cp, 0) * 2.1), 1)',
+                      }}
+                    >
+                      Détails
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={!sourceChannels || isProcessing}
+                  onClick={() => setIsExportOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-[0_6px_18px_rgba(15,23,42,0.14)] cursor-pointer transition-transform duration-150 active:scale-[0.98]"
+                  title="Exporter"
+                  aria-label="Exporter"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  {!isCompactHeader && (
+                    <span
+                      className="hidden sm:inline whitespace-nowrap"
+                      style={{
+                        opacity: 'clamp(0, calc(1 - var(--cp, 0) * 2.1), 1)',
+                      }}
+                    >
+                      Exporter
+                    </span>
+                  )}
+                </button>
+              </div>
+            </header>
+
+            {/* Optional Prompt & Error panels (fixed below 56px header, tracked by ResizeObserver) */}
+            <div ref={extraChromeRef} className="absolute top-14 left-0 right-0 z-25 shrink-0">
+              <AnimatePresence>
+                {showPromptPanel && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden bg-white/95 backdrop-blur-md border-b border-neutral-900/[0.06]"
+                  >
+                    <div className="px-4 sm:px-8 py-4 max-w-4xl mx-auto space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-neutral-900">
+                          {selectedPreset.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowPromptPanel(false)}
+                          className="text-neutral-400 hover:text-neutral-900 cursor-pointer font-medium"
+                        >
+                          Fermer
+                        </button>
+                      </div>
+                      <p className="text-neutral-600 leading-relaxed">{selectedPreset.prompt}</p>
+                      <p className="text-[11px] text-neutral-400 leading-relaxed">
+                        Vos mots, votre langue et votre identité restent intacts : le traitement ajuste la hauteur, les résonances (Poitrine, Bouche, Présence), les pauses naturelles, le dé-esseur et la normalisation en haute précision DSP.
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {errorMsg && (
+                <div className="mx-auto mt-2 mb-1 px-4 py-2.5 rounded-2xl bg-red-50/95 text-red-700 text-xs flex items-center justify-between gap-2 max-w-4xl w-[calc(100%-2rem)] shadow-sm">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{errorMsg}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg(null)}
+                    className="text-red-500 hover:text-red-800 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* ==================== PURE GPU SLIDING STAGE + GRIP + TABS (Zero height/padding reflow!) ==================== */}
+            <div
+              onWheel={(e) => {
+                const scroller = mainScrollRef.current;
+                if (!scroller || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+                scroller.scrollTop += e.deltaY;
+              }}
+              className="absolute left-0 right-0 bottom-0 z-20 overflow-hidden pointer-events-none"
+              style={{
+                top: 'calc(56px + var(--extra-h, 0px))',
+              }}
+            >
+              <div
+                className="relative flex flex-col will-change-transform bg-white/88 backdrop-blur-md"
+                style={{
+                  transform: 'translate3d(0, calc(var(--cp, 0) * -1 * var(--stage-h, 210px)), 0)',
+                  boxShadow: '0 8px 28px rgba(15, 23, 42, calc(var(--cp, 0) * 0.06))',
+                }}
+              >
+                <section
+                  aria-hidden={isCompactHeader}
+                  className={`relative shrink-0 will-change-transform ${
+                    isCompactHeader ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
+                  style={{
+                    opacity: 'clamp(0, calc(1 - var(--cp, 0) * 1.45), 1)',
+                  }}
+                >
+                  {/* Left periphery hover/click trigger (collapses stage smoothly without scrolling) */}
+                  <button
+                    type="button"
+                    aria-label="Replier la zone supérieure"
+                    title="Survoler ou cliquer pour replier"
+                    onMouseEnter={() => handlePeripheryEnter('left')}
+                    onMouseLeave={handlePeripheryLeave}
+                    onClick={handlePeripheryClick}
+                    className="hidden sm:flex absolute inset-y-2 left-0 w-14 lg:w-28 z-20 items-center justify-start pl-3 cursor-pointer group focus:outline-none"
+                  >
+                    <span
+                      className={`flex flex-col items-center justify-center gap-1 py-3 px-1.5 rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] border border-neutral-900/[0.06] text-neutral-400 transition-all duration-200 ${
+                        peripheryHoverSide === 'left'
+                          ? 'opacity-100 translate-x-0 scale-100 text-neutral-800'
+                          : 'opacity-0 -translate-x-1 scale-95 group-hover:opacity-90'
+                      }`}
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span className="w-0.5 h-6 rounded-full bg-current opacity-40" />
+                    </span>
+                  </button>
+
+                  {/* Right periphery hover/click trigger (collapses stage smoothly without scrolling) */}
+                  <button
+                    type="button"
+                    aria-label="Replier la zone supérieure"
+                    title="Survoler ou cliquer pour replier"
+                    onMouseEnter={() => handlePeripheryEnter('right')}
+                    onMouseLeave={handlePeripheryLeave}
+                    onClick={handlePeripheryClick}
+                    className="hidden sm:flex absolute inset-y-2 right-0 w-14 lg:w-28 z-20 items-center justify-end pr-3 cursor-pointer group focus:outline-none"
+                  >
+                    <span
+                      className={`flex flex-col items-center justify-center gap-1 py-3 px-1.5 rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] border border-neutral-900/[0.06] text-neutral-400 transition-all duration-200 ${
+                        peripheryHoverSide === 'right'
+                          ? 'opacity-100 translate-x-0 scale-100 text-neutral-800'
+                          : 'opacity-0 translate-x-1 scale-95 group-hover:opacity-90'
+                      }`}
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span className="w-0.5 h-6 rounded-full bg-current opacity-40" />
+                    </span>
+                  </button>
+
+                  <div
+                    ref={stageInnerRef}
+                    className="px-4 sm:px-8 pt-3 pb-4 will-change-transform"
+                    style={{
+                      transform: 'scale(calc(1 - var(--cp, 0) * 0.03))',
+                      transformOrigin: 'top center',
+                    }}
+                  >
+                    <div className="max-w-4xl mx-auto">
+                      {!sourceChannels ? (
+                        <div className="py-5 sm:py-7 flex flex-col items-center text-center gap-4">
                 <div className="w-16 h-16 rounded-full bg-white shadow-[0_12px_36px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-center text-neutral-800">
                   <Headphones className="w-6 h-6 stroke-[1.75]" />
                 </div>
@@ -1296,46 +1881,88 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 )}
               </div>
             )}
-          </div>
-        </section>
+                </div>
+              </div>
+            </section>
 
-        {/* ==================== MINIMAL TABS (No heavy border frame) ==================== */}
-        <nav className="relative z-10 shrink-0 px-4 sm:px-8 border-b border-neutral-900/[0.06] bg-white/50 backdrop-blur-xl">
-          <div className="max-w-4xl mx-auto flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar">
-            {[
-              { id: 'voices' as const, label: 'Voix', icon: Sparkles },
-              { id: 'controls' as const, label: 'Réglages', icon: Sliders },
-              { id: 'ambiance' as const, label: 'Ambiances', icon: Waves },
-              { id: 'background' as const, label: 'Son de fond', icon: Music },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative inline-flex items-center gap-1.5 py-3 text-xs sm:text-[13px] font-semibold transition cursor-pointer whitespace-nowrap ${
-                    active ? 'text-neutral-900' : 'text-neutral-400 hover:text-neutral-700'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                  {active && (
-                    <motion.span
-                      layoutId="podcast-active-tab-line"
-                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-neutral-900"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+            {/* Interactive hairline grip: drag up/down or click to collapse/expand smoothly */}
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={
+                manualCollapsed || isCompactHeader
+                  ? 'Déplier le panneau supérieur'
+                  : 'Replier le panneau supérieur'
+              }
+              title={
+                manualCollapsed || isCompactHeader
+                  ? 'Cliquer ou glisser vers le bas pour déplier'
+                  : 'Cliquer ou glisser vers le haut pour replier'
+              }
+              onPointerDown={handleGripPointerDown}
+              onPointerMove={handleGripPointerMove}
+              onPointerUp={handleGripPointerUp}
+              onPointerCancel={handleGripPointerUp}
+              className="pointer-events-auto group relative h-3 flex items-center justify-center cursor-ns-resize select-none touch-none"
+            >
+              <span className="w-10 h-1 rounded-full bg-neutral-900/[0.1] group-hover:bg-neutral-900/25 group-hover:w-16 transition-all duration-200" />
+            </div>
 
-        {/* ==================== MAIN WORKSPACE BODY (Open, frameless, airy) ==================== */}
-        <main className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6">
-          <div className="max-w-4xl mx-auto">
+            {/* ==================== MINIMAL TABS (Glides right up below compact header on GPU) ==================== */}
+            <nav
+              ref={navRef}
+              className="pointer-events-auto relative shrink-0 px-4 sm:px-8 border-b border-neutral-900/[0.06]"
+            >
+              <div className="max-w-4xl mx-auto flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'voices' as const, label: 'Voix', icon: Sparkles },
+                  { id: 'controls' as const, label: 'Réglages', icon: Sliders },
+                  { id: 'ambiance' as const, label: 'Ambiances', icon: Waves },
+                  { id: 'background' as const, label: 'Son de fond', icon: Music },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`relative inline-flex items-center gap-1.5 py-2.5 sm:py-3 text-xs sm:text-[13px] font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                        active ? 'text-neutral-900' : 'text-neutral-400 hover:text-neutral-700'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{tab.label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="podcast-active-tab-line"
+                          className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-neutral-900"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+            </div>
+          </div>
+
+          {/* ==================== MAIN WORKSPACE BODY (Pure GPU translate3d on manual collapse, zero reflow) ==================== */}
+          <main
+            ref={mainScrollRef}
+            onScroll={handleMainScroll}
+            className="relative z-10 h-full overflow-y-auto px-4 sm:px-8 pb-16 overscroll-contain"
+            style={{
+              paddingTop: 'var(--main-pt, 330px)',
+            }}
+          >
+            <div
+              className="max-w-4xl mx-auto will-change-transform"
+              style={{
+                transform:
+                  'translate3d(0, calc(var(--manual-p, 0) * -1 * var(--stage-h, 210px)), 0)',
+              }}
+            >
             {/* TAB 1: VOICE PRESETS (Simpler, NO card borders!) */}
             {activeTab === 'voices' && (
               <div className="space-y-5">
@@ -2026,6 +2653,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
             )}
           </div>
         </main>
+        </div>
 
         {/* ==================== EXPORT MODAL (White frosted sheet, no heavy borders) ==================== */}
         <AnimatePresence>
@@ -2042,7 +2670,7 @@ export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
                 animate={{ scale: 1, y: 0 }}
                 exit={{ scale: 0.96, y: 12 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-6 space-y-5 shadow-[0_32px_90px_rgba(15,23,42,0.18)]"
+                className="w-full max-w-md rounded-3xl bg-white/97 backdrop-blur-md p-6 space-y-5 shadow-[0_32px_90px_rgba(15,23,42,0.18)]"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>

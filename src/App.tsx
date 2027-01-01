@@ -665,11 +665,17 @@ export default function App() {
     } catch (e) {
       // ignore
     }
+    const root = document.documentElement;
+    root.classList.add('theme-transitioning');
     if (isDarkMode) {
-      document.documentElement.classList.add('dark');
+      root.classList.add('dark');
     } else {
-      document.documentElement.classList.remove('dark');
+      root.classList.remove('dark');
     }
+    const timer = window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+    }, 260);
+    return () => window.clearTimeout(timer);
   }, [isDarkMode]);
 
   // Auto-restore connected account from backend if user hasn't explicitly logged out

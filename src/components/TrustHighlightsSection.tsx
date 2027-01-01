@@ -88,7 +88,7 @@ export const TrustHighlightsSection: React.FC = () => {
           return (
             <div
               key={item.id}
-              className="rounded-2xl sm:rounded-[28px] bg-white/95 dark:bg-[#193226]/95 backdrop-blur-xl border border-emerald-200/80 dark:border-emerald-500/25 p-4 sm:p-7 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] hover:shadow-[0_16px_40px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.35)] hover:border-emerald-400/50 transition-all flex flex-col justify-between"
+              className="rounded-2xl sm:rounded-[28px] bg-white/97 dark:bg-[#193226]/97 border border-emerald-200/80 dark:border-emerald-500/25 p-4 sm:p-7 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] hover:shadow-[0_16px_40px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.35)] hover:border-emerald-400/50 transition-[box-shadow,border-color] duration-200 flex flex-col justify-between"
             >
               <div>
                 {/* Top Badge & Icon */}

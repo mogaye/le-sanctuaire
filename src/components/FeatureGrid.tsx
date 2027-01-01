@@ -110,7 +110,7 @@ export const FeatureGrid: React.FC<FeatureGridProps> = ({
                 key={card.id}
                 id={card.id}
                 onClick={card.onClick}
-                className="rounded-2xl sm:rounded-[28px] bg-white/95 dark:bg-[#193226]/95 backdrop-blur-xl border border-emerald-200/80 dark:border-emerald-500/25 p-4 sm:p-8 shadow-[0_12px_36px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.3)] hover:shadow-[0_22px_50px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_22px_50px_rgba(0,0,0,0.45)] hover:border-emerald-400/50 transition-all flex flex-col justify-between cursor-pointer group relative overflow-hidden active:scale-[0.99]"
+                className="rounded-2xl sm:rounded-[28px] bg-white/97 dark:bg-[#193226]/97 border border-emerald-200/80 dark:border-emerald-500/25 p-4 sm:p-8 shadow-[0_12px_36px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.3)] hover:shadow-[0_22px_50px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_22px_50px_rgba(0,0,0,0.45)] hover:border-emerald-400/50 transition-[box-shadow,border-color,transform] duration-200 flex flex-col justify-between cursor-pointer group relative overflow-hidden active:scale-[0.99]"
               >
                 {/* Subtle Arabesque Pattern Background Inset */}
                 <div className="absolute top-0 right-0 w-32 h-32 opacity-[0.03] dark:opacity-[0.06] pointer-events-none overflow-hidden rounded-tr-2xl sm:rounded-tr-[28px]">

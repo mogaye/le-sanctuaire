@@ -202,7 +202,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           {/* Hero Learning Card: Apprendre À Prier (Re-architected for Elegance & Clarity) */}
           <div
             id="hero-card-apprendre-prier"
-            className="w-full max-w-lg rounded-[28px] bg-white/95 dark:bg-[#152B1E]/95 backdrop-blur-2xl border border-emerald-200/70 dark:border-emerald-700/50 p-5 sm:p-7 shadow-[0_20px_50px_rgba(0,0,0,0.1)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.38)] transition-all relative group"
+            className="w-full max-w-lg rounded-[28px] bg-white/97 dark:bg-[#152B1E]/97 border border-emerald-200/70 dark:border-emerald-700/50 p-5 sm:p-7 shadow-[0_20px_50px_rgba(0,0,0,0.1)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.38)] transition-shadow duration-200 relative group"
           >
             {/* Card Header */}
             <div className="flex items-center justify-between gap-2.5 pb-2 border-b border-neutral-100 dark:border-emerald-800/40">

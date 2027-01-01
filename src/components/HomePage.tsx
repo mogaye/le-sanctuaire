@@ -637,7 +637,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </section>
 
             {/* Right 5 Cols: Daily Spiritual Verse & Audio */}
-            <section className="lg:col-span-5 bg-white/95 dark:bg-[#193226]/95 backdrop-blur-xl rounded-[28px] p-6 sm:p-7 border border-neutral-200/90 dark:border-emerald-500/25 shadow-md dark:shadow-xl flex flex-col justify-between space-y-4">
+            <section className="lg:col-span-5 bg-white/97 dark:bg-[#193226]/97 rounded-[28px] p-6 sm:p-7 border border-neutral-200/90 dark:border-emerald-500/25 shadow-md dark:shadow-xl flex flex-col justify-between space-y-4">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
                   <Sparkles className="w-3.5 h-3.5" />
@@ -751,7 +751,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           {/* ================= MIDDLE ROW: PRAYER TRACKER (7 COLS) & ZIKR/TASBIH (5 COLS) ================= */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* LEFT 7 COLS: SUIVI DES PRIÈRES & CONSTANCE HEBDOMADAIRE */}
-            <section className="lg:col-span-7 bg-white/95 dark:bg-[#193226]/95 backdrop-blur-xl rounded-[28px] p-6 sm:p-7 border border-neutral-200/90 dark:border-emerald-500/25 shadow-md dark:shadow-xl flex flex-col justify-between space-y-5">
+            <section className="lg:col-span-7 bg-white/97 dark:bg-[#193226]/97 rounded-[28px] p-6 sm:p-7 border border-neutral-200/90 dark:border-emerald-500/25 shadow-md dark:shadow-xl flex flex-col justify-between space-y-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-500/30 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
@@ -848,7 +848,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </section>
 
             {/* ================= RIGHT 5 COLS: ZIKR & TASBIH ================= */}
-            <section className="lg:col-span-5 bg-white/95 dark:bg-[#193226]/95 backdrop-blur-xl rounded-[28px] p-6 sm:p-7 border border-neutral-200/90 dark:border-emerald-500/25 shadow-md dark:shadow-xl flex flex-col justify-between space-y-4 text-neutral-900 dark:text-neutral-100">
+            <section className="lg:col-span-5 bg-white/97 dark:bg-[#193226]/97 rounded-[28px] p-6 sm:p-7 border border-neutral-200/90 dark:border-emerald-500/25 shadow-md dark:shadow-xl flex flex-col justify-between space-y-4 text-neutral-900 dark:text-neutral-100">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-400/30 flex items-center justify-center text-amber-700 dark:text-amber-300">

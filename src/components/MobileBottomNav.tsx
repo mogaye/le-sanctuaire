@@ -104,21 +104,27 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     };
   }, []);
 
-  // Disparaît quand on descend, revient quand on monte
+  // Disparaît quand on descend, revient quand on monte (throttled via rAF pour une fluidité maximale)
   useEffect(() => {
+    let ticking = false;
     const handleScroll = () => {
-      const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-      const diff = currentScrollY - lastScrollYRef.current;
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const diff = currentScrollY - lastScrollYRef.current;
 
-      if (currentScrollY <= 36) {
-        setIsVisible(true);
-      } else if (diff > 7 && !isMoreOpen) {
-        setIsVisible(false);
-      } else if (diff < -5) {
-        setIsVisible(true);
-      }
+        if (currentScrollY <= 36) {
+          setIsVisible((prev) => (prev ? prev : true));
+        } else if (diff > 7 && !isMoreOpen) {
+          setIsVisible((prev) => (prev ? false : prev));
+        } else if (diff < -5) {
+          setIsVisible((prev) => (prev ? prev : true));
+        }
 
-      lastScrollYRef.current = currentScrollY;
+        lastScrollYRef.current = currentScrollY;
+        ticking = false;
+      });
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });

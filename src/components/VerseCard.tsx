@@ -31,7 +31,7 @@ export const VerseCard: React.FC = () => {
       <div className="relative z-10 w-full max-w-5xl mx-auto px-3.5 sm:px-8">
         <div
           id="quran-verse-card"
-          className="rounded-2xl sm:rounded-[32px] overflow-hidden border border-emerald-200/90 dark:border-emerald-500/30 shadow-[0_12px_40px_rgba(0,0,0,0.06)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.35)] hover:border-emerald-400/50 transition-all relative text-center bg-white/95 dark:bg-[#193226]/95 backdrop-blur-xl group"
+          className="rounded-2xl sm:rounded-[32px] overflow-hidden border border-emerald-200/90 dark:border-emerald-500/30 shadow-[0_12px_40px_rgba(0,0,0,0.06)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.35)] hover:border-emerald-400/50 transition-colors duration-200 relative text-center bg-white/97 dark:bg-[#193226]/97 group"
         >
           {/* Subtle Arabesque Motif inside the card */}
           <div className="absolute inset-0 z-0 pointer-events-none">

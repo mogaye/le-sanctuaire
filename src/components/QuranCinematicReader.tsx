@@ -1286,18 +1286,15 @@ export const QuranCinematicReader: React.FC<QuranCinematicReaderProps> = ({
         </div>
       )}
 
-      {/* Ambient background soft light glows (Desktop cinema only - disabled on mobile for pure clean black/white reading) */}
+      {/* Ambient background soft light glows (pure CSS radial-gradient = 60/120fps zero GPU blur cost) */}
       {!isMobile && !isLightSurface && (
-        <>
-          <div
-            className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[500px] rounded-full blur-[140px] pointer-events-none transition-all duration-700"
-            style={{ backgroundColor: currentTheme.glow1 }}
-          />
-          <div
-            className="absolute bottom-10 right-10 w-[450px] h-[450px] rounded-full blur-[120px] pointer-events-none transition-all duration-700"
-            style={{ backgroundColor: currentTheme.glow2 }}
-          />
-        </>
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none transition-opacity duration-500"
+          style={{
+            background: `radial-gradient(650px 460px at 50% 24%, ${currentTheme.glow1}, transparent 70%), radial-gradient(460px 420px at 88% 88%, ${currentTheme.glow2}, transparent 70%)`,
+          }}
+        />
       )}
 
       {/* ========================================================
@@ -1720,7 +1717,7 @@ export const QuranCinematicReader: React.FC<QuranCinematicReaderProps> = ({
         <div
           className={`${
             isHudVisible ? 'pointer-events-auto' : 'pointer-events-none'
-          } flex items-center gap-1 sm:gap-2 px-3 py-2 sm:px-4 sm:py-2.5 rounded-full bg-black/70 backdrop-blur-2xl border border-white/25 shadow-2xl`}
+          } flex items-center gap-1 sm:gap-2 px-3 py-2 sm:px-4 sm:py-2.5 rounded-full bg-black/75 backdrop-blur-md border border-white/25 shadow-2xl`}
         >
           {/* Prev Surah (desktop/tablet) */}
           <button
