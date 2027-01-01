@@ -36,7 +36,6 @@ import {
 } from 'lucide-react';
 import { Header } from './Header';
 import { MobileHomeScreen } from './MobileHomeScreen';
-import { StudioEntryPill } from './StudioEntryPill';
 import { PrayerTimeSettingsModal, PrayerOffsets, adjustTime } from './PrayerTimeSettingsModal';
 import { PrayerShareCardModal } from './PrayerShareCardModal';
 import { CITIES, PRAYERS, computeDynamicCityPrayers } from '../data/islamicData';
@@ -748,14 +747,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               </button>
             </div>
           </section>
-
-          {onOpenVideoStudio && (
-            <StudioEntryPill
-              testId="home-create-video-btn"
-              onOpenStudio={onOpenVideoStudio}
-              className="fixed bottom-5 right-5 z-40"
-            />
-          )}
 
           {/* ================= MIDDLE ROW: PRAYER TRACKER (7 COLS) & ZIKR/TASBIH (5 COLS) ================= */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

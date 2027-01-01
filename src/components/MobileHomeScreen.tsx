@@ -46,7 +46,6 @@ import { CitySelectorModal } from './CitySelectorModal';
 import { getPrayerLog, formatDateKey, pushSettingToCloud } from '../utils/prayerTrackerUtils';
 import { SubscriptionStatusDTO } from '../lib/supabase';
 import { getPlanRules, isSuperAdminEmail } from '../utils/subscriptionPlans';
-import { StudioEntryPill } from './StudioEntryPill';
 import portraitSereinVertBg from '../assets/images/hero/portrait_serein_vert.webp';
 
 export interface MobileHomeScreenProps {
@@ -649,14 +648,6 @@ export const MobileHomeScreen: React.FC<MobileHomeScreenProps> = ({
         {/* ========================================================
             5B. BANNIÈRE ACCUEIL : LECTURE PLEIN ÉCRAN
            ======================================================== */}
-        {onOpenVideoStudio && (
-          <StudioEntryPill
-            compact
-            testId="mobile-home-create-video-btn"
-            onOpenStudio={onOpenVideoStudio}
-            className="fixed bottom-24 right-4 z-40"
-          />
-        )}
 
         <div
           onClick={() => (onOpenCinematicQuran ? onOpenCinematicQuran() : onOpenQuran())}

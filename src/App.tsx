@@ -22,6 +22,7 @@ import { MonthlyPrayerCalendarView } from './components/MonthlyPrayerCalendarVie
 import { WelcomeWalkthrough } from './components/WelcomeWalkthrough';
 import { FloatingInteractiveWidgets } from './components/FloatingInteractiveWidgets';
 import { FloatingThemeButton } from './components/FloatingThemeButton';
+import { FloatingStudioPodcastButtons } from './components/FloatingStudioPodcastButtons';
 import { PrayerGuideModal } from './components/PrayerGuideModal';
 import { QuranModal } from './components/QuranModal';
 import { QiblaModal } from './components/QiblaModal';
@@ -37,6 +38,7 @@ import {
 } from './components/MobileVerseVideoStudio';
 import { StudioVideosHubModal } from './components/StudioVideosHubModal';
 import { VideoPlansModal } from './components/VideoPlansModal';
+import { PodcastStudioModal } from './components/PodcastStudioModal';
 import { ReportIssueModal } from './components/ReportIssueModal';
 import {
   supabase,
@@ -222,6 +224,7 @@ export default function App() {
   const [isVideoStudioOpen, setIsVideoStudioOpen] = useState<boolean>(false);
   const [studioDraftRequest, setStudioDraftRequest] = useState<StudioDraftOpenRequest | null>(null);
   const [isVideoPlansOpen, setIsVideoPlansOpen] = useState<boolean>(false);
+  const [isPodcastStudioOpen, setIsPodcastStudioOpen] = useState<boolean>(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
   const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatusDTO | null>(null);
 
@@ -245,6 +248,7 @@ export default function App() {
     isVideoStudioHubOpen,
     isVideoStudioOpen,
     isVideoPlansOpen,
+    isPodcastStudioOpen,
     isReportModalOpen,
     showWelcomeWalkthrough,
   });
@@ -263,6 +267,7 @@ export default function App() {
       isVideoStudioHubOpen,
       isVideoStudioOpen,
       isVideoPlansOpen,
+      isPodcastStudioOpen,
       isReportModalOpen,
       showWelcomeWalkthrough,
     };
@@ -279,6 +284,7 @@ export default function App() {
     isVideoStudioHubOpen,
     isVideoStudioOpen,
     isVideoPlansOpen,
+    isPodcastStudioOpen,
     isReportModalOpen,
     showWelcomeWalkthrough,
   ]);
@@ -306,6 +312,7 @@ export default function App() {
             isVideoStudioHubOpen ||
             isVideoStudioOpen ||
             isVideoPlansOpen ||
+            isPodcastStudioOpen ||
             isReportModalOpen ||
             showWelcomeWalkthrough,
         },
@@ -327,6 +334,7 @@ export default function App() {
     isVideoStudioHubOpen,
     isVideoStudioOpen,
     isVideoPlansOpen,
+    isPodcastStudioOpen,
     isReportModalOpen,
     showWelcomeWalkthrough,
   ]);
@@ -356,6 +364,10 @@ export default function App() {
       // 2. Close active global modals
       if (s.isReportModalOpen) {
         setIsReportModalOpen(false);
+        return true;
+      }
+      if (s.isPodcastStudioOpen) {
+        setIsPodcastStudioOpen(false);
         return true;
       }
       if (s.isVideoPlansOpen) {
@@ -1393,9 +1405,18 @@ export default function App() {
       <AnimatePresence>
         {(currentView === 'home' || currentView === 'landing') && (
           <FloatingInteractiveWidgets
+            key="floating-interactive-widgets"
             onOpenLibrary={canAccessLibrary ? () => handleOpenLibrary() : undefined}
             userEmail={currentUser?.email}
             userName={currentUser?.name}
+          />
+        )}
+        {(currentView === 'home' || currentView === 'landing') && (
+          <FloatingStudioPodcastButtons
+            key="floating-studio-podcast-buttons"
+            hasLibrary={Boolean(canAccessLibrary)}
+            onOpenStudio={() => setIsVideoStudioHubOpen(true)}
+            onOpenPodcast={() => setIsPodcastStudioOpen(true)}
           />
         )}
       </AnimatePresence>
@@ -1523,6 +1544,13 @@ export default function App() {
         onOpenPlansModal={() => setIsVideoPlansOpen(true)}
         onRefreshSubscription={refreshSubscription}
         draftRequest={studioDraftRequest}
+      />
+
+      {/* Global Podcast Audio Studio */}
+      <PodcastStudioModal
+        isOpen={isPodcastStudioOpen}
+        onClose={() => setIsPodcastStudioOpen(false)}
+        initialReciterId={selectedReciter?.id}
       />
 
       {/* Video Subscription Plans Modal */}

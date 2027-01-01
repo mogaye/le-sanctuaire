@@ -1,0 +1,1973 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  X,
+  Mic,
+  Square,
+  Upload,
+  Play,
+  Pause,
+  RotateCcw,
+  Download,
+  Sliders,
+  Sparkles,
+  Search,
+  Volume2,
+  Music,
+  BookOpen,
+  FileAudio,
+  Info,
+  Check,
+  Loader2,
+  Headphones,
+  Wand2,
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  SkipBack,
+} from 'lucide-react';
+import {
+  ALL_PODCAST_VOICE_PRESETS,
+  PODCAST_VOICE_CATEGORIES,
+  PodcastVoiceCategoryId,
+  PodcastVoicePreset,
+  getPodcastVoicePresetById,
+} from '../data/podcastVoicePresets';
+import {
+  AMBIENT_SOUND_CATEGORIES,
+  AMBIENT_SOUND_PRESETS,
+  AmbientSoundCategory,
+  AmbientSoundPresetId,
+} from '../utils/studioAmbientAudio';
+import { ALL_114_SURAHS } from '../data/quranSurahs';
+import { RECITERS } from '../data/islamicData';
+import {
+  PodcastBgMixSettings,
+  PodcastExportFormat,
+  PodcastPauseReport,
+  PodcastProcessingParams,
+  buildAmbientBackgroundChannels,
+  computeWaveformPeaks,
+  decodeAudioFileToChannels,
+  estimateWavSizeMb,
+  exportPodcastAudio,
+  formatAudioTime,
+  getDefaultParamsForPreset,
+  loadQuranBackgroundChannels,
+  mixVoiceWithBackground,
+  processPodcastVoice,
+} from '../utils/podcastAudioEngine';
+
+interface PodcastStudioModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialReciterId?: string;
+}
+
+type StudioTab = 'voices' | 'controls' | 'background';
+
+export const PodcastStudioModal: React.FC<PodcastStudioModalProps> = ({
+  isOpen,
+  onClose,
+  initialReciterId = 'mishary',
+}) => {
+  // Active tab (mobile switches tabs, desktop shows voices + controls side by side with background tab)
+  const [activeTab, setActiveTab] = useState<StudioTab>('voices');
+
+  // Original non-destructive source audio
+  const [sourceName, setSourceName] = useState<string>('');
+  const [sourceChannels, setSourceChannels] = useState<Float32Array[] | null>(null);
+  const [sourceSampleRate, setSourceSampleRate] = useState<number>(48000);
+  const [sourceDuration, setSourceDuration] = useState<number>(0);
+  const [sourcePeaks, setSourcePeaks] = useState<number[]>([]);
+  const [isDecoding, setIsDecoding] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Microphone recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+
+  // Voice preset & search/filter
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('pod_011_islamic_narrator');
+  const [voiceCategory, setVoiceCategory] = useState<PodcastVoiceCategoryId>('all');
+  const [voiceQuery, setVoiceQuery] = useState<string>('');
+  const [showPromptPanel, setShowPromptPanel] = useState<boolean>(false);
+
+  const selectedPreset: PodcastVoicePreset = useMemo(
+    () => getPodcastVoicePresetById(selectedPresetId),
+    [selectedPresetId]
+  );
+
+  // Processing controls
+  const [params, setParams] = useState<PodcastProcessingParams>(() =>
+    getDefaultParamsForPreset(getPodcastVoicePresetById('pod_011_islamic_narrator'))
+  );
+
+  // Background audio state (completely isolated from voice FX!)
+  const [bgSettings, setBgSettings] = useState<PodcastBgMixSettings>({
+    sourceType: 'none',
+    ambientId: 'courtyard_mosque',
+    quranSurah: 1,
+    quranStartAyah: 1,
+    quranReciterId: initialReciterId || 'mishary',
+    customBgName: '',
+    volumePct: 18,
+    autoDuckingEnabled: true,
+    duckingDepthDb: 9,
+    fadeInSec: 1.5,
+    fadeOutSec: 2.5,
+    loopBg: true,
+  });
+  const [ambientCategory, setAmbientCategory] = useState<'all' | AmbientSoundCategory>('all');
+  const [ambientQuery, setAmbientQuery] = useState('');
+  const [customBgChannels, setCustomBgChannels] = useState<Float32Array[] | null>(null);
+  const [customBgSampleRate, setCustomBgSampleRate] = useState<number>(48000);
+  const [isLoadingBg, setIsLoadingBg] = useState(false);
+  const [bgStatusText, setBgStatusText] = useState<string>('');
+
+  // Processed output cache & comparison mode
+  const [processedChannels, setProcessedChannels] = useState<Float32Array[] | null>(null);
+  const [processedSampleRate, setProcessedSampleRate] = useState<number>(48000);
+  const [processedDuration, setProcessedDuration] = useState<number>(0);
+  const [processedPeaks, setProcessedPeaks] = useState<number[]>([]);
+  const [pauseReport, setPauseReport] = useState<PodcastPauseReport | null>(null);
+  const [loudnessInfo, setLoudnessInfo] = useState<{ peakDb: number; rmsDb: number } | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processProgress, setProcessProgress] = useState(0);
+  const [processLabel, setProcessLabel] = useState('');
+  const [listenMode, setListenMode] = useState<'processed' | 'original'>('processed');
+
+  // Playback state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isPreviewingSnippet, setIsPreviewingSnippet] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const activeSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playStartCtxTimeRef = useRef(0);
+  const playOffsetRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+
+  // Ambient single-preview player
+  const [previewingAmbientId, setPreviewingAmbientId] = useState<string | null>(null);
+  const ambientPreviewSrcRef = useRef<AudioBufferSourceNode | null>(null);
+
+  // Export modal state
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<PodcastExportFormat>('wav24_48k');
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
+  const [exportedUrl, setExportedUrl] = useState<string | null>(null);
+  const [exportedFilename, setExportedFilename] = useState<string>('');
+  const [exportedSizeLabel, setExportedSizeLabel] = useState<string>('');
+
+  const voiceFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Keep reciter synced if modal opens with a new reciter
+  useEffect(() => {
+    if (isOpen && initialReciterId) {
+      setBgSettings((prev) => ({ ...prev, quranReciterId: initialReciterId }));
+    }
+  }, [isOpen, initialReciterId]);
+
+  // Cleanup audio on close / unmount
+  useEffect(() => {
+    if (!isOpen) {
+      stopPlayback();
+      stopAmbientPreview();
+      stopRecording();
+    }
+    return () => {
+      stopPlayback();
+      stopAmbientPreview();
+      if (exportedUrl) URL.revokeObjectURL(exportedUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  // Filtered voice presets
+  const filteredPresets = useMemo(() => {
+    const q = voiceQuery.trim().toLowerCase();
+    return ALL_PODCAST_VOICE_PRESETS.filter((p) => {
+      if (voiceCategory !== 'all' && p.category !== voiceCategory) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.number.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.prompt.toLowerCase().includes(q)
+      );
+    });
+  }, [voiceCategory, voiceQuery]);
+
+  // Filtered ambients
+  const filteredAmbients = useMemo(() => {
+    const q = ambientQuery.trim().toLowerCase();
+    return AMBIENT_SOUND_PRESETS.filter((a) => {
+      if (ambientCategory !== 'all' && a.category !== ambientCategory) return false;
+      if (!q) return true;
+      return a.label.toLowerCase().includes(q) || a.description.toLowerCase().includes(q);
+    });
+  }, [ambientCategory, ambientQuery]);
+
+  const currentSurahInfo = useMemo(
+    () => ALL_114_SURAHS.find((s) => s.number === bgSettings.quranSurah) || ALL_114_SURAHS[0],
+    [bgSettings.quranSurah]
+  );
+
+  const ensureAudioCtx = (): AudioContext => {
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+      audioCtxRef.current = new Ctor();
+    }
+    if (audioCtxRef.current.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
+  };
+
+  const stopPlayback = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (activeSourceRef.current) {
+      try {
+        activeSourceRef.current.onended = null;
+        activeSourceRef.current.stop();
+        activeSourceRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      activeSourceRef.current = null;
+    }
+    setIsPlaying(false);
+    setIsPreviewingSnippet(false);
+  };
+
+  const stopAmbientPreview = () => {
+    if (ambientPreviewSrcRef.current) {
+      try {
+        ambientPreviewSrcRef.current.onended = null;
+        ambientPreviewSrcRef.current.stop();
+        ambientPreviewSrcRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      ambientPreviewSrcRef.current = null;
+    }
+    setPreviewingAmbientId(null);
+  };
+
+  const handlePreviewAmbient = (presetId: AmbientSoundPresetId) => {
+    if (previewingAmbientId === presetId) {
+      stopAmbientPreview();
+      return;
+    }
+    stopAmbientPreview();
+    stopPlayback();
+    try {
+      const ctx = ensureAudioCtx();
+      const chs = buildAmbientBackgroundChannels(presetId, ctx.sampleRate);
+      const buf = ctx.createBuffer(2, chs[0].length, ctx.sampleRate);
+      buf.getChannelData(0).set(chs[0]);
+      buf.getChannelData(1).set(chs[1]);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const g = ctx.createGain();
+      g.gain.value = 0.35;
+      src.connect(g);
+      g.connect(ctx.destination);
+      ambientPreviewSrcRef.current = src;
+      setPreviewingAmbientId(presetId);
+      src.start();
+    } catch {
+      stopAmbientPreview();
+    }
+  };
+
+  const activeDuration =
+    listenMode === 'processed' && processedChannels ? processedDuration : sourceDuration;
+  const activePeaks =
+    listenMode === 'processed' && processedChannels && processedPeaks.length > 0
+      ? processedPeaks
+      : sourcePeaks;
+
+  const playChannels = (
+    channels: Float32Array[],
+    sampleRate: number,
+    startSec: number,
+    maxDurSec?: number
+  ) => {
+    stopPlayback();
+    stopAmbientPreview();
+    if (!channels || channels.length === 0 || (channels[0]?.length || 0) === 0) return;
+
+    const ctx = ensureAudioCtx();
+    const chCount = Math.min(2, channels.length);
+    const buf = ctx.createBuffer(chCount, channels[0].length, sampleRate);
+    for (let c = 0; c < chCount; c++) {
+      buf.getChannelData(c).set(channels[c]);
+    }
+    const safeOffset = Math.max(0, Math.min(Math.max(0, buf.duration - 0.1), startSec));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+
+    playOffsetRef.current = safeOffset;
+    playStartCtxTimeRef.current = ctx.currentTime;
+    activeSourceRef.current = src;
+    setIsPlaying(true);
+    setIsPreviewingSnippet(Boolean(maxDurSec));
+
+    src.onended = () => {
+      if (activeSourceRef.current === src) {
+        activeSourceRef.current = null;
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        setIsPlaying(false);
+        setIsPreviewingSnippet(false);
+        if (!maxDurSec) setCurrentTime(0);
+      }
+    };
+
+    if (maxDurSec && maxDurSec > 0.5) {
+      src.start(0, safeOffset, Math.min(maxDurSec, buf.duration - safeOffset));
+    } else {
+      src.start(0, safeOffset);
+    }
+
+    const tick = () => {
+      if (!activeSourceRef.current) return;
+      const elapsed = ctx.currentTime - playStartCtxTimeRef.current;
+      const pos = Math.min(buf.duration, playOffsetRef.current + elapsed);
+      setCurrentTime(pos);
+      if (maxDurSec && elapsed >= maxDurSec) {
+        stopPlayback();
+        return;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  const handleTogglePlay = () => {
+    if (isPlaying) {
+      stopPlayback();
+      return;
+    }
+    if (listenMode === 'processed' && processedChannels) {
+      playChannels(processedChannels, processedSampleRate, currentTime >= processedDuration - 0.2 ? 0 : currentTime);
+    } else if (sourceChannels) {
+      playChannels(sourceChannels, sourceSampleRate, currentTime >= sourceDuration - 0.2 ? 0 : currentTime);
+    }
+  };
+
+  const handleSwitchListenMode = (mode: 'processed' | 'original') => {
+    setListenMode(mode);
+    if (isPlaying) {
+      const pos = Math.min(currentTime, mode === 'original' ? sourceDuration : processedDuration || sourceDuration);
+      if (mode === 'processed' && processedChannels) {
+        playChannels(processedChannels, processedSampleRate, pos);
+      } else if (sourceChannels) {
+        playChannels(sourceChannels, sourceSampleRate, pos);
+      }
+    }
+  };
+
+  const handleSelectPreset = (preset: PodcastVoicePreset) => {
+    setSelectedPresetId(preset.id);
+    setParams((prev) => ({
+      ...getDefaultParamsForPreset(preset),
+      voiceVolumePct: prev.voiceVolumePct,
+      normalizeLoudness: prev.normalizeLoudness,
+      smartPausesEnabled: prev.smartPausesEnabled,
+    }));
+  };
+
+  const handleVoiceFileUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setIsDecoding(true);
+    stopPlayback();
+    try {
+      const decoded = await decodeAudioFileToChannels(file);
+      setSourceName(file.name);
+      setSourceChannels(decoded.channels);
+      setSourceSampleRate(decoded.sampleRate);
+      setSourceDuration(decoded.durationSec);
+      setSourcePeaks(computeWaveformPeaks(decoded.channels[0], 96));
+      setProcessedChannels(null);
+      setProcessedPeaks([]);
+      setPauseReport(null);
+      setLoudnessInfo(null);
+      setCurrentTime(0);
+      setListenMode('original');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `Impossible de lire cet audio : ${err.message}`
+          : 'Format audio non supporté. Essayez MP3, WAV, M4A ou OGG.'
+      );
+    } finally {
+      setIsDecoding(false);
+    }
+  };
+
+  const handleStartRecording = async () => {
+    setErrorMsg(null);
+    stopPlayback();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErrorMsg('L’enregistrement micro n’est pas disponible sur ce navigateur.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      recordChunksRef.current = [];
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordChunksRef.current.push(e.data);
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (recordTimerRef.current) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        setIsRecording(false);
+        const blob = new Blob(recordChunksRef.current, { type: rec.mimeType || 'audio/webm' });
+        const file = new File([blob], `Enregistrement_${new Date().toISOString().slice(11, 16).replace(':', 'h')}.webm`, {
+          type: blob.type,
+        });
+        setIsDecoding(true);
+        try {
+          const decoded = await decodeAudioFileToChannels(file);
+          setSourceName(file.name);
+          setSourceChannels(decoded.channels);
+          setSourceSampleRate(decoded.sampleRate);
+          setSourceDuration(decoded.durationSec);
+          setSourcePeaks(computeWaveformPeaks(decoded.channels[0], 96));
+          setProcessedChannels(null);
+          setProcessedPeaks([]);
+          setPauseReport(null);
+          setLoudnessInfo(null);
+          setCurrentTime(0);
+          setListenMode('original');
+        } catch {
+          setErrorMsg('Impossible de décoder votre enregistrement vocal.');
+        } finally {
+          setIsDecoding(false);
+        }
+      };
+      mediaRecorderRef.current = rec;
+      rec.start();
+      setIsRecording(true);
+      setRecordSec(0);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSec((s) => s + 1);
+      }, 1000);
+    } catch {
+      setErrorMsg('Autorisation micro refusée. Vous pouvez importer un fichier audio à la place.');
+    }
+  };
+
+  const stopRecording = () => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setIsRecording(false);
+  };
+
+  const handleBgFileUpload = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setIsLoadingBg(true);
+    setBgStatusText('Décodage du son de fond…');
+    try {
+      const decoded = await decodeAudioFileToChannels(file);
+      setCustomBgChannels(decoded.channels);
+      setCustomBgSampleRate(decoded.sampleRate);
+      setBgSettings((prev) => ({
+        ...prev,
+        sourceType: 'custom',
+        customBgName: file.name,
+      }));
+      setBgStatusText(`Prêt · ${formatAudioTime(decoded.durationSec)}`);
+    } catch {
+      setErrorMsg('Impossible de lire ce fichier audio de fond.');
+      setBgStatusText('');
+    } finally {
+      setIsLoadingBg(false);
+    }
+  };
+
+  // Resolve background audio channels untouched by voice effects
+  const resolveBackgroundChannels = async (
+    targetRate: number,
+    targetDurationSec: number
+  ): Promise<Float32Array[] | null> => {
+    if (bgSettings.sourceType === 'none' || bgSettings.volumePct <= 0) return null;
+    if (bgSettings.sourceType === 'ambient') {
+      return buildAmbientBackgroundChannels(bgSettings.ambientId, targetRate);
+    }
+    if (bgSettings.sourceType === 'custom' && customBgChannels) {
+      if (Math.abs(customBgSampleRate - targetRate) < 100) return customBgChannels;
+      const ratio = targetRate / customBgSampleRate;
+      return customBgChannels.map((ch) => {
+        const len = Math.max(1, Math.round(ch.length * ratio));
+        const out = new Float32Array(len);
+        for (let i = 0; i < len; i++) {
+          const p = i / ratio;
+          const idx = Math.floor(p);
+          const frac = p - idx;
+          const a = ch[Math.min(ch.length - 1, idx)];
+          const b = ch[Math.min(ch.length - 1, idx + 1)];
+          out[i] = a + (b - a) * frac;
+        }
+        return out;
+      });
+    }
+    if (bgSettings.sourceType === 'quran') {
+      return await loadQuranBackgroundChannels(
+        bgSettings.quranSurah,
+        bgSettings.quranStartAyah,
+        bgSettings.quranReciterId,
+        targetDurationSec + 2,
+        targetRate,
+        (lbl) => setProcessLabel(lbl)
+      );
+    }
+    return null;
+  };
+
+  // Preview 8-second snippet from current playhead BEFORE processing whole file
+  const handlePreviewSnippet = async () => {
+    if (!sourceChannels || isProcessing) return;
+    setErrorMsg(null);
+    stopPlayback();
+    setIsProcessing(true);
+    setProcessProgress(15);
+    setProcessLabel('Création de l’aperçu (8 s)…');
+    try {
+      const startSample = Math.max(
+        0,
+        Math.min(
+          Math.max(0, sourceChannels[0].length - sourceSampleRate),
+          Math.floor(currentTime * sourceSampleRate)
+        )
+      );
+      const len = Math.min(sourceChannels[0].length - startSample, sourceSampleRate * 8);
+      const slice = sourceChannels.map((ch) => ch.slice(startSample, startSample + len));
+      const res = await processPodcastVoice(slice, sourceSampleRate, selectedPreset, params);
+      let finalChs = res.channels;
+      if (bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0 && bgSettings.sourceType !== 'quran') {
+        const bgChs = await resolveBackgroundChannels(res.sampleRate, res.durationSec);
+        if (bgChs) {
+          finalChs = mixVoiceWithBackground(res.channels, res.sampleRate, bgChs, bgSettings);
+        }
+      }
+      playChannels(finalChs, res.sampleRate, 0, Math.min(9.5, res.durationSec));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la création de l’aperçu.');
+    } finally {
+      setIsProcessing(false);
+      setProcessProgress(0);
+      setProcessLabel('');
+    }
+  };
+
+  // Process the FULL audio track (voice FX + pauses + untouched background mix)
+  const handleRenderFullPodcast = async (): Promise<{
+    channels: Float32Array[];
+    sampleRate: number;
+    durationSec: number;
+  } | null> => {
+    if (!sourceChannels) return null;
+    setErrorMsg(null);
+    stopPlayback();
+    setIsProcessing(true);
+    setProcessProgress(4);
+    setProcessLabel('Démarrage du traitement studio…');
+    try {
+      const hasBg = bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0;
+      const res = await processPodcastVoice(
+        sourceChannels,
+        sourceSampleRate,
+        selectedPreset,
+        params,
+        (pct, label) => {
+          setProcessProgress(hasBg ? Math.round(pct * 0.85) : pct);
+          setProcessLabel(label);
+        }
+      );
+
+      let finalChannels = res.channels;
+      if (bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0) {
+        setProcessProgress(90);
+        setProcessLabel('Mixage du son de fond (auto-ducking)…');
+        try {
+          const bgChs = await resolveBackgroundChannels(res.sampleRate, res.durationSec);
+          if (bgChs) {
+            finalChannels = mixVoiceWithBackground(
+              res.channels,
+              res.sampleRate,
+              bgChs,
+              bgSettings
+            );
+          }
+        } catch {
+          setErrorMsg('Son de fond indisponible pour le moment : la voix transformée a été conservée.');
+        }
+      }
+
+      setProcessedChannels(finalChannels);
+      setProcessedSampleRate(res.sampleRate);
+      setProcessedDuration(res.durationSec);
+      setProcessedPeaks(computeWaveformPeaks(finalChannels[0], 96));
+      setPauseReport(res.pauseReport);
+      setLoudnessInfo({ peakDb: res.peakDb, rmsDb: res.rmsDb });
+      setListenMode('processed');
+      setCurrentTime(0);
+      setProcessProgress(100);
+      setProcessLabel('Rendu studio terminé !');
+      return {
+        channels: finalChannels,
+        sampleRate: res.sampleRate,
+        durationSec: res.durationSec,
+      };
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Erreur lors du traitement de l’audio.'
+      );
+      return null;
+    } finally {
+      setTimeout(() => {
+        setIsProcessing(false);
+        setProcessProgress(0);
+        setProcessLabel('');
+      }, 300);
+    }
+  };
+
+  // Export & Download mastered high-resolution audio
+  const handleRunExport = async () => {
+    if (!sourceChannels) return;
+    setIsExporting(true);
+    setErrorMsg(null);
+    setExportStatus('Traitement complet haute fidélité…');
+    try {
+      const rendered = await handleRenderFullPodcast();
+      if (!rendered) {
+        setIsExporting(false);
+        setExportStatus('');
+        return;
+      }
+      setExportStatus(
+        exportFormat === 'wav24_48k'
+          ? 'Encodage WAV Studio 24-bit / 48 kHz…'
+          : exportFormat === 'wav16_44k'
+            ? 'Encodage WAV HD 16-bit / 44,1 kHz…'
+            : 'Encodage audio compressé HD (256 kbps)…'
+      );
+      const { blob, ext } = await exportPodcastAudio(
+        rendered.channels,
+        rendered.sampleRate,
+        exportFormat
+      );
+      if (exportedUrl) URL.revokeObjectURL(exportedUrl);
+      const url = URL.createObjectURL(blob);
+      const safePreset = selectedPreset.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 28);
+      const baseName = (sourceName || 'podcast').replace(/\.[^.]+$/, '').slice(0, 26);
+      const filename = `${baseName}_${safePreset}.${ext}`;
+
+      setExportedUrl(url);
+      setExportedFilename(filename);
+      setExportedSizeLabel(`${(blob.size / (1024 * 1024)).toFixed(2)} Mo`);
+      setExportStatus('Fichier prêt ! Téléchargement lancé.');
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Échec de l’export audio.');
+      setExportStatus('');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const activeBgLabel =
+    bgSettings.sourceType === 'quran'
+      ? `Coran · ${currentSurahInfo.name}`
+      : bgSettings.sourceType === 'custom'
+        ? bgSettings.customBgName || 'Fond importé'
+        : AMBIENT_SOUND_PRESETS.find((a) => a.id === bgSettings.ambientId)?.label;
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        key="podcast-studio-root"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.24 }}
+        className="fixed inset-0 z-[70] bg-gradient-to-b from-[#FFFFFF] via-[#F9FAFC] to-[#F3F5F8] text-neutral-900 flex flex-col overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Studio Podcast — Transformation de voix et mixage"
+      >
+        {/* Subtle luminous white & pearl ambient light effects */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden"
+        >
+          <div className="absolute -top-32 -left-24 w-[420px] h-[420px] rounded-full bg-white shadow-[0_0_120px_60px_rgba(255,255,255,0.95)] opacity-90" />
+          <div className="absolute top-12 -right-28 w-[380px] h-[380px] rounded-full bg-violet-100/45 blur-[90px]" />
+          <div className="absolute -bottom-28 left-1/3 w-[440px] h-[340px] rounded-full bg-emerald-50/70 blur-[95px]" />
+          <div className="absolute inset-0 bg-white/40 backdrop-blur-[2px]" />
+        </div>
+
+        {/* Hidden File Inputs */}
+        <input
+          ref={voiceFileInputRef}
+          type="file"
+          accept="audio/*"
+          className="hidden"
+          onChange={handleVoiceFileUpload}
+        />
+        <input
+          ref={bgFileInputRef}
+          type="file"
+          accept="audio/*"
+          className="hidden"
+          onChange={handleBgFileUpload}
+        />
+
+        {/* ==================== HEADER BAR (Frameless frosted white) ==================== */}
+        <header className="relative z-10 shrink-0 h-16 px-4 sm:px-8 bg-white/65 backdrop-blur-2xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full bg-white/90 hover:bg-white shadow-[0_2px_12px_rgba(15,23,42,0.06)] flex items-center justify-center text-neutral-700 hover:text-neutral-950 cursor-pointer shrink-0 transition active:scale-95"
+              aria-label="Fermer le studio Podcast"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-neutral-900 leading-tight truncate">
+                  Podcast
+                </h2>
+                <span className="hidden sm:inline text-[11px] font-medium text-neutral-400">
+                  {ALL_PODCAST_VOICE_PRESETS.length} voix
+                </span>
+              </div>
+              <p className="text-[11px] text-neutral-400 truncate">
+                Voix studio & mixage doux
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowPromptPanel((v) => !v)}
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium transition cursor-pointer ${
+                showPromptPanel
+                  ? 'bg-neutral-900/[0.08] text-neutral-900'
+                  : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-900/[0.04]'
+              }`}
+              title="Voir le prompt et les détails de l'effet"
+            >
+              <Info className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Détails</span>
+            </button>
+            <button
+              type="button"
+              disabled={!sourceChannels || isProcessing}
+              onClick={() => setIsExportOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-neutral-900 hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-[0_8px_22px_rgba(15,23,42,0.16)] cursor-pointer transition active:scale-[0.98]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Exporter</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Optional Prompt & Rules Panel (open white glass, no box) */}
+        <AnimatePresence>
+          {showPromptPanel && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="relative z-10 shrink-0 overflow-hidden bg-white/80 backdrop-blur-xl border-b border-neutral-900/[0.06]"
+            >
+              <div className="px-4 sm:px-8 py-4 max-w-4xl mx-auto space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-neutral-900">
+                    #{selectedPreset.number} · {selectedPreset.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPromptPanel(false)}
+                    className="text-neutral-400 hover:text-neutral-900 cursor-pointer font-medium"
+                  >
+                    Fermer
+                  </button>
+                </div>
+                <p className="text-neutral-600 leading-relaxed">{selectedPreset.prompt}</p>
+                <p className="text-[11px] text-neutral-400 leading-relaxed">
+                  Vos mots, votre langue et votre identité restent intacts : le traitement ajuste la hauteur, les résonances (Poitrine, Bouche, Présence), les pauses naturelles, le dé-esseur et la normalisation en haute précision DSP.
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Error notice (clean floating soft wash) */}
+        {errorMsg && (
+          <div className="relative z-10 shrink-0 mx-4 sm:mx-8 mt-2 px-4 py-2.5 rounded-2xl bg-red-50/90 backdrop-blur-md text-red-700 text-xs flex items-center justify-between gap-2 max-w-4xl self-center w-[calc(100%-2rem)]">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span className="truncate">{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              className="text-red-500 hover:text-red-800 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* ==================== TOP AUDIO STAGE (Open, NO dashed framing!) ==================== */}
+        <section className="relative z-10 shrink-0 px-4 sm:px-8 pt-4 pb-5">
+          <div className="max-w-4xl mx-auto">
+            {!sourceChannels ? (
+              <div className="py-5 sm:py-7 flex flex-col items-center text-center gap-4">
+                <div className="w-16 h-16 rounded-full bg-white shadow-[0_12px_36px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-center text-neutral-800">
+                  <Headphones className="w-6 h-6 stroke-[1.75]" />
+                </div>
+                <div className="space-y-1 max-w-sm">
+                  <h3 className="text-base sm:text-lg font-semibold text-neutral-900 tracking-tight">
+                    Démarrez votre podcast
+                  </h3>
+                  <p className="text-xs sm:text-[13px] text-neutral-400">
+                    Importez un audio ou enregistrez votre voix. L’original reste intact.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={isDecoding || isRecording}
+                    onClick={() => voiceFileInputRef.current?.click()}
+                    className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold shadow-[0_10px_28px_rgba(15,23,42,0.16)] cursor-pointer transition active:scale-[0.98] disabled:opacity-45"
+                  >
+                    {isDecoding ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Upload className="w-4 h-4" />
+                    )}
+                    <span>{isDecoding ? 'Chargement…' : 'Importer un audio'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDecoding}
+                    onClick={isRecording ? stopRecording : handleStartRecording}
+                    className={`inline-flex items-center justify-center gap-2 h-11 px-5 rounded-full text-xs sm:text-sm font-semibold cursor-pointer transition active:scale-[0.98] ${
+                      isRecording
+                        ? 'bg-red-500 text-white shadow-[0_8px_24px_rgba(239,68,68,0.28)] animate-pulse'
+                        : 'bg-white hover:bg-white/90 text-neutral-800 shadow-[0_6px_24px_rgba(15,23,42,0.06)]'
+                    }`}
+                  >
+                    {isRecording ? (
+                      <>
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span>Arrêter · {formatAudioTime(recordSec)}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4 text-neutral-600" />
+                        <span>Enregistrer</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Row 1: Minimal file title + subtle A/B switch */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileAudio className="w-4 h-4 text-neutral-400 shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-neutral-900 truncate max-w-[180px] sm:max-w-[300px]">
+                      {sourceName}
+                    </span>
+                    <span className="text-xs font-mono text-neutral-400 shrink-0">
+                      {formatAudioTime(activeDuration)}
+                    </span>
+                    {bgSettings.sourceType !== 'none' && bgSettings.volumePct > 0 && activeBgLabel && (
+                      <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700/80">
+                        <Music className="w-3 h-3" />
+                        {activeBgLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-full bg-neutral-900/[0.05] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchListenMode('original')}
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                          listenMode === 'original'
+                            ? 'bg-white text-neutral-900 shadow-[0_2px_8px_rgba(15,23,42,0.08)]'
+                            : 'text-neutral-500 hover:text-neutral-800'
+                        }`}
+                      >
+                        Original
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!processedChannels}
+                        onClick={() => handleSwitchListenMode('processed')}
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer disabled:opacity-35 ${
+                          listenMode === 'processed' && processedChannels
+                            ? 'bg-white text-neutral-900 shadow-[0_2px_8px_rgba(15,23,42,0.08)]'
+                            : 'text-neutral-500 hover:text-neutral-800'
+                        }`}
+                      >
+                        Transformé
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => voiceFileInputRef.current?.click()}
+                      className="text-xs font-medium text-neutral-400 hover:text-neutral-900 px-2 py-1 cursor-pointer transition"
+                      title="Importer un autre audio"
+                    >
+                      Changer
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 2: Open Frameless Waveform */}
+                <div
+                  className="relative h-14 sm:h-16 px-1 flex items-center gap-[3px] cursor-pointer overflow-hidden"
+                  onClick={(e) => {
+                    if (!activeDuration) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    const seekTo = ratio * activeDuration;
+                    setCurrentTime(seekTo);
+                    if (isPlaying) {
+                      if (listenMode === 'processed' && processedChannels) {
+                        playChannels(processedChannels, processedSampleRate, seekTo);
+                      } else if (sourceChannels) {
+                        playChannels(sourceChannels, sourceSampleRate, seekTo);
+                      }
+                    }
+                  }}
+                >
+                  {activePeaks.map((amp, i) => {
+                    const pct = activeDuration > 0 ? currentTime / activeDuration : 0;
+                    const passed = i / activePeaks.length <= pct;
+                    return (
+                      <div
+                        key={i}
+                        className={`flex-1 rounded-full transition-colors ${
+                          passed
+                            ? listenMode === 'processed' && processedChannels
+                              ? 'bg-neutral-900'
+                              : 'bg-neutral-600'
+                            : 'bg-neutral-900/[0.12]'
+                        }`}
+                        style={{ height: `${Math.max(12, Math.round(amp * 90))}%` }}
+                      />
+                    );
+                  })}
+                </div>
+
+                {/* Row 3: Clean Playback & Primary Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = Math.max(0, currentTime - 5);
+                        setCurrentTime(next);
+                        if (isPlaying) {
+                          if (listenMode === 'processed' && processedChannels) {
+                            playChannels(processedChannels, processedSampleRate, next);
+                          } else if (sourceChannels) {
+                            playChannels(sourceChannels, sourceSampleRate, next);
+                          }
+                        }
+                      }}
+                      className="w-9 h-9 rounded-full hover:bg-neutral-900/[0.05] flex items-center justify-center text-neutral-500 hover:text-neutral-900 cursor-pointer transition"
+                      aria-label="Reculer de 5 secondes"
+                    >
+                      <SkipBack className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleTogglePlay}
+                      className="w-11 h-11 rounded-full bg-white text-neutral-900 hover:scale-[1.03] flex items-center justify-center shadow-[0_8px_28px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,1)] cursor-pointer transition active:scale-95"
+                      aria-label={isPlaying ? 'Pause' : 'Lecture'}
+                    >
+                      {isPlaying ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
+                    <span className="text-xs font-mono text-neutral-400 ml-1">
+                      {formatAudioTime(currentTime)} / {formatAudioTime(activeDuration)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={handlePreviewSnippet}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-white/90 hover:bg-white shadow-[0_4px_16px_rgba(15,23,42,0.06)] text-xs font-semibold text-neutral-700 cursor-pointer transition disabled:opacity-40"
+                      title="Écouter un extrait de 8 s avec l’effet choisi"
+                    >
+                      <Headphones className="w-3.5 h-3.5 text-neutral-500" />
+                      <span>{isPreviewingSnippet ? 'Aperçu…' : 'Aperçu 8s'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => void handleRenderFullPodcast()}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-neutral-900 hover:bg-neutral-800 disabled:opacity-45 text-white text-xs font-semibold shadow-[0_8px_22px_rgba(15,23,42,0.16)] cursor-pointer transition active:scale-[0.98]"
+                    >
+                      {isProcessing ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isProcessing ? `${processProgress}%` : 'Appliquer'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Progress bar (minimal hairline) */}
+                {isProcessing && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="h-1 w-full rounded-full bg-neutral-900/[0.08] overflow-hidden">
+                      <div
+                        className="h-full bg-neutral-900 transition-all duration-200 rounded-full"
+                        style={{ width: `${Math.max(4, processProgress)}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-neutral-500">{processLabel}</p>
+                  </div>
+                )}
+
+                {/* Subtle unboxed summary line */}
+                {!isProcessing && (pauseReport || loudnessInfo) && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-neutral-400">
+                    {pauseReport && pauseReport.pausesDetected > 0 && (
+                      <span>
+                        {pauseReport.pausesDetected} pauses détectées · {pauseReport.pausesExtended} enrichies (+{pauseReport.addedSeconds.toFixed(1)} s)
+                      </span>
+                    )}
+                    {loudnessInfo && (
+                      <span className="font-mono">
+                        RMS {loudnessInfo.rmsDb} dB · Crête {loudnessInfo.peakDb} dB
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ==================== MINIMAL TABS (No heavy border frame) ==================== */}
+        <nav className="relative z-10 shrink-0 px-4 sm:px-8 border-b border-neutral-900/[0.06] bg-white/50 backdrop-blur-xl">
+          <div className="max-w-4xl mx-auto flex items-center gap-6">
+            {[
+              { id: 'voices' as const, label: 'Voix', icon: Sparkles },
+              { id: 'controls' as const, label: 'Réglages', icon: Sliders },
+              { id: 'background' as const, label: 'Son de fond', icon: Music },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative inline-flex items-center gap-1.5 py-3 text-xs sm:text-[13px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                    active ? 'text-neutral-900' : 'text-neutral-400 hover:text-neutral-700'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="podcast-active-tab-line"
+                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-neutral-900"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* ==================== MAIN WORKSPACE BODY (Open, frameless, airy) ==================== */}
+        <main className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6">
+          <div className="max-w-4xl mx-auto">
+            {/* TAB 1: VOICE PRESETS (Simpler, NO card borders!) */}
+            {activeTab === 'voices' && (
+              <div className="space-y-5">
+                {/* Active selection summary (single clean open line) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-neutral-900/[0.06]">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-mono text-neutral-400">
+                        #{selectedPreset.number}
+                      </span>
+                      <span className="text-sm sm:text-base font-semibold text-neutral-900">
+                        {selectedPreset.name}
+                      </span>
+                    </div>
+                    <p className="text-xs text-neutral-500 mt-0.5 line-clamp-1">
+                      {selectedPreset.description}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowPromptPanel((v) => !v)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-neutral-900 cursor-pointer transition"
+                    >
+                      {showPromptPanel ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>Prompt</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('controls')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-900 hover:opacity-70 cursor-pointer transition"
+                    >
+                      <Sliders className="w-3.5 h-3.5" />
+                      <span>Ajuster</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Borderless soft search */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={voiceQuery}
+                    onChange={(e) => setVoiceQuery(e.target.value)}
+                    placeholder="Rechercher une voix (ex: Islamic Narrator, SM7B, Mosquée, Radio…)"
+                    className="w-full h-11 pl-11 pr-4 rounded-full bg-white/80 backdrop-blur-md shadow-[0_4px_20px_rgba(15,23,42,0.04)] focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900/10 text-xs sm:text-[13px] text-neutral-900 placeholder:text-neutral-400 transition"
+                  />
+                </div>
+
+                {/* Clean frameless category chips */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  {PODCAST_VOICE_CATEGORIES.map((cat) => {
+                    const active = voiceCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setVoiceCategory(cat.id)}
+                        className={`px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer shrink-0 ${
+                          active
+                            ? 'bg-neutral-900 text-white shadow-[0_4px_14px_rgba(15,23,42,0.14)]'
+                            : 'text-neutral-500 hover:text-neutral-900 hover:bg-white/70'
+                        }`}
+                      >
+                        {cat.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Open, unboxed preset grid — white frosted glow on selection, NO border framing */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pb-10">
+                  {filteredPresets.map((preset) => {
+                    const isSelected = preset.id === selectedPresetId;
+                    const sourceBadge =
+                      preset.source === 'library_150'
+                        ? null
+                        : preset.source === 'video_studio'
+                          ? 'Vidéo'
+                          : 'Bonus';
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectPreset(preset)}
+                        className={`text-left px-4 py-3 rounded-2xl transition cursor-pointer flex items-center justify-between gap-3 ${
+                          isSelected
+                            ? 'bg-white shadow-[0_10px_30px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)]'
+                            : 'bg-transparent hover:bg-white/70'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`text-[10px] font-mono shrink-0 ${
+                                isSelected ? 'text-neutral-500' : 'text-neutral-400'
+                              }`}
+                            >
+                              {preset.number}
+                            </span>
+                            <span
+                              className={`text-xs sm:text-[13px] truncate ${
+                                isSelected
+                                  ? 'font-bold text-neutral-950'
+                                  : 'font-medium text-neutral-800'
+                              }`}
+                            >
+                              {preset.name}
+                            </span>
+                            {sourceBadge && !isSelected && (
+                              <span className="text-[10px] font-medium shrink-0 text-neutral-400">
+                                · {sourceBadge}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-neutral-400 line-clamp-1 mt-0.5 pl-7">
+                            {preset.description}
+                          </p>
+                        </div>
+                        {isSelected && (
+                          <span className="w-6 h-6 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                            <Check className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: PRO CONTROLS (Open, frameless, generous breathing room) */}
+            {activeTab === 'controls' && (
+              <div className="max-w-2xl mx-auto space-y-8 pb-12">
+                <div className="flex items-center justify-between gap-2 pb-4 border-b border-neutral-900/[0.06]">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-semibold text-neutral-900">
+                      {selectedPreset.name}
+                    </h3>
+                    <p className="text-xs text-neutral-400 mt-0.5">
+                      Réglages indépendants et non destructifs
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setParams(getDefaultParamsForPreset(selectedPreset))}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 hover:text-neutral-900 px-3 py-1.5 rounded-full hover:bg-white/80 cursor-pointer transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Réinitialiser</span>
+                  </button>
+                </div>
+
+                {/* Intensité & Hauteur */}
+                <div className="space-y-6">
+                  <SliderRow
+                    label="Intensité de l’effet"
+                    value={params.intensityPct}
+                    min={0}
+                    max={100}
+                    step={1}
+                    suffix="%"
+                    hint="Modérée pour garder le naturel de votre voix"
+                    onChange={(v) => setParams((p) => ({ ...p, intensityPct: v }))}
+                  />
+                  <SliderRow
+                    label="Hauteur de la voix"
+                    value={params.pitchOffsetSemitones}
+                    min={-6}
+                    max={6}
+                    step={0.1}
+                    suffix=" st"
+                    hint="Indépendante de la vitesse de parole"
+                    onChange={(v) => setParams((p) => ({ ...p, pitchOffsetSemitones: v }))}
+                  />
+                </div>
+
+                {/* Résonances séparées */}
+                <div className="pt-6 border-t border-neutral-900/[0.06] space-y-6">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-widest text-neutral-400">
+                    Résonance vocale
+                  </h4>
+                  <SliderRow
+                    label="Poitrine (graves)"
+                    value={params.chestDbOffset}
+                    min={-6}
+                    max={6}
+                    step={0.5}
+                    suffix=" dB"
+                    onChange={(v) => setParams((p) => ({ ...p, chestDbOffset: v }))}
+                  />
+                  <SliderRow
+                    label="Bouche (chaleur)"
+                    value={params.mouthDbOffset}
+                    min={-6}
+                    max={6}
+                    step={0.5}
+                    suffix=" dB"
+                    onChange={(v) => setParams((p) => ({ ...p, mouthDbOffset: v }))}
+                  />
+                  <SliderRow
+                    label="Présence (clarté)"
+                    value={params.presenceDbOffset}
+                    min={-6}
+                    max={6}
+                    step={0.5}
+                    suffix=" dB"
+                    onChange={(v) => setParams((p) => ({ ...p, presenceDbOffset: v }))}
+                  />
+                </div>
+
+                {/* Rythme & Pauses intelligentes */}
+                <div className="pt-6 border-t border-neutral-900/[0.06] space-y-6">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-widest text-neutral-400">
+                    Rythme & Pauses
+                  </h4>
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
+                        Pauses intelligentes
+                      </p>
+                      <p className="text-[11px] text-neutral-400 mt-0.5">
+                        Respire aux fins de phrases ({selectedPreset.pauseMinSec}–{selectedPreset.pauseMaxSec} s) sans couper de mot.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={params.smartPausesEnabled}
+                      onChange={(v) => setParams((p) => ({ ...p, smartPausesEnabled: v }))}
+                    />
+                  </div>
+                  {params.smartPausesEnabled && (
+                    <SliderRow
+                      label="Souplesse des pauses"
+                      value={params.pauseStrengthPct}
+                      min={10}
+                      max={100}
+                      step={5}
+                      suffix="%"
+                      onChange={(v) => setParams((p) => ({ ...p, pauseStrengthPct: v }))}
+                    />
+                  )}
+
+                  <div className="flex items-center justify-between gap-4 pt-2">
+                    <div>
+                      <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
+                        Rythme recommandé ({selectedPreset.recommendedTempo}×)
+                      </p>
+                      <p className="text-[11px] text-neutral-400 mt-0.5">
+                        Sans modifier la hauteur de votre voix
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={params.usePresetTempo}
+                      onChange={(v) => setParams((p) => ({ ...p, usePresetTempo: v }))}
+                    />
+                  </div>
+                  {!params.usePresetTempo && (
+                    <SliderRow
+                      label="Rythme personnalisé"
+                      value={params.tempoRate}
+                      min={0.8}
+                      max={1.25}
+                      step={0.01}
+                      suffix="×"
+                      onChange={(v) => setParams((p) => ({ ...p, tempoRate: v }))}
+                    />
+                  )}
+                </div>
+
+                {/* Espace & Dynamique */}
+                <div className="pt-6 border-t border-neutral-900/[0.06] space-y-6">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-widest text-neutral-400">
+                    Espace & Clarté
+                  </h4>
+                  <SliderRow
+                    label="Réverbération"
+                    value={params.reverbPct}
+                    min={0}
+                    max={100}
+                    step={1}
+                    suffix="%"
+                    onChange={(v) => setParams((p) => ({ ...p, reverbPct: v }))}
+                  />
+                  <SliderRow
+                    label="Écho court"
+                    value={params.echoPct}
+                    min={0}
+                    max={100}
+                    step={1}
+                    suffix="%"
+                    onChange={(v) => setParams((p) => ({ ...p, echoPct: v }))}
+                  />
+                  <SliderRow
+                    label="Réduction de bruit"
+                    value={params.noiseReductionPct}
+                    min={0}
+                    max={100}
+                    step={1}
+                    suffix="%"
+                    onChange={(v) => setParams((p) => ({ ...p, noiseReductionPct: v }))}
+                  />
+                  <SliderRow
+                    label="Volume de la voix"
+                    value={params.voiceVolumePct}
+                    min={40}
+                    max={150}
+                    step={1}
+                    suffix="%"
+                    onChange={(v) => setParams((p) => ({ ...p, voiceVolumePct: v }))}
+                  />
+                  <div className="flex items-center justify-between gap-4 pt-2">
+                    <div>
+                      <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
+                        Normalisation Podcast (-16 LUFS)
+                      </p>
+                      <p className="text-[11px] text-neutral-400 mt-0.5">
+                        Volume homogène sans saturation ni écrêtage
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={params.normalizeLoudness}
+                      onChange={(v) => setParams((p) => ({ ...p, normalizeLoudness: v }))}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: BACKGROUND AUDIO (Frameless, clean, untouched by voice FX) */}
+            {activeTab === 'background' && (
+              <div className="max-w-2xl mx-auto space-y-6 pb-12">
+                <p className="text-xs text-neutral-400 flex items-center gap-2">
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Le fond sonore reste pur : les effets ne s’appliquent qu’à votre voix.
+                  </span>
+                </p>
+
+                {/* Minimal borderless segmented control */}
+                <div className="inline-flex flex-wrap gap-1 p-1 rounded-full bg-neutral-900/[0.045]">
+                  {[
+                    { id: 'none' as const, label: 'Aucun', icon: X },
+                    { id: 'ambient' as const, label: 'Ambiances', icon: Music },
+                    { id: 'quran' as const, label: 'Coran', icon: BookOpen },
+                    { id: 'custom' as const, label: 'Importer', icon: Upload },
+                  ].map((opt) => {
+                    const Icon = opt.icon;
+                    const active = bgSettings.sourceType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          stopAmbientPreview();
+                          setBgSettings((p) => ({ ...p, sourceType: opt.id }));
+                        }}
+                        className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-white text-neutral-900 shadow-[0_4px_14px_rgba(15,23,42,0.08)]'
+                            : 'text-neutral-500 hover:text-neutral-900'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* AMBIENT PICKER (Open unboxed list) */}
+                {bgSettings.sourceType === 'ambient' && (
+                  <div className="space-y-4">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={ambientQuery}
+                        onChange={(e) => setAmbientQuery(e.target.value)}
+                        placeholder="Chercher (pluie, désert, mosquée, hijaz…)"
+                        className="w-full h-10 pl-11 pr-4 rounded-full bg-white/80 shadow-[0_4px_18px_rgba(15,23,42,0.04)] text-xs text-neutral-900 placeholder:text-neutral-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900/10"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                      {AMBIENT_SOUND_CATEGORIES.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setAmbientCategory(c.id)}
+                          className={`px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer shrink-0 transition ${
+                            ambientCategory === c.id
+                              ? 'bg-neutral-900 text-white'
+                              : 'text-neutral-500 hover:text-neutral-900 hover:bg-white/70'
+                          }`}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="divide-y divide-neutral-900/[0.05] max-h-[300px] overflow-y-auto pr-1">
+                      {filteredAmbients.map((amb) => {
+                        const selected = bgSettings.ambientId === amb.id;
+                        const previewing = previewingAmbientId === amb.id;
+                        return (
+                          <div
+                            key={amb.id}
+                            className={`py-2.5 px-2 rounded-xl flex items-center justify-between gap-3 transition ${
+                              selected ? 'bg-white/90 shadow-[0_4px_16px_rgba(15,23,42,0.05)]' : 'hover:bg-white/50'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBgSettings((p) => ({ ...p, ambientId: amb.id }))
+                              }
+                              className="text-left min-w-0 flex-1 cursor-pointer"
+                            >
+                              <p
+                                className={`text-xs sm:text-[13px] truncate ${
+                                  selected ? 'font-bold text-neutral-950' : 'font-medium text-neutral-800'
+                                }`}
+                              >
+                                {amb.label}
+                              </p>
+                              <p className="text-[11px] text-neutral-400 truncate">{amb.tone}</p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePreviewAmbient(amb.id)}
+                              className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition ${
+                                previewing
+                                  ? 'bg-neutral-900 text-white shadow-sm'
+                                  : 'bg-white text-neutral-700 hover:bg-neutral-900/[0.06] shadow-[0_2px_10px_rgba(15,23,42,0.06)]'
+                              }`}
+                              aria-label={previewing ? 'Arrêter l’écoute' : 'Écouter'}
+                            >
+                              {previewing ? (
+                                <Square className="w-3 h-3 fill-current" />
+                              ) : (
+                                <Play className="w-3 h-3 fill-current ml-0.5" />
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* QURAN BACKGROUND PICKER (Frameless soft white inputs) */}
+                {bgSettings.sourceType === 'quran' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-400 mb-1.5 pl-1">
+                          Sourate
+                        </label>
+                        <select
+                          value={bgSettings.quranSurah}
+                          onChange={(e) =>
+                            setBgSettings((p) => ({
+                              ...p,
+                              quranSurah: Number(e.target.value),
+                              quranStartAyah: 1,
+                            }))
+                          }
+                          className="w-full h-11 px-3.5 rounded-2xl bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)] text-xs text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/10"
+                        >
+                          {ALL_114_SURAHS.map((s) => (
+                            <option key={s.number} value={s.number}>
+                              {s.number}. {s.name} ({s.arabicName})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-400 mb-1.5 pl-1">
+                          Verset de départ (1–{currentSurahInfo.numberOfAyahs})
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={currentSurahInfo.numberOfAyahs}
+                          value={bgSettings.quranStartAyah}
+                          onChange={(e) =>
+                            setBgSettings((p) => ({
+                              ...p,
+                              quranStartAyah: Math.max(
+                                1,
+                                Math.min(currentSurahInfo.numberOfAyahs, Number(e.target.value) || 1)
+                              ),
+                            }))
+                          }
+                          className="w-full h-11 px-3.5 rounded-2xl bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)] text-xs text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/10"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-neutral-400 mb-1.5 pl-1">
+                          Récitateur
+                        </label>
+                        <select
+                          value={bgSettings.quranReciterId}
+                          onChange={(e) =>
+                            setBgSettings((p) => ({ ...p, quranReciterId: e.target.value }))
+                          }
+                          className="w-full h-11 px-3.5 rounded-2xl bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)] text-xs text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/10"
+                        >
+                          {RECITERS.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 pl-1">
+                      Les versets sont enchaînés et bouclés en douceur sous votre voix lors du rendu.
+                    </p>
+                  </div>
+                )}
+
+                {/* CUSTOM IMPORTED BACKGROUND */}
+                {bgSettings.sourceType === 'custom' && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 border-b border-neutral-900/[0.06]">
+                    <div>
+                      <p className="text-sm font-medium text-neutral-900">
+                        {bgSettings.customBgName || 'Aucun fichier choisi'}
+                      </p>
+                      <p className="text-[11px] text-neutral-400 mt-0.5">
+                        {bgStatusText || 'Nasheed, pluie ou tout audio depuis votre appareil'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoadingBg}
+                      onClick={() => bgFileInputRef.current?.click()}
+                      className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full bg-white hover:bg-white/80 shadow-[0_6px_20px_rgba(15,23,42,0.07)] text-neutral-900 text-xs font-semibold cursor-pointer shrink-0 transition"
+                    >
+                      {isLoadingBg ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Upload className="w-4 h-4" />
+                      )}
+                      <span>{bgSettings.customBgName ? 'Remplacer' : 'Choisir un audio'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Frameless Mix sliders */}
+                {bgSettings.sourceType !== 'none' && (
+                  <div className="pt-6 border-t border-neutral-900/[0.06] space-y-6">
+                    <SliderRow
+                      label="Volume du fond"
+                      value={bgSettings.volumePct}
+                      min={0}
+                      max={100}
+                      step={1}
+                      suffix="%"
+                      hint="Idéalement entre 12 % et 25 % pour garder une voix claire"
+                      onChange={(v) => setBgSettings((p) => ({ ...p, volumePct: v }))}
+                    />
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
+                          Auto-Ducking intelligent
+                        </p>
+                        <p className="text-[11px] text-neutral-400 mt-0.5">
+                          Baisse le fond quand vous parlez et le remonte dans les pauses
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={bgSettings.autoDuckingEnabled}
+                        onChange={(v) =>
+                          setBgSettings((p) => ({ ...p, autoDuckingEnabled: v }))
+                        }
+                      />
+                    </div>
+                    {bgSettings.autoDuckingEnabled && (
+                      <SliderRow
+                        label="Atténuation pendant la parole"
+                        value={bgSettings.duckingDepthDb}
+                        min={4}
+                        max={16}
+                        step={1}
+                        suffix=" dB"
+                        onChange={(v) => setBgSettings((p) => ({ ...p, duckingDepthDb: v }))}
+                      />
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                      <SliderRow
+                        label="Fondu d’entrée"
+                        value={bgSettings.fadeInSec}
+                        min={0}
+                        max={6}
+                        step={0.5}
+                        suffix=" s"
+                        onChange={(v) => setBgSettings((p) => ({ ...p, fadeInSec: v }))}
+                      />
+                      <SliderRow
+                        label="Fondu de sortie"
+                        value={bgSettings.fadeOutSec}
+                        min={0}
+                        max={8}
+                        step={0.5}
+                        suffix=" s"
+                        onChange={(v) => setBgSettings((p) => ({ ...p, fadeOutSec: v }))}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-4 pt-2">
+                      <p className="text-xs sm:text-[13px] font-medium text-neutral-900">
+                        Boucler si plus court que la voix
+                      </p>
+                      <ToggleSwitch
+                        checked={bgSettings.loopBg}
+                        onChange={(v) => setBgSettings((p) => ({ ...p, loopBg: v }))}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </main>
+
+        {/* ==================== EXPORT MODAL (White frosted sheet, no heavy borders) ==================== */}
+        <AnimatePresence>
+          {isExportOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[80] bg-neutral-950/25 backdrop-blur-md flex items-center justify-center p-4"
+              onClick={() => !isExporting && setIsExportOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.96, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.96, y: 12 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-2xl p-6 space-y-5 shadow-[0_32px_90px_rgba(15,23,42,0.18)]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-neutral-900">
+                      Exporter le podcast
+                    </h3>
+                    <p className="text-xs text-neutral-400 mt-0.5">{selectedPreset.name}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isExporting}
+                    onClick={() => setIsExportOpen(false)}
+                    className="w-8 h-8 rounded-full bg-neutral-900/[0.04] hover:bg-neutral-900/[0.08] flex items-center justify-center text-neutral-600 cursor-pointer transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="divide-y divide-neutral-900/[0.06]">
+                  {[
+                    {
+                      id: 'wav24_48k' as const,
+                      title: 'WAV Studio · 24-bit / 48 kHz',
+                      desc: 'Qualité mastering sans perte',
+                    },
+                    {
+                      id: 'wav16_44k' as const,
+                      title: 'WAV HD · 16-bit / 44,1 kHz',
+                      desc: 'Compatible partout, plus léger',
+                    },
+                    {
+                      id: 'opus_hq' as const,
+                      title: 'Audio HD · 256 kbps',
+                      desc: 'Idéal pour WhatsApp & mobile',
+                    },
+                  ].map((fmt) => {
+                    const active = exportFormat === fmt.id;
+                    return (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        onClick={() => setExportFormat(fmt.id)}
+                        className={`w-full text-left py-3 px-3 rounded-2xl transition cursor-pointer flex items-center justify-between gap-3 ${
+                          active ? 'bg-neutral-900/[0.045]' : 'hover:bg-neutral-900/[0.025]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`w-4 h-4 rounded-full flex items-center justify-center transition ${
+                              active ? 'bg-neutral-900 text-white' : 'bg-neutral-900/[0.1]'
+                            }`}
+                          >
+                            {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                          <div>
+                            <p className="text-xs font-semibold text-neutral-900">{fmt.title}</p>
+                            <p className="text-[11px] text-neutral-400">{fmt.desc}</p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono text-neutral-500 shrink-0">
+                          ~{estimateWavSizeMb(processedDuration || sourceDuration, fmt.id)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {exportStatus && (
+                  <p className="text-xs text-neutral-700 bg-neutral-900/[0.04] rounded-2xl px-3.5 py-2.5 flex items-center gap-2">
+                    {isExporting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                    )}
+                    <span>{exportStatus}</span>
+                  </p>
+                )}
+
+                {exportedUrl && !isExporting && (
+                  <div className="space-y-2.5 pt-1">
+                    <audio controls src={exportedUrl} className="w-full h-9" />
+                    <a
+                      href={exportedUrl}
+                      download={exportedFilename}
+                      className="inline-flex items-center justify-center gap-2 w-full h-9 rounded-full bg-neutral-900/[0.05] hover:bg-neutral-900/[0.09] text-xs font-semibold text-neutral-800 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Re-télécharger ({exportedSizeLabel})</span>
+                    </a>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isExporting || !sourceChannels}
+                  onClick={() => void handleRunExport()}
+                  className="w-full h-11 rounded-full bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(15,23,42,0.18)] cursor-pointer transition active:scale-[0.98]"
+                >
+                  {isExporting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Génération en cours…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4" />
+                      <span>Générer & Télécharger</span>
+                    </>
+                  )}
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
+// Minimalist light-studio slider & toggle subcomponents
+const SliderRow: React.FC<{
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  suffix: string;
+  hint?: string;
+  onChange: (val: number) => void;
+}> = ({ label, value, min, max, step, suffix, hint, onChange }) => (
+  <div className="space-y-2">
+    <div className="flex items-center justify-between gap-2 text-xs sm:text-[13px]">
+      <span className="font-medium text-neutral-800">{label}</span>
+      <span className="font-mono font-semibold text-neutral-500">
+        {step < 1 ? value.toFixed(step === 0.01 ? 2 : 1) : value}
+        {suffix}
+      </span>
+    </div>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="w-full h-1.5 rounded-full accent-neutral-900 bg-neutral-900/[0.08] cursor-pointer"
+    />
+    {hint && <p className="text-[11px] text-neutral-400">{hint}</p>}
+  </div>
+);
+
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  onChange: (val: boolean) => void;
+}> = ({ checked, onChange }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={() => onChange(!checked)}
+    className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+      checked ? 'bg-neutral-900' : 'bg-neutral-900/[0.12]'
+    }`}
+  >
+    <span
+      className={`block w-5 h-5 rounded-full bg-white shadow-[0_2px_6px_rgba(15,23,42,0.18)] transition-transform ${
+        checked ? 'translate-x-[22px]' : 'translate-x-0.5'
+      }`}
+    />
+  </button>
+);
